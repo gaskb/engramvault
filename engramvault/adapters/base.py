@@ -67,3 +67,22 @@ def format_iso_timestamp(ts: Optional[float | int | str]) -> str:
         except ValueError:
             return ts
     return datetime.now(timezone.utc).isoformat()
+
+
+def safe_extract_zip(zf: Any, target_dir: Any) -> None:
+    """Safely extracts all members of a ZipFile into target_dir preventing Zip Slip path traversal."""
+    from pathlib import Path
+    dest = Path(target_dir).resolve()
+    dest.mkdir(parents=True, exist_ok=True)
+
+    # First validate all members explicitly
+    for member in zf.infolist():
+        target_path = (dest / member.filename).resolve()
+        if not (target_path == dest or dest in target_path.parents):
+            raise ValueError(f"Archivio ZIP non sicuro: tentativo di path traversal rilevato ('{member.filename}')")
+
+    # If Python supports PEP 706 filter='data'
+    try:
+        zf.extractall(dest, filter="data")
+    except (TypeError, AttributeError):
+        zf.extractall(dest)

@@ -85,14 +85,12 @@ class Database:
             except Exception as exc:
                 logger.debug("FTS5 backfill skipped: %s", exc)
 
-            # Check for conflict_json migration in statements table
+            # Ensure partial index on chunks(embedding) for high-speed cache checks
             try:
-                cols = [r[1] for r in conn.execute("PRAGMA table_info(statements)").fetchall()]
-                if cols and "conflict_json" not in cols:
-                    conn.execute("ALTER TABLE statements ADD COLUMN conflict_json TEXT DEFAULT NULL")
-                    conn.commit()
+                conn.execute("CREATE INDEX IF NOT EXISTS idx_chunks_embedding_not_null ON chunks(id) WHERE embedding IS NOT NULL")
+                conn.commit()
             except Exception as exc:
-                logger.debug("statements conflict_json migration skipped: %s", exc)
+                logger.debug("chunks embedding index skipped: %s", exc)
 
     def conversation_exists_by_hash(self, content_hash: str) -> bool:
         with self.get_connection() as conn:
@@ -510,6 +508,10 @@ class Database:
         statement_type: Optional[str] = None,
         is_current: Optional[int] = None,
         predicate: Optional[str] = None,
+        category: Optional[str] = None,
+        categories: Optional[Any] = None,
+        limit: Optional[int] = None,
+        offset: int = 0,
     ) -> List[Dict[str, Any]]:
         with self.get_connection() as conn:
             query = """
@@ -520,7 +522,7 @@ class Database:
                 LEFT JOIN conversations c ON s.source_conversation_id = c.id
                 WHERE 1=1
             """
-            params = []
+            params: List[Any] = []
             if entity_id:
                 query += " AND s.entity_id = ?"
                 params.append(entity_id)
@@ -533,10 +535,50 @@ class Database:
             if predicate:
                 query += " AND s.predicate = ?"
                 params.append(predicate)
+            if category:
+                query += " AND LOWER(e.category) = LOWER(?)"
+                params.append(category)
+            elif categories:
+                cat_list = [str(c).strip().lower() for c in categories if str(c).strip()]
+                if cat_list:
+                    placeholders = ",".join("?" for _ in cat_list)
+                    query += f" AND LOWER(e.category) IN ({placeholders})"
+                    params.extend(cat_list)
 
             query += " ORDER BY s.valid_from DESC"
+            if limit is not None and limit > 0:
+                query += " LIMIT ? OFFSET ?"
+                params.extend([int(limit), max(0, int(offset))])
+
             cur = conn.execute(query, params)
             return [dict(r) for r in cur.fetchall()]
+
+    def get_entities_with_statements(self, category: Optional[str] = None) -> List[Dict[str, Any]]:
+        """Efficiently fetches all entities with statements in 2 queries, resolving N+1 latency."""
+        entities = self.get_entities(category=category)
+        if not entities:
+            return []
+        ent_ids = [e["id"] for e in entities]
+        with self.get_connection() as conn:
+            placeholders = ",".join("?" for _ in ent_ids)
+            sql = f"""
+                SELECT s.*, e.name AS entity_name, e.category AS entity_category,
+                       c.title AS conversation_title, c.provider AS conversation_provider
+                FROM statements s
+                LEFT JOIN entities e ON s.entity_id = e.id
+                LEFT JOIN conversations c ON s.source_conversation_id = c.id
+                WHERE s.entity_id IN ({placeholders})
+                ORDER BY s.valid_from DESC
+            """
+            cur = conn.execute(sql, ent_ids)
+            stmts_by_ent: Dict[str, List[Dict[str, Any]]] = {}
+            for row in cur.fetchall():
+                d = dict(row)
+                stmts_by_ent.setdefault(d["entity_id"], []).append(d)
+
+            for e in entities:
+                e["statements"] = stmts_by_ent.get(e["id"], [])
+            return entities
 
     def get_decisions(
         self,
@@ -701,9 +743,13 @@ class Database:
 
             # If query didn't match enough facts, supplement with facts from selected categories or all facts
             if len(raw_facts) < max_facts:
-                all_facts = self.get_statements(statement_type="FACT", is_current=1)
-                if clean_cats:
-                    all_facts = [f for f in all_facts if (f.get("entity_category") or "general").lower() in clean_cats]
+                needed = max_facts - len(raw_facts)
+                all_facts = self.get_statements(
+                    statement_type="FACT",
+                    is_current=1,
+                    categories=list(clean_cats) if clean_cats else None,
+                    limit=max_facts * 2,
+                )
                 seen_ids = {f["id"] for f in raw_facts}
                 for f in all_facts:
                     if f["id"] not in seen_ids:
@@ -725,11 +771,13 @@ class Database:
             active_decisions = raw_decisions[:max_decisions]
 
         else:
-            # Deterministic category or global context
-            all_facts = self.get_statements(statement_type="FACT", is_current=1)
-            if clean_cats:
-                all_facts = [f for f in all_facts if (f.get("entity_category") or "general").lower() in clean_cats]
-            facts = all_facts[:max_facts]
+            # Deterministic category or global context with direct SQL LIMIT
+            facts = self.get_statements(
+                statement_type="FACT",
+                is_current=1,
+                categories=list(clean_cats) if clean_cats else None,
+                limit=max_facts,
+            )
 
             all_decisions = self.get_decisions(limit=max_decisions * 2)
             active_decisions = [

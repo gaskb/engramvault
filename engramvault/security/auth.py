@@ -112,11 +112,10 @@ class SecurityManager:
         sig = hmac.HMAC(secret.encode("utf-8"), payload.encode("utf-8"), hashlib.sha256).hexdigest()
         return f"{payload}.{sig}"
 
-    def verify_session_cookie(
+    def is_valid_session_cookie(
         self, cookie_val: Optional[str], max_age: int = SESSION_MAX_AGE_SECONDS
     ) -> bool:
-        if not self.is_web_password_enabled():
-            return True
+        """Verifies HMAC signature and expiration timestamp of a session cookie."""
         if not cookie_val or "." not in cookie_val:
             return False
         payload, sig = cookie_val.rsplit(".", 1)
@@ -135,13 +134,24 @@ class SecurityManager:
                 return False
         return True
 
+    def verify_session_cookie(
+        self, cookie_val: Optional[str], max_age: int = SESSION_MAX_AGE_SECONDS
+    ) -> bool:
+        if not self.is_web_password_enabled():
+            return True
+        return self.is_valid_session_cookie(cookie_val, max_age=max_age)
+
     def _extract_bearer_or_header_token(self, request: Request) -> str:
         auth_header = request.headers.get("authorization", "") or request.headers.get("Authorization", "")
         if auth_header.lower().startswith("bearer "):
             return auth_header[7:].strip()
         if request.headers.get("x-api-key"):
             return request.headers.get("x-api-key", "").strip()
-        if os.getenv("MEMORIA_ALLOW_QUERY_API_KEY", "false").lower() in ("true", "1", "yes"):
+        allow_query_key = (
+            os.getenv("ENGRAMVAULT_ALLOW_QUERY_API_KEY")
+            or os.getenv("MEMORIA_ALLOW_QUERY_API_KEY", "false")
+        ).lower() in ("true", "1", "yes")
+        if allow_query_key:
             if request.query_params.get("api_key"):
                 return request.query_params.get("api_key", "").strip()
         return ""
@@ -191,8 +201,9 @@ class SecurityManager:
                 else:
                     return True
 
-        # If only Bearer token is required (no web password enabled) and request comes from the Web UI same-origin
-        # with an active session or referer, allow web UI interaction only if web_pw_on is False and path is not /api/security/*
+        # If only Bearer token is required (no web password enabled):
+        # Requests from browser with a valid session cookie are authorized above.
+        # Direct API calls without Bearer token or session cookie are rejected.
         return False
 
     def update_config(

@@ -5,7 +5,12 @@ import tempfile
 import zipfile
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Union
-from engramvault.adapters.base import NormalizedConversation, NormalizedMessage, format_iso_timestamp
+from engramvault.adapters.base import (
+    NormalizedConversation,
+    NormalizedMessage,
+    format_iso_timestamp,
+    safe_extract_zip,
+)
 
 
 def _clean_user_request(raw_text: str) -> str:
@@ -182,7 +187,7 @@ def parse_antigravity(source: Union[str, Path]) -> List[NormalizedConversation]:
     if p.is_file() and p.suffix.lower() == ".zip":
         with tempfile.TemporaryDirectory() as tmp_dir:
             with zipfile.ZipFile(p, "r") as zf:
-                zf.extractall(tmp_dir)
+                safe_extract_zip(zf, tmp_dir)
             return parse_antigravity(Path(tmp_dir))
 
     db_path = _find_antigravity_db(p)

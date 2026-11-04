@@ -38,7 +38,12 @@ from engramvault.ingest.watcher import DropFolderWatcher
 from engramvault.knowledge.enricher import KnowledgeEnricher
 from engramvault.knowledge.query_planner import QueryPlanner
 from engramvault.search.embeddings import reindex_database_embeddings
-from engramvault.security.auth import SecurityManager, verify_web_session
+from engramvault.security.auth import (
+    COOKIE_NAME,
+    SESSION_MAX_AGE_SECONDS,
+    SecurityManager,
+    verify_web_session,
+)
 from engramvault.seed.seed_data import seed_database
 from engramvault.settings.manager import SettingsManager
 from engramvault.themes import ThemeManager
@@ -140,6 +145,8 @@ def create_app(db_path: Path | str = DEFAULT_DB_PATH) -> FastAPI:
     async def protect_web_and_api_security(request: Request, call_next):
         path = request.url.path
         method = request.method.upper()
+        if path in ("/health", "/api/health"):
+            return await call_next(request)
         if path.startswith("/api/v1/agent") or path.startswith("/mcp"):
             return await call_next(request)
         if path.startswith("/api/auth/"):
@@ -175,6 +182,16 @@ def create_app(db_path: Path | str = DEFAULT_DB_PATH) -> FastAPI:
     app.include_router(build_curation_router(db=db, enricher=enricher))
     app.include_router(build_agent_router(db=db, planner=planner))
 
+    @app.get("/health")
+    @app.get("/api/health")
+    async def healthcheck():
+        return {
+            "status": "healthy",
+            "app_version": APP_VERSION,
+            "ui_version": UI_VERSION,
+            "api_version": API_VERSION,
+        }
+
     @app.get("/manifest.json")
     async def get_manifest():
         manifest_file = STATIC_DIR / "manifest.json"
@@ -209,7 +226,7 @@ def create_app(db_path: Path | str = DEFAULT_DB_PATH) -> FastAPI:
         active_lang = (lang or db.get_setting("ui_language") or DEFAULT_LANG or "en").lower()[:2]
         bundle = get_locale_bundle(active_lang)
         theme_info = theme_mgr.get_active_theme_info()
-        return templates.TemplateResponse(
+        resp = templates.TemplateResponse(
             request=request,
             name="index.html",
             context={
@@ -233,6 +250,15 @@ def create_app(db_path: Path | str = DEFAULT_DB_PATH) -> FastAPI:
                 "theme_info": theme_info,
             },
         )
+        if not security_mgr.is_valid_session_cookie(request.cookies.get(COOKIE_NAME)):
+            resp.set_cookie(
+                key=COOKIE_NAME,
+                value=security_mgr.create_session_cookie_value(),
+                httponly=True,
+                samesite="lax",
+                max_age=SESSION_MAX_AGE_SECONDS,
+            )
+        return resp
 
     @app.get("/api/i18n")
     async def get_i18n_data(lang: Optional[str] = None):

@@ -73,8 +73,16 @@ class EmbeddingEngine:
     ):
         self.backend_mode = (backend or backend_mode or EMBEDDING_BACKEND or "auto").lower()
         self.model_name = model_name or EMBEDDING_MODEL or "default"
-        self.api_url = (api_url or os.getenv("MEMORIA_EMBEDDING_API_URL", "")).rstrip("/")
-        self.api_key = api_key or os.getenv("MEMORIA_EMBEDDING_API_KEY", "")
+        self.api_url = (
+            api_url
+            or os.getenv("ENGRAMVAULT_EMBEDDING_API_URL")
+            or os.getenv("MEMORIA_EMBEDDING_API_URL", "")
+        ).rstrip("/")
+        self.api_key = (
+            api_key
+            or os.getenv("ENGRAMVAULT_EMBEDDING_API_KEY")
+            or os.getenv("MEMORIA_EMBEDDING_API_KEY", "")
+        )
         self._fastembed_model = None
         self.active_backend = "native"
         self._init_backend()
@@ -152,7 +160,11 @@ class EmbeddingEngine:
                         return _project_to_dim(values, EMBEDDING_DIM)
 
             # 2. Ollama or OpenAI-compatible /v1/embeddings
-            base = self.api_url or os.getenv("MEMORIA_LLM_BASE_URL", "http://localhost:11434/v1").rstrip("/")
+            base = (
+                self.api_url
+                or os.getenv("ENGRAMVAULT_LLM_BASE_URL")
+                or os.getenv("MEMORIA_LLM_BASE_URL", "http://localhost:11434/v1")
+            ).rstrip("/")
             model = self.model_name if self.model_name != "default" else "nomic-embed-text"
             endpoint = f"{base}/embeddings" if base.endswith("/v1") else f"{base}/v1/embeddings"
             headers = {"Content-Type": "application/json"}
@@ -252,17 +264,23 @@ class EmbeddingEngine:
         return max(-1.0, min(1.0, dot))
 
 
-def reindex_database_embeddings(db: Any, engine: Optional[EmbeddingEngine] = None) -> Dict[str, Any]:
-    """Recomputes and updates embeddings for all chunks in the database."""
+def reindex_database_embeddings(db: Any, engine: Optional[EmbeddingEngine] = None, batch_size: int = 500) -> Dict[str, Any]:
+    """Recomputes and updates embeddings for chunks in batched transactions to support large scale databases."""
     eng = engine or EmbeddingEngine()
     updated = 0
     with db.get_connection() as conn:
-        rows = conn.execute("SELECT id, chunk_text FROM chunks").fetchall()
-        for r in rows:
-            blob = eng.embed_to_blob(r["chunk_text"] or "")
-            conn.execute("UPDATE chunks SET embedding = ? WHERE id = ?", (blob, r["id"]))
-            updated += 1
-        conn.commit()
+        cursor = conn.execute("SELECT id, chunk_text FROM chunks")
+        while True:
+            rows = cursor.fetchmany(batch_size)
+            if not rows:
+                break
+            batch_params = [
+                (eng.embed_to_blob(r["chunk_text"] or ""), r["id"])
+                for r in rows
+            ]
+            conn.executemany("UPDATE chunks SET embedding = ? WHERE id = ?", batch_params)
+            conn.commit()
+            updated += len(rows)
     return {
         "status": "success",
         "reindexed_chunks": updated,

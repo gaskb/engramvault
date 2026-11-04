@@ -40,6 +40,7 @@ CREATE TABLE IF NOT EXISTS chunks (
 
 CREATE INDEX IF NOT EXISTS idx_chunk_conv ON chunks(conversation_id);
 CREATE INDEX IF NOT EXISTS idx_chunk_msg ON chunks(message_id);
+CREATE INDEX IF NOT EXISTS idx_chunks_embedding_not_null ON chunks(id) WHERE embedding IS NOT NULL;
 
 -- 2. Full-Text Search (FTS5) for BM25 Lexical Matching
 CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(

@@ -83,10 +83,7 @@ def build_curation_router(db: Database, enricher: KnowledgeEnricher) -> APIRoute
 
     @router.get("/api/entities")
     async def get_entities(category: Optional[str] = None):
-        entities = db.get_entities(category=category)
-        for e in entities:
-            e["statements"] = db.get_statements(entity_id=e["id"])
-        return entities
+        return db.get_entities_with_statements(category=category)
 
     @router.get("/api/categories")
     async def get_categories():

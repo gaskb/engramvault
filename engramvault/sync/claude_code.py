@@ -107,7 +107,7 @@ class ClaudeCodeSyncer:
         self.projects_dir = Path(projects_dir or DEFAULT_CLAUDE_PROJECTS_DIR)
         self.state_file = Path(state_file or DEFAULT_STATE_FILE)
         self.remote_url = (remote_url or "").rstrip("/")
-        self.api_token = api_token or os.environ.get("MEMORIA_API_TOKEN")
+        self.api_token = api_token or os.environ.get("ENGRAMVAULT_API_TOKEN") or os.environ.get("MEMORIA_API_TOKEN")
         self.db = db
         self.sync_filter = SyncFilter(patterns=exclude_patterns, ignore_file=ignore_file)
 

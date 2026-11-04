@@ -766,7 +766,7 @@ def _forward_to_remote_mcp(
         "Content-Type": "application/json",
         "Accept": "application/json",
     }
-    token = api_token or os.environ.get("MEMORIA_API_TOKEN")
+    token = api_token or os.environ.get("ENGRAMVAULT_API_TOKEN") or os.environ.get("MEMORIA_API_TOKEN")
     if token:
         headers["Authorization"] = f"Bearer {token}"
 

@@ -1,7 +1,12 @@
 import json
 from pathlib import Path
 from typing import List, Dict, Any, Union
-from engramvault.adapters.base import NormalizedConversation, NormalizedMessage, format_iso_timestamp
+from engramvault.adapters.base import (
+    NormalizedConversation,
+    NormalizedMessage,
+    format_iso_timestamp,
+    safe_extract_zip,
+)
 
 
 def _clean_claude_code_content(content: Any) -> str:
@@ -114,7 +119,7 @@ def parse_claude_code(source: Union[str, Path]) -> List[NormalizedConversation]:
             import zipfile
             with tempfile.TemporaryDirectory() as tmp_dir:
                 with zipfile.ZipFile(p, "r") as zf:
-                    zf.extractall(tmp_dir)
+                    safe_extract_zip(zf, tmp_dir)
                 return parse_claude_code(Path(tmp_dir))
         conv = parse_claude_code_session(p)
         if conv:
