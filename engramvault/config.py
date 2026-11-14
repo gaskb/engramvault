@@ -5,8 +5,8 @@ def _env(name: str, default: str = "") -> str:
     return os.getenv(f"ENGRAMVAULT_{name}", os.getenv(f"MEMORIA_{name}", default))
 
 # Versioning (Release Version + API Contract Version + MCP Protocol Version)
-APP_VERSION = "2.14.0"
-UI_VERSION = "2.14.0"
+APP_VERSION = "2.15.0"
+UI_VERSION = "2.15.0"
 API_VERSION = "v1"
 MCP_PROTOCOL_VERSION = "2.0"
 APP_TITLE = _env("APP_TITLE", "EngramVault")
@@ -57,6 +57,9 @@ CHUNK_OVERLAP = int(_env("CHUNK_OVERLAP", "150"))
 RRF_K = int(_env("RRF_K", "60"))
 BM25_WEIGHT = float(_env("BM25_WEIGHT", "1.0"))
 VEC_WEIGHT = float(_env("VEC_WEIGHT", "1.0"))
+
+# Semantic deduplication threshold (0.0 disables deduplication)
+DEDUP_THRESHOLD = float(_env("DEDUP_THRESHOLD", "0.88"))
 
 # Watcher & Incoming settings
 DEFAULT_INCOMING_DIR = Path(_env("INCOMING_DIR", str(DEFAULT_DATA_DIR / "incoming")))

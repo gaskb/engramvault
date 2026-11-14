@@ -15,6 +15,7 @@ from engramvault.config import DEFAULT_LANG
 from engramvault.db.engine import Database, utc_now_iso
 from engramvault.db.models import DecisionRecord, StatementRecord
 from engramvault.knowledge.contradiction import detect_contradiction
+from engramvault.knowledge.dedup import find_duplicate_decision, find_duplicate_statement
 from engramvault.knowledge.extractor import guess_category
 from engramvault.knowledge.query_planner import QueryPlanner
 from engramvault.mcp_server import (
@@ -195,6 +196,24 @@ def build_agent_router(db: Database, planner: QueryPlanner) -> APIRouter:
         if rtype == "decision" or (payload.topic and payload.decision_text):
             if not payload.topic or not payload.decision_text:
                 raise HTTPException(status_code=400, detail="topic e decision_text richiesti per una decisione")
+            dup = find_duplicate_decision(
+                db=db,
+                topic=payload.topic.strip(),
+                decision_text=payload.decision_text.strip(),
+                status=payload.status.upper(),
+            )
+            if dup["is_duplicate"]:
+                return {
+                    "status": "success",
+                    "dedup_status": "deduplicated",
+                    "deduplicated": True,
+                    "similarity": dup["similarity"],
+                    "match_type": dup["match_type"],
+                    "record_type": "decision",
+                    "id": dup["existing_id"],
+                    "topic": payload.topic.strip(),
+                    "decision_text": payload.decision_text.strip(),
+                }
             dec = DecisionRecord(
                 id=str(uuid.uuid4()),
                 topic=payload.topic.strip(),
@@ -205,6 +224,8 @@ def build_agent_router(db: Database, planner: QueryPlanner) -> APIRouter:
             dec_id = db.insert_decision(dec)
             return {
                 "status": "success",
+                "dedup_status": "created",
+                "deduplicated": False,
                 "record_type": "decision",
                 "id": dec_id,
                 "topic": dec.topic,
@@ -215,12 +236,36 @@ def build_agent_router(db: Database, planner: QueryPlanner) -> APIRouter:
         cat = payload.category or guess_category(payload.subject)
         ent_id = db.upsert_entity(payload.subject, cat)
 
-        # Run contradiction detection
         target_type = "CLAIM" if rtype == "claim" else "FACT"
+        pred_clean = (payload.predicate or "owned_by_user").strip()
+        dup = find_duplicate_statement(
+            db=db,
+            subject=payload.subject.strip(),
+            predicate=pred_clean,
+            object_value=payload.object_value.strip(),
+            statement_type=target_type,
+        )
+        if dup["is_duplicate"]:
+            return {
+                "status": "success",
+                "dedup_status": "deduplicated",
+                "deduplicated": True,
+                "similarity": dup["similarity"],
+                "match_type": dup["match_type"],
+                "record_type": target_type.lower(),
+                "id": dup["existing_id"],
+                "subject": payload.subject.strip(),
+                "predicate": pred_clean,
+                "object_value": payload.object_value.strip(),
+                "category": cat,
+                "conflict": {"has_conflict": False, "conflict_type": "NONE"},
+            }
+
+        # Run contradiction detection
         conflict = detect_contradiction(
             db=db,
             subject=payload.subject,
-            predicate=(payload.predicate or "owned_by_user").strip(),
+            predicate=pred_clean,
             object_value=payload.object_value.strip(),
             statement_type=target_type,
             entity_category=cat,
@@ -235,7 +280,7 @@ def build_agent_router(db: Database, planner: QueryPlanner) -> APIRouter:
             entity_id=ent_id,
             statement_type=target_type,
             subject=payload.subject.strip(),
-            predicate=(payload.predicate or "owned_by_user").strip(),
+            predicate=pred_clean,
             object=payload.object_value.strip(),
             author="agent",
             confidence=1.0,
@@ -248,6 +293,8 @@ def build_agent_router(db: Database, planner: QueryPlanner) -> APIRouter:
         stmt_id = db.insert_statement(stmt)
         return {
             "status": "success",
+            "dedup_status": "superseded" if supersedes_id else "created",
+            "deduplicated": False,
             "record_type": target_type.lower(),
             "id": stmt_id,
             "subject": stmt.subject,

@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 import pytest
 
 from engramvault.adapters.base import safe_extract_zip
+from engramvault.config import APP_VERSION
 from engramvault.db.engine import Database
 from engramvault.db.models import EntityRecord, StatementRecord, ChunkRecord, MessageRecord, ConversationRecord
 from engramvault.search.embeddings import EmbeddingEngine, reindex_database_embeddings
@@ -29,7 +30,7 @@ def test_healthcheck_endpoints(temp_db):
     resp1 = client.get("/health")
     assert resp1.status_code == 200
     assert resp1.json()["status"] == "healthy"
-    assert resp1.json()["app_version"] == "2.14.0"
+    assert resp1.json()["app_version"] == APP_VERSION
 
     resp2 = client.get("/api/health")
     assert resp2.status_code == 200

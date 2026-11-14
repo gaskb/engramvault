@@ -1,0 +1,392 @@
+"""Entities, statements (FACT/CLAIM), decisions, and timeline repository."""
+
+import re
+import sqlite3
+import uuid
+from datetime import datetime, timezone
+from typing import Any, Callable, Dict, List, Optional
+
+from engramvault.db.models import DecisionRecord, StatementRecord
+
+_CANONICAL_CATEGORY_MAP = {
+    "infrastruttura": "homelab_infra",
+    "homelab": "homelab_infra",
+    "homelab_infra": "homelab_infra",
+    "homelab_and_infra": "homelab_infra",
+    "hardware": "hardware_pc",
+    "hardware_pc": "hardware_pc",
+    "feature": "audio_interface",
+}
+
+
+def _utc_now_iso() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+class KnowledgeRepository:
+    """Manages entities, epistemic statements, decisions, and timeline."""
+
+    def __init__(self, get_connection: Callable[[], sqlite3.Connection]):
+        self._get_connection = get_connection
+
+    def upsert_entity(self, name: str, category: str = "general") -> str:
+        norm_name = name.strip().lower()
+        clean_cat = re.sub(r"[^a-z0-9_]+", "_", (category or "general").strip().lower()).strip("_") or "general"
+        clean_cat = _CANONICAL_CATEGORY_MAP.get(clean_cat, clean_cat)
+
+        with self._get_connection() as conn:
+            cur = conn.execute(
+                "SELECT id, category FROM entities WHERE normalized_name = ?",
+                (norm_name,),
+            )
+            row = cur.fetchone()
+            if row:
+                entity_id = row["id"]
+                current_cat = (row["category"] or "").strip().lower()
+                if current_cat in ("general", "", "none") and clean_cat not in ("general", "", "none"):
+                    conn.execute("UPDATE entities SET category = ? WHERE id = ?", (clean_cat, entity_id))
+                    conn.commit()
+                return entity_id
+
+            entity_id = str(uuid.uuid4())
+            conn.execute(
+                "INSERT INTO entities (id, name, category, normalized_name, created_at) VALUES (?, ?, ?, ?, ?)",
+                (entity_id, name.strip(), clean_cat, norm_name, _utc_now_iso()),
+            )
+            conn.commit()
+            return entity_id
+
+    def insert_statement(self, stmt: StatementRecord) -> str:
+        stmt_id = stmt.id or str(uuid.uuid4())
+        sql = (
+            "INSERT INTO statements (id, entity_id, statement_type, subject, predicate, object, author, "
+            "confidence, source_message_id, source_conversation_id, valid_from, valid_until, is_current, "
+            "supersedes_id, notes, conflict_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+        )
+        with self._get_connection() as conn:
+            conn.execute(
+                sql,
+                (
+                    stmt_id, stmt.entity_id, stmt.statement_type, stmt.subject, stmt.predicate, stmt.object,
+                    stmt.author, stmt.confidence, stmt.source_message_id, stmt.source_conversation_id,
+                    stmt.valid_from, stmt.valid_until, stmt.is_current, stmt.supersedes_id, stmt.notes,
+                    stmt.conflict_json,
+                ),
+            )
+            conn.commit()
+            return stmt_id
+
+    def invalidate_statement(self, stmt_id: str, valid_until: str, supersedes_id: Optional[str] = None) -> None:
+        with self._get_connection() as conn:
+            conn.execute("UPDATE statements SET is_current = 0, valid_until = ? WHERE id = ?", (valid_until, stmt_id))
+            conn.commit()
+
+    def insert_decision(self, dec: DecisionRecord) -> str:
+        dec_id = dec.id or str(uuid.uuid4())
+        sql = (
+            "INSERT INTO decisions (id, topic, decision_text, status, decided_at, source_message_id, "
+            "source_conversation_id) VALUES (?, ?, ?, ?, ?, ?, ?)"
+        )
+        with self._get_connection() as conn:
+            conn.execute(
+                sql,
+                (
+                    dec_id, dec.topic, dec.decision_text, dec.status,
+                    dec.decided_at, dec.source_message_id, dec.source_conversation_id,
+                ),
+            )
+            conn.commit()
+            return dec_id
+
+    def get_entities(self, category: Optional[str] = None) -> List[Dict[str, Any]]:
+        with self._get_connection() as conn:
+            query = "SELECT * FROM entities"
+            params: List[Any] = []
+            if category:
+                query += " WHERE category = ?"
+                params.append(category)
+            query += " ORDER BY name ASC"
+            return [dict(r) for r in conn.execute(query, params).fetchall()]
+
+    def get_entity_categories(self) -> List[str]:
+        with self._get_connection() as conn:
+            cur = conn.execute(
+                "SELECT DISTINCT category FROM entities WHERE category IS NOT NULL AND TRIM(category) != '' ORDER BY category ASC"
+            )
+            return [r[0] for r in cur.fetchall()]
+
+    def get_statements(
+        self,
+        entity_id: Optional[str] = None,
+        statement_type: Optional[str] = None,
+        is_current: Optional[int] = None,
+        predicate: Optional[str] = None,
+        category: Optional[str] = None,
+        categories: Optional[Any] = None,
+        limit: Optional[int] = None,
+        offset: int = 0,
+    ) -> List[Dict[str, Any]]:
+        with self._get_connection() as conn:
+            query = """
+                SELECT s.*, e.name AS entity_name, e.category AS entity_category,
+                       c.title AS conversation_title, c.provider AS conversation_provider
+                FROM statements s
+                LEFT JOIN entities e ON s.entity_id = e.id
+                LEFT JOIN conversations c ON s.source_conversation_id = c.id
+                WHERE 1=1
+            """
+            params: List[Any] = []
+            if entity_id:
+                query += " AND s.entity_id = ?"
+                params.append(entity_id)
+            if statement_type:
+                query += " AND s.statement_type = ?"
+                params.append(statement_type)
+            if is_current is not None:
+                query += " AND s.is_current = ?"
+                params.append(is_current)
+            if predicate:
+                query += " AND s.predicate = ?"
+                params.append(predicate)
+            if category:
+                query += " AND LOWER(e.category) = LOWER(?)"
+                params.append(category)
+            elif categories:
+                cat_list = [str(c).strip().lower() for c in categories if str(c).strip()]
+                if cat_list:
+                    placeholders = ",".join("?" for _ in cat_list)
+                    query += f" AND LOWER(e.category) IN ({placeholders})"
+                    params.extend(cat_list)
+
+            query += " ORDER BY s.valid_from DESC"
+            if limit is not None and limit > 0:
+                query += " LIMIT ? OFFSET ?"
+                params.extend([int(limit), max(0, int(offset))])
+
+            return [dict(r) for r in conn.execute(query, params).fetchall()]
+
+    def get_entities_with_statements(self, category: Optional[str] = None) -> List[Dict[str, Any]]:
+        entities = self.get_entities(category=category)
+        if not entities:
+            return []
+        ent_ids = [e["id"] for e in entities]
+        with self._get_connection() as conn:
+            placeholders = ",".join("?" for _ in ent_ids)
+            sql = f"""
+                SELECT s.*, e.name AS entity_name, e.category AS entity_category,
+                       c.title AS conversation_title, c.provider AS conversation_provider
+                FROM statements s
+                LEFT JOIN entities e ON s.entity_id = e.id
+                LEFT JOIN conversations c ON s.source_conversation_id = c.id
+                WHERE s.entity_id IN ({placeholders})
+                ORDER BY s.valid_from DESC
+            """
+            stmts_by_ent: Dict[str, List[Dict[str, Any]]] = {}
+            for row in conn.execute(sql, ent_ids).fetchall():
+                d = dict(row)
+                stmts_by_ent.setdefault(d["entity_id"], []).append(d)
+
+            for e in entities:
+                e["statements"] = stmts_by_ent.get(e["id"], [])
+            return entities
+
+    def get_decisions(
+        self,
+        status: Optional[str] = None,
+        query: Optional[str] = None,
+        limit: Optional[int] = None,
+        offset: int = 0,
+    ) -> List[Dict[str, Any]]:
+        with self._get_connection() as conn:
+            sql = """
+                SELECT d.*, c.title AS conversation_title, c.provider AS conversation_provider
+                FROM decisions d
+                LEFT JOIN conversations c ON d.source_conversation_id = c.id
+                WHERE 1=1
+            """
+            params: List[Any] = []
+            if status:
+                sql += " AND d.status = ?"
+                params.append(status.upper())
+            if query and query.strip():
+                clean_q = query.strip()
+                sql += " AND (d.topic LIKE ? OR d.decision_text LIKE ?)"
+                params.extend([f"%{clean_q}%", f"%{clean_q}%"])
+            sql += " ORDER BY d.decided_at DESC"
+            if limit is not None:
+                sql += " LIMIT ? OFFSET ?"
+                params.extend([int(limit), int(offset)])
+            return [dict(r) for r in conn.execute(sql, params).fetchall()]
+
+    def get_timeline(
+        self,
+        subject: Optional[str] = None,
+        query: Optional[str] = None,
+        limit: Optional[int] = None,
+        offset: int = 0,
+    ) -> List[Dict[str, Any]]:
+        with self._get_connection() as conn:
+            events: List[Dict[str, Any]] = []
+            search_term = (query or subject or "").strip()
+
+            s_query = """
+                SELECT s.id, 'statement' as kind, s.statement_type, s.subject, s.predicate, s.object,
+                       s.valid_from as event_date, s.is_current, s.author, c.title as source_title
+                FROM statements s
+                LEFT JOIN conversations c ON s.source_conversation_id = c.id
+            """
+            s_params: List[Any] = []
+            if search_term:
+                s_query += " WHERE (s.subject LIKE ? OR s.predicate LIKE ? OR s.object LIKE ?)"
+                pattern = f"%{search_term}%"
+                s_params.extend([pattern, pattern, pattern])
+            s_query += " ORDER BY s.valid_from ASC"
+            events.extend(dict(r) for r in conn.execute(s_query, s_params).fetchall())
+
+            d_query = """
+                SELECT d.id, 'decision' as kind, 'DECISION' as statement_type, d.topic as subject,
+                       'decided' as predicate, d.decision_text as object,
+                       d.decided_at as event_date, 1 as is_current, 'user' as author, c.title as source_title
+                FROM decisions d
+                LEFT JOIN conversations c ON d.source_conversation_id = c.id
+            """
+            d_params: List[Any] = []
+            if search_term:
+                d_query += " WHERE (d.topic LIKE ? OR d.decision_text LIKE ?)"
+                pattern = f"%{search_term}%"
+                d_params.extend([pattern, pattern])
+            d_query += " ORDER BY d.decided_at ASC"
+            events.extend(dict(r) for r in conn.execute(d_query, d_params).fetchall())
+
+            events.sort(key=lambda x: x.get("event_date") or "")
+            if limit is not None:
+                return events[offset : offset + int(limit)]
+            return events
+
+    def update_statement(
+        self,
+        stmt_id: str,
+        statement_type: Optional[str] = None,
+        is_current: Optional[int] = None,
+        notes: Optional[str] = None,
+        conflict_json: Optional[str] = None,
+    ) -> bool:
+        fields, params = [], []
+        if statement_type is not None:
+            fields.append("statement_type = ?")
+            params.append(statement_type)
+        if is_current is not None:
+            fields.append("is_current = ?")
+            params.append(is_current)
+        if notes is not None:
+            fields.append("notes = ?")
+            params.append(notes)
+        if conflict_json is not None:
+            fields.append("conflict_json = ?")
+            params.append(conflict_json)
+        if not fields:
+            return False
+
+        params.append(stmt_id)
+        with self._get_connection() as conn:
+            cur = conn.execute(f"UPDATE statements SET {', '.join(fields)} WHERE id = ?", params)
+            conn.commit()
+            return cur.rowcount > 0
+
+    def delete_statement(self, stmt_id: str) -> bool:
+        with self._get_connection() as conn:
+            cur = conn.execute("DELETE FROM statements WHERE id = ?", (stmt_id,))
+            conn.commit()
+            return cur.rowcount > 0
+
+    def update_decision(
+        self,
+        dec_id: str,
+        status: Optional[str] = None,
+        decision_text: Optional[str] = None,
+    ) -> bool:
+        fields, params = [], []
+        if status is not None:
+            fields.append("status = ?")
+            params.append(status)
+        if decision_text is not None:
+            fields.append("decision_text = ?")
+            params.append(decision_text)
+        if not fields:
+            return False
+
+        params.append(dec_id)
+        with self._get_connection() as conn:
+            cur = conn.execute(f"UPDATE decisions SET {', '.join(fields)} WHERE id = ?", params)
+            conn.commit()
+            return cur.rowcount > 0
+
+    def delete_decision(self, dec_id: str) -> bool:
+        with self._get_connection() as conn:
+            cur = conn.execute("DELETE FROM decisions WHERE id = ?", (dec_id,))
+            conn.commit()
+            return cur.rowcount > 0
+
+    def update_entity(
+        self,
+        entity_id: str,
+        name: Optional[str] = None,
+        category: Optional[str] = None,
+    ) -> bool:
+        fields, params = [], []
+        if name is not None:
+            fields.extend(["name = ?", "normalized_name = ?"])
+            params.extend([name.strip(), name.strip().lower()])
+        if category is not None:
+            fields.append("category = ?")
+            params.append(category.strip().lower())
+        if not fields:
+            return False
+
+        params.append(entity_id)
+        with self._get_connection() as conn:
+            cur = conn.execute(f"UPDATE entities SET {', '.join(fields)} WHERE id = ?", params)
+            conn.commit()
+            return cur.rowcount > 0
+
+    def delete_entity(self, entity_id: str) -> bool:
+        with self._get_connection() as conn:
+            cur = conn.execute("DELETE FROM entities WHERE id = ?", (entity_id,))
+            conn.commit()
+            return cur.rowcount > 0
+
+    def reset_knowledge_layer(self) -> None:
+        with self._get_connection() as conn:
+            conn.execute("DELETE FROM statements")
+            conn.execute("DELETE FROM decisions")
+            conn.execute("DELETE FROM relations")
+            conn.execute("DELETE FROM entities")
+            conn.execute(
+                """
+                UPDATE conversations
+                SET metadata_json = json_remove(metadata_json, '$.enriched', '$.enriched_at', '$.extractor_model', '$.extracted_count')
+                WHERE metadata_json LIKE '%"enriched": true%'
+                """
+            )
+            conn.commit()
+
+    def get_conversation_knowledge(self, conv_id: str) -> Dict[str, Any]:
+        with self._get_connection() as conn:
+            s_cur = conn.execute(
+                """
+                SELECT s.*, e.name AS entity_name, e.category AS entity_category
+                FROM statements s
+                LEFT JOIN entities e ON s.entity_id = e.id
+                WHERE s.source_conversation_id = ?
+                ORDER BY s.statement_type ASC, s.valid_from DESC
+                """,
+                (conv_id,),
+            )
+            d_cur = conn.execute(
+                "SELECT * FROM decisions WHERE source_conversation_id = ? ORDER BY decided_at DESC",
+                (conv_id,),
+            )
+            return {
+                "statements": [dict(r) for r in s_cur.fetchall()],
+                "decisions": [dict(r) for r in d_cur.fetchall()],
+            }

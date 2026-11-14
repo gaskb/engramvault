@@ -19,6 +19,7 @@ from engramvault.config import API_VERSION, DEFAULT_DB_PATH
 from engramvault.db.engine import Database
 from engramvault.db.models import DecisionRecord, StatementRecord
 from engramvault.knowledge.contradiction import detect_contradiction
+from engramvault.knowledge.dedup import find_duplicate_decision, find_duplicate_statement
 from engramvault.knowledge.extractor import guess_category
 from engramvault.knowledge.query_planner import QueryPlanner
 
@@ -540,6 +541,29 @@ def handle_mcp_tool_call(
             category = arguments.get("category") or guess_category(subject)
             notes = arguments.get("notes") or "Registrato da Agente AI via MCP"
 
+            dup = find_duplicate_statement(
+                db=db,
+                subject=subject,
+                predicate=predicate,
+                object_value=object_value,
+                statement_type="FACT",
+            )
+            if dup["is_duplicate"]:
+                existing_id = dup["existing_id"]
+                msg = (
+                    f"ℹ️ Fatto già presente in EngramVault (deduplicato, `id`: `{existing_id}`, "
+                    f"similarità `{dup['similarity']}`): **{subject}** -> `{predicate}`: **{object_value}**"
+                )
+                return {
+                    "content": [{"type": "text", "text": msg}],
+                    "structuredContent": {
+                        "id": existing_id,
+                        "deduplicated": True,
+                        "dedup_status": "deduplicated",
+                        "similarity": dup["similarity"],
+                    },
+                }
+
             ent_id = db.upsert_entity(subject, category)
             now_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
@@ -585,6 +609,32 @@ def handle_mcp_tool_call(
             topic = str(arguments.get("topic", "")).strip()
             decision_text = str(arguments.get("decision_text", "")).strip()
             status = str(arguments.get("status", "ADOPTED")).upper()
+            dup = find_duplicate_decision(
+                db=db,
+                topic=topic,
+                decision_text=decision_text,
+                status=status,
+            )
+            if dup["is_duplicate"]:
+                existing_id = dup["existing_id"]
+                return {
+                    "content": [
+                        {
+                            "type": "text",
+                            "text": (
+                                f"ℹ️ Decisione già presente in EngramVault (deduplicata, `id`: `{existing_id}`, "
+                                f"similarità `{dup['similarity']}`): **[{status}] {topic}** — {decision_text}"
+                            ),
+                        }
+                    ],
+                    "structuredContent": {
+                        "id": existing_id,
+                        "deduplicated": True,
+                        "dedup_status": "deduplicated",
+                        "similarity": dup["similarity"],
+                    },
+                }
+
             now_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
             dec = DecisionRecord(
                 id=str(uuid.uuid4()),
