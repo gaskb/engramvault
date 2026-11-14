@@ -35,6 +35,8 @@ class Database:
     def __init__(self, db_path: Path | str):
         self.db_path = Path(db_path)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self._epoch_lock = threading.Lock()
+        self._vector_epoch = 0
         self._init_db()
 
         self._conversations = ConversationRepository(self.get_connection)
@@ -42,6 +44,15 @@ class Database:
         self._graph = GraphRepository(self.get_connection)
         self._search = KnowledgeSearchRepository(self.get_connection)
         self._context = ContextRepository(self._knowledge, self._search)
+
+    @property
+    def vector_epoch(self) -> int:
+        return self._vector_epoch
+
+    def bump_vector_epoch(self) -> int:
+        with self._epoch_lock:
+            self._vector_epoch += 1
+            return self._vector_epoch
 
     def get_connection(self) -> sqlite3.Connection:
         conns: Dict[str, sqlite3.Connection] = getattr(_thread_local, "conns", None)
@@ -111,7 +122,9 @@ class Database:
         conv: NormalizedConversation,
         chunk_texts_with_vectors: List[Tuple[int, str, Optional[bytes]]],
     ) -> str:
-        return self._conversations.insert_with_chunks(conv, chunk_texts_with_vectors)
+        conv_id = self._conversations.insert_with_chunks(conv, chunk_texts_with_vectors)
+        self.bump_vector_epoch()
+        return conv_id
 
     def get_conversation(self, conv_id: str) -> Optional[Dict[str, Any]]:
         return self._conversations.get(conv_id)
@@ -126,7 +139,10 @@ class Database:
         return self._conversations.list(limit=limit, offset=offset, provider=provider, query=query)
 
     def delete_conversation(self, conv_id: str) -> bool:
-        return self._conversations.delete(conv_id)
+        deleted = self._conversations.delete(conv_id)
+        if deleted:
+            self.bump_vector_epoch()
+        return deleted
 
     def get_unenriched_conversations(self, limit: Optional[int] = None) -> List[Dict[str, Any]]:
         return self._conversations.get_unenriched(limit=limit)

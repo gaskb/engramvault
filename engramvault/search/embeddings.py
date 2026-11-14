@@ -281,6 +281,8 @@ def reindex_database_embeddings(db: Any, engine: Optional[EmbeddingEngine] = Non
             conn.executemany("UPDATE chunks SET embedding = ? WHERE id = ?", batch_params)
             conn.commit()
             updated += len(rows)
+    if hasattr(db, "bump_vector_epoch"):
+        db.bump_vector_epoch()
     return {
         "status": "success",
         "reindexed_chunks": updated,

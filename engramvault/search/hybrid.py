@@ -1,5 +1,6 @@
 import logging
 import re
+import threading
 from typing import List, Dict, Any, Optional
 from engramvault.db.engine import Database
 from engramvault.search.embeddings import EmbeddingEngine, EMBEDDING_DIM
@@ -31,52 +32,63 @@ class HybridSearcher:
     def __init__(self, db: Database, embedder: Optional[EmbeddingEngine] = None):
         self.db = db
         self.embedder = embedder or EmbeddingEngine()
+        self._cache_lock = threading.Lock()
         self._cached_chunk_ids: Optional[List[str]] = None
         self._cached_matrix: Optional[Any] = None
         self._cached_count: int = 0
+        self._cached_epoch: int = -1
 
     def _ensure_vector_cache(self):
         """Loads and caches normalized vector matrix in RAM for millisecond-latency searches."""
         if not HAS_NUMPY:
             return
 
-        with self.db.get_connection() as conn:
-            cur = conn.execute("SELECT COUNT(*) FROM chunks WHERE embedding IS NOT NULL")
-            total = cur.fetchone()[0]
+        with self._cache_lock:
+            current_epoch = getattr(self.db, "vector_epoch", 0)
+            with self.db.get_connection() as conn:
+                cur = conn.execute("SELECT COUNT(*) FROM chunks WHERE embedding IS NOT NULL")
+                total = cur.fetchone()[0]
 
-            if self._cached_matrix is not None and self._cached_count == total:
-                return
+                if (
+                    self._cached_matrix is not None
+                    and self._cached_epoch == current_epoch
+                    and self._cached_count == total
+                ):
+                    return
 
-            cur = conn.execute("SELECT id, embedding FROM chunks WHERE embedding IS NOT NULL")
-            rows = cur.fetchall()
-            if not rows:
-                self._cached_chunk_ids = []
-                self._cached_matrix = None
-                self._cached_count = 0
-                return
+                cur = conn.execute("SELECT id, embedding FROM chunks WHERE embedding IS NOT NULL")
+                rows = cur.fetchall()
+                if not rows:
+                    self._cached_chunk_ids = []
+                    self._cached_matrix = None
+                    self._cached_count = 0
+                    self._cached_epoch = current_epoch
+                    return
 
-            expected_blob_size = EMBEDDING_DIM * 4
-            valid_rows = []
-            for r in rows:
-                blob = r[1]
-                if blob and len(blob) == expected_blob_size:
-                    valid_rows.append(r)
-                else:
-                    logger.warning(
-                        "Skipping chunk %s with invalid embedding BLOB size %s (expected %s bytes)",
-                        r[0], len(blob) if blob else 0, expected_blob_size
-                    )
+                expected_blob_size = EMBEDDING_DIM * 4
+                valid_rows = []
+                for r in rows:
+                    blob = r[1]
+                    if blob and len(blob) == expected_blob_size:
+                        valid_rows.append(r)
+                    else:
+                        logger.warning(
+                            "Skipping chunk %s with invalid embedding BLOB size %s (expected %s bytes)",
+                            r[0], len(blob) if blob else 0, expected_blob_size
+                        )
 
-            if not valid_rows:
-                self._cached_chunk_ids = []
-                self._cached_matrix = None
+                if not valid_rows:
+                    self._cached_chunk_ids = []
+                    self._cached_matrix = None
+                    self._cached_count = total
+                    self._cached_epoch = current_epoch
+                    return
+
+                self._cached_chunk_ids = [r[0] for r in valid_rows]
+                raw_blobs = b"".join(r[1] for r in valid_rows)
+                self._cached_matrix = np.frombuffer(raw_blobs, dtype=np.float32).reshape((len(valid_rows), EMBEDDING_DIM))
                 self._cached_count = total
-                return
-
-            self._cached_chunk_ids = [r[0] for r in valid_rows]
-            raw_blobs = b"".join(r[1] for r in valid_rows)
-            self._cached_matrix = np.frombuffer(raw_blobs, dtype=np.float32).reshape((len(valid_rows), EMBEDDING_DIM))
-            self._cached_count = total
+                self._cached_epoch = current_epoch
 
     def search_bm25(
         self,

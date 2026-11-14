@@ -77,3 +77,41 @@ def test_hybrid_search(seeded_search_db):
     rock_results = searcher.hybrid_search("musica rock e chitarre")
     assert len(rock_results) > 0
     assert any("rock" in r["chunk_text"].lower() for r in rock_results)
+
+
+def test_vector_cache_invalidates_on_equal_count_replace_and_reindex(seeded_search_db):
+    from engramvault.search.embeddings import reindex_database_embeddings
+
+    db, embedder = seeded_search_db
+    searcher = HybridSearcher(db, embedder)
+    searcher._ensure_vector_cache()
+    initial_ids = list(searcher._cached_chunk_ids)
+    initial_epoch = searcher._cached_epoch
+
+    # Delete one conversation and insert another with the exact same number of chunks (1)
+    convs = db.list_conversations(limit=10)
+    assert len(convs) >= 1
+    target_id = convs[0]["id"]
+    assert db.delete_conversation(target_id) is True
+
+    new_conv = NormalizedConversation(
+        assistant="chatgpt",
+        external_ref="ref-replacement",
+        title="Replacement Chat",
+        date="2026-11-15T00:00:00Z",
+        messages=[NormalizedMessage(role="user", text="Nuovo server WireGuard su Proxmox")],
+    )
+    db.insert_conversation_with_chunks(
+        new_conv, [(0, "Nuovo server WireGuard su Proxmox", embedder.embed_to_blob("Nuovo server WireGuard su Proxmox"))]
+    )
+
+    # Even though total chunk count is unchanged, epoch must trigger cache refresh
+    searcher._ensure_vector_cache()
+    assert searcher._cached_epoch > initial_epoch
+    assert searcher._cached_chunk_ids != initial_ids
+
+    # Reindex must also bump epoch and refresh cache
+    epoch_before_reindex = searcher._cached_epoch
+    reindex_database_embeddings(db, engine=embedder)
+    searcher._ensure_vector_cache()
+    assert searcher._cached_epoch > epoch_before_reindex

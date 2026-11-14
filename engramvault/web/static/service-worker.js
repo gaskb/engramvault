@@ -1,6 +1,6 @@
-/* EngramVault PWA Service Worker — v2.4.0 */
+/* EngramVault PWA Service Worker — v2.15.2 */
 
-const CACHE_NAME = 'engramvault-shell-v2.4.0';
+const CACHE_NAME = 'engramvault-shell-v2.15.2';
 
 const PRECACHE_ASSETS = [
     '/',
@@ -11,7 +11,19 @@ const PRECACHE_ASSETS = [
     '/static/icons/icon-maskable-512x512.png',
     '/static/icons/apple-touch-icon.png',
     '/static/css/gaskb.css',
-    '/static/css/themes/themes.css'
+    '/static/css/app.css',
+    '/static/css/components.css',
+    '/static/css/components/layout_header.css',
+    '/static/css/components/buttons_forms.css',
+    '/static/css/components/cards_modals.css',
+    '/static/css/themes/themes.css',
+    '/static/js/core_query.js',
+    '/static/js/knowledge.js',
+    '/static/js/decisions_vault.js',
+    '/static/js/ingest.js',
+    '/static/js/settings_llm.js',
+    '/static/js/i18n_jev.js',
+    '/static/js/themes_security_pwa.js'
 ];
 
 self.addEventListener('install', (event) => {
