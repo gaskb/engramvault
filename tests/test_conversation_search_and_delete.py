@@ -200,18 +200,25 @@ def test_vault_web_ui_delete_and_stats_sync(test_setup):
     assert res_stats_before.status_code == 200
     assert res_stats_before.json()["conversations"] == 1
 
-    # Verify Web UI index page has required JS functions and aliases
+    # Verify Web UI index page has required JS modules and functions
     res_page = client.get("/")
     assert res_page.status_code == 200
     page_text = res_page.text
-
     assert "deleteCurrentVaultConversation" in page_text
-    assert "async function fetchStats()" in page_text
-    assert "window.loadStats = fetchStats" in page_text
-    assert "await fetchStats();" in page_text
+    assert "/static/js/core_query.js" in page_text
+    assert "/static/js/decisions_vault.js" in page_text
+
+    core_js = client.get("/static/js/core_query.js")
+    vault_js = client.get("/static/js/decisions_vault.js")
+    assert core_js.status_code == 200 and vault_js.status_code == 200
+    js_bundle = core_js.text + "\n" + vault_js.text
+
+    assert "async function fetchStats()" in js_bundle
+    assert "window.loadStats = fetchStats" in js_bundle
+    assert "await fetchStats();" in js_bundle
 
     # Verify that loadStats is NOT called as an unhandled or missing function
-    assert "loadStats();" not in page_text
+    assert "loadStats();" not in js_bundle
 
     # Simulate frontend deletion call
     res_del = client.delete(f"/api/conversations/{c1}")

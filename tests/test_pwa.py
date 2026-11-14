@@ -88,8 +88,11 @@ def test_pwa_meta_tags_in_authenticated_view(test_client):
     assert '<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">' in html
     assert '<meta name="apple-mobile-web-app-title" content="EngramVault">' in html
     assert 'id="share-target-banner"' in html
-    assert "registerServiceWorker()" in html
-    assert "checkWebShareTarget()" in html
+    assert "/static/js/themes_security_pwa.js" in html
+    pwa_js = test_client.get("/static/js/themes_security_pwa.js")
+    assert pwa_js.status_code == 200
+    assert "registerServiceWorker()" in pwa_js.text
+    assert "checkWebShareTarget()" in pwa_js.text
 
 
 def test_pwa_share_query_parameters_safe_rendering(test_client):

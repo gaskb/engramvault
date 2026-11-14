@@ -1,0 +1,139 @@
+        <section id="tab-import" class="tab-content hidden space-y-6">
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+
+                <!-- Drop Folder & Upload Panel -->
+                <div class="glass-panel p-6 rounded-2xl space-y-6">
+                    <div>
+                        <h2 class="text-lg font-bold text-white" data-i18n="import_title">{{ i18n.get('import_title', 'Import Conversations (Drop & Upload)') }}</h2>
+                        <p class="text-xs text-slate-400" data-i18n="import_subtitle">{{ i18n.get('import_subtitle', 'Upload archives (.zip, .json, .jsonl, .md) manually or use the watched incoming drop folder.') }}</p>
+                    </div>
+
+                    <form id="upload-form" onsubmit="handleUpload(event)" class="space-y-4">
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-300 mb-1" data-i18n="import_provider_label">{{ i18n.get('import_provider_label', 'Provider:') }}</label>
+                            <select name="provider" class="w-full bg-[#10141d] border border-cardborder rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none">
+                                <option value="auto" data-i18n="import_provider_auto">{{ i18n.get('import_provider_auto', 'Auto-Detect Format') }}</option>
+                                <option value="antigravity">Antigravity (~/.gemini/antigravity / .jsonl / .zip)</option>
+                                <option value="chatgpt">ChatGPT (.zip / conversations.json)</option>
+                                <option value="claude">Claude Web (.zip / conversations.json)</option>
+                                <option value="claude_code">Claude Code (.jsonl / .zip)</option>
+                                <option value="gemini">Gemini Takeout</option>
+                                <option value="markdown">Markdown (.md)</option>
+                            </select>
+                        </div>
+
+                        <div class="border-2 border-dashed border-cardborder hover:border-emerald-500/50 rounded-2xl p-6 text-center transition cursor-pointer bg-[#10141d]/50"
+                             onclick="document.getElementById('file-upload-input').click()">
+                            <input id="file-upload-input" type="file" name="file" class="hidden" onchange="fileSelected(this)">
+                            <div class="mb-2"><svg class="w-10 h-10 mx-auto text-slate-400"><use href="#icon-folder"></use></svg></div>
+                            <p id="upload-label" class="text-sm text-slate-300 font-medium" data-i18n="import_drop_label">{{ i18n.get('import_drop_label', 'Select a file or drag & drop it here') }}</p>
+                            <p class="text-xs text-slate-500 mt-1" data-i18n="import_drop_hint">{{ i18n.get('import_drop_hint', 'Supports .zip, .json, .jsonl, .md') }}</p>
+                        </div>
+
+                        <button type="submit" id="btn-upload" class="w-full bg-emerald-600 hover:bg-emerald-500 text-white py-2.5 rounded-xl font-medium text-sm transition" data-i18n="btn_upload">
+                            {{ i18n.get('btn_upload', 'Upload & Index') }}
+                        </button>
+                    </form>
+
+                    <div class="pt-4 border-t border-cardborder flex items-center justify-between">
+                        <div>
+                            <h4 class="text-xs font-semibold text-slate-300" data-i18n="drop_scan_title">{{ i18n.get('drop_scan_title', 'Immediate Drop Folder Scan') }}</h4>
+                            <p class="text-[11px] text-slate-500" data-i18n="drop_scan_subtitle">{{ i18n.get('drop_scan_subtitle', 'Force scan of the data/incoming/ directory') }}</p>
+                        </div>
+                        <button onclick="triggerDropScan()" class="bg-[#10141d] hover:bg-slate-800 border border-cardborder text-slate-300 px-3 py-1.5 rounded-lg text-xs font-medium transition" data-i18n="btn_scan_now">
+                            {{ i18n.get('btn_scan_now', 'Scan Now') }}
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Batch Knowledge Enrichment Panel -->
+                <div class="glass-panel p-6 rounded-2xl space-y-6 flex flex-col justify-between">
+                    <div>
+                        <div class="flex items-center justify-between">
+                            <h2 class="text-lg font-bold text-white flex items-center gap-2">
+                                <span data-i18n="enrich_title">{{ i18n.get('enrich_title', 'Batch Knowledge Enrich') }}</span>
+                                <span id="enrich-running-pill" class="text-[10px] bg-slate-800 text-slate-400 px-2 py-0.5 rounded font-mono uppercase" data-i18n="enrich_status_idle">{{ i18n.get('enrich_status_idle', 'Idle') }}</span>
+                            </h2>
+                            <div id="enrich-pending-container" class="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs font-mono" title="Conversazioni non ancora analizzate dal modello LLM">
+                                <svg class="w-3.5 h-3.5"><use href="#icon-clock"></use></svg>
+                                <span id="enrich-pending-badge">0 in attesa</span>
+                            </div>
+                        </div>
+                        <p class="text-xs text-slate-400 mt-1" data-i18n="enrich_subtitle">
+                            {{ i18n.get('enrich_subtitle', 'Systematically analyze conversations with the active LLM to extract entities, facts, claims, and decisions.') }}
+                        </p>
+
+                        <!-- Live Progress Widget -->
+                        <div id="enrich-widget" class="mt-4 p-4 rounded-xl bg-[#10141d] border border-cardborder space-y-3">
+                            <div class="flex justify-between items-center text-xs">
+                                <span class="text-slate-400" data-i18n="enrich_progress_label">{{ i18n.get('enrich_progress_label', 'Progress Status:') }}</span>
+                                <span id="enrich-progress-text" class="font-mono text-emerald-400 font-bold">0 / 0</span>
+                            </div>
+                            <div class="w-full bg-slate-800 rounded-full h-2 overflow-hidden">
+                                <div id="enrich-progress-bar" class="bg-emerald-500 h-2 rounded-full transition-all duration-300" style="width: 0%"></div>
+                            </div>
+                            <div class="flex justify-between items-center text-[11px] text-slate-400 font-mono pt-0.5">
+                                <span>In attesa: <strong id="enrich-stat-unenriched" class="text-amber-400">0</strong> / <span id="enrich-stat-total">0</span></span>
+                                <span>Già arricchite: <strong id="enrich-stat-enriched" class="text-emerald-400">0</strong></span>
+                            </div>
+                            <div class="grid grid-cols-3 gap-2 text-xs pt-1">
+                                <div class="bg-cardbg p-2 rounded border border-cardborder/50">
+                                    <span class="text-slate-500 block text-[10px]" data-i18n="enrich_new_facts">{{ i18n.get('enrich_new_facts', 'New Facts') }}</span>
+                                    <span id="enrich-stat-facts" class="font-bold text-white">0</span>
+                                </div>
+                                <div class="bg-cardbg p-2 rounded border border-cardborder/50">
+                                    <span class="text-slate-500 block text-[10px]" data-i18n="enrich_new_decisions">{{ i18n.get('enrich_new_decisions', 'New Decisions') }}</span>
+                                    <span id="enrich-stat-decisions" class="font-bold text-white">0</span>
+                                </div>
+                                <div class="bg-cardbg p-2 rounded border border-cardborder/50">
+                                    <span class="text-slate-500 block text-[10px]" data-i18n="enrich_new_relations">{{ i18n.get('enrich_new_relations', 'New Relations') }}</span>
+                                    <span id="enrich-stat-relations" class="font-bold text-white">0</span>
+                                </div>
+                            </div>
+                            <div class="text-[11px] text-slate-400 truncate">
+                                <span data-i18n="enrich_model_label">{{ i18n.get('enrich_model_label', 'Model:') }}</span> <span id="enrich-model-name" class="text-indigo-300 font-mono">...</span>
+                            </div>
+                            <div id="enrich-current-conv" class="text-[10px] text-slate-500 truncate italic"></div>
+                            <div id="enrich-error-banner" class="hidden text-xs text-rose-400 bg-rose-500/10 border border-rose-500/30 rounded-lg p-2.5 font-mono"></div>
+                        </div>
+                    </div>
+
+                    <div class="space-y-3 pt-4 border-t border-cardborder">
+                        <div class="flex items-center justify-between text-xs bg-[#10141d] p-2.5 rounded-xl border border-cardborder">
+                            <label for="enrich-limit-input" class="text-slate-300 font-medium" data-i18n="enrich_limit_label">{{ i18n.get('enrich_limit_label', 'Conversations limit:') }}</label>
+                            <div class="flex items-center gap-2">
+                                <input type="number" id="enrich-limit-input" data-i18n-placeholder="enrich_limit_placeholder" placeholder="{{ i18n.get('enrich_limit_placeholder', 'All (empty)') }}" min="1" max="2000" class="w-32 bg-cardbg border border-cardborder rounded-lg px-2.5 py-1 text-xs text-white focus:outline-none focus:ring-1 focus:ring-emerald-500">
+                                <span class="text-[11px] text-slate-400 font-mono" data-i18n="enrich_limit_hint">{{ i18n.get('enrich_limit_hint', '(e.g. 5 or 10)') }}</span>
+                            </div>
+                        </div>
+                        <div class="flex gap-2">
+                            <button onclick="startEnrich(false)" id="btn-start-enrich"
+                                    class="flex-1 bg-indigo-600 hover:bg-indigo-500 text-white py-2.5 rounded-xl font-medium text-xs transition flex items-center justify-center gap-1.5">
+                                <svg class="w-3.5 h-3.5"><use href="#icon-play"></use></svg> <span data-i18n="btn_start_enrich">{{ i18n.get('btn_start_enrich', 'Start Incremental Enrich') }}</span>
+                            </button>
+                            <button onclick="stopEnrich()" id="btn-stop-enrich" disabled
+                                    class="bg-rose-900/40 hover:bg-rose-800/60 border border-rose-500/30 text-rose-300 px-4 py-2.5 rounded-xl font-medium text-xs transition disabled:opacity-40" data-i18n="btn_stop_enrich">
+                                {{ i18n.get('btn_stop_enrich', 'Stop') }}
+                            </button>
+                        </div>
+                        <button onclick="startEnrich(true)"
+                                class="w-full bg-slate-800 hover:bg-rose-950/40 hover:text-rose-300 border border-cardborder text-slate-400 py-2 rounded-xl text-xs transition flex items-center justify-center gap-1.5">
+                            <svg class="w-3.5 h-3.5 text-amber-400"><use href="#icon-alert-triangle"></use></svg> <span data-i18n="btn_rebuild_enrich">{{ i18n.get('btn_rebuild_enrich', 'Rebuild Knowledge Graph from Scratch (--rebuild)') }}</span>
+                        </button>
+                        <div class="pt-3 border-t border-cardborder/60 flex items-center justify-between gap-2">
+                            <div class="text-[11px] text-slate-400">
+                                <span data-i18n="embedding_title" class="font-semibold text-slate-300">{{ i18n.get('embedding_title', 'Semantic Dense Embeddings Engine') }}</span>
+                                <span id="embedding-engine-badge" class="ml-1 font-mono text-emerald-400">(384-dim)</span>
+                            </div>
+                            <button onclick="reindexEmbeddings()" id="btn-reindex-embeddings"
+                                    class="px-3 py-1.5 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-300 text-xs font-medium transition flex items-center gap-1.5">
+                                <svg class="w-3.5 h-3.5"><use href="#icon-refresh"></use></svg> <span data-i18n="btn_reindex_embeddings">{{ i18n.get('btn_reindex_embeddings', 'Re-Index Vault Embeddings') }}</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+        </section>
+
+        <!-- TAB 6: SETTINGS -->

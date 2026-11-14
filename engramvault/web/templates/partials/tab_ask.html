@@ -1,0 +1,133 @@
+            <section id="tab-ask" class="tab-content space-y-6">
+                <!-- 4 Sleek KPI Cards (Mockup 2) -->
+                <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                    <div onclick="switchTab('vault')" class="glass-panel p-4 rounded-2xl flex items-center justify-between cursor-pointer hover:border-emerald-500/40 transition group">
+                        <div>
+                            <div id="stat-convs" class="text-2xl font-extrabold text-white tracking-tight">{{ stats.conversations or 0 }}</div>
+                            <div class="text-xs text-slate-400 font-medium mt-0.5" data-i18n="banner_chats">{{ i18n.get('banner_chats', 'Chats') }}</div>
+                        </div>
+                        <div class="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 group-hover:scale-105 transition">
+                            <svg class="w-5 h-5"><use href="#icon-chat"></use></svg>
+                        </div>
+                    </div>
+
+                    <div onclick="switchTab('knowledge')" class="glass-panel p-4 rounded-2xl flex items-center justify-between cursor-pointer hover:border-emerald-500/40 transition group">
+                        <div>
+                            <div id="stat-facts" class="text-2xl font-extrabold text-white tracking-tight">{{ stats.facts or 0 }}</div>
+                            <div class="text-xs text-slate-400 font-medium mt-0.5" data-i18n="banner_facts">{{ i18n.get('banner_facts', 'Verified Facts') }}</div>
+                        </div>
+                        <div class="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 group-hover:scale-105 transition">
+                            <svg class="w-5 h-5"><use href="#icon-brain"></use></svg>
+                        </div>
+                    </div>
+
+                    <div onclick="switchTab('decisions')" class="glass-panel p-4 rounded-2xl flex items-center justify-between cursor-pointer hover:border-emerald-500/40 transition group">
+                        <div>
+                            <div id="stat-decisions" class="text-2xl font-extrabold text-white tracking-tight">{{ stats.decisions or 0 }}</div>
+                            <div class="text-xs text-slate-400 font-medium mt-0.5" data-i18n="banner_decisions">{{ i18n.get('banner_decisions', 'Decisions') }}</div>
+                        </div>
+                        <div class="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 group-hover:scale-105 transition">
+                            <svg class="w-5 h-5"><use href="#icon-scale"></use></svg>
+                        </div>
+                    </div>
+
+                    <div onclick="switchTab('settings')" class="glass-panel p-4 rounded-2xl flex items-center justify-between cursor-pointer hover:border-emerald-500/40 transition group" title="Click to configure Active LLM & Embeddings">
+                        <div>
+                            <div id="stat-chunks" class="text-2xl font-extrabold text-white tracking-tight">{{ stats.chunks or 0 }}</div>
+                            <div class="text-[11px] text-slate-400 font-mono truncate max-w-[130px] mt-0.5">
+                                Chunks · <span id="header-active-llm" class="text-emerald-400">LLM</span>
+                            </div>
+                        </div>
+                        <div class="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 group-hover:scale-105 transition">
+                            <svg class="w-5 h-5"><use href="#icon-bolt"></use></svg>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Web Share Target Quick Action Banner (Issue #27 / v2.4.0) -->
+                <div id="share-target-banner" class="hidden p-4 rounded-2xl bg-gradient-to-r from-emerald-500/15 via-[#10141d] to-indigo-500/15 border border-emerald-500/40 text-xs shadow-xl">
+                    <div class="flex items-start justify-between gap-3">
+                        <div class="space-y-1.5 flex-1 min-w-0">
+                            <div class="flex items-center gap-2">
+                                <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 flex items-center gap-1"><svg class="w-3 h-3"><use href="#icon-share"></use></svg> SHARE TARGET</span>
+                                <span class="font-bold text-white text-xs">Contenuto ricevuto da condivisione mobile</span>
+                            </div>
+                            <p id="share-target-preview" class="text-slate-300 font-mono text-[11px] truncate bg-[#0c0f17] p-2 rounded-lg border border-cardborder"></p>
+                        </div>
+                        <button type="button" onclick="dismissShareBanner()" class="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800 transition" title="Chiudi"><svg class="w-3.5 h-3.5"><use href="#icon-x"></use></svg></button>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2 pt-3">
+                        <button type="button" onclick="submitQuery()" class="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs transition flex items-center gap-1.5 shadow">
+                            <svg class="w-3.5 h-3.5"><use href="#icon-search"></use></svg> <span>Cerca nel Vault</span>
+                        </button>
+                        <button type="button" onclick="saveShareAsFact()" class="px-3.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-cardborder text-slate-200 text-xs transition flex items-center gap-1.5">
+                            <svg class="w-3.5 h-3.5"><use href="#icon-sparkles"></use></svg> <span>Salva come Fact</span>
+                        </button>
+                        <button type="button" onclick="saveShareAsDecision()" class="px-3.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-cardborder text-slate-200 text-xs transition flex items-center gap-1.5">
+                            <svg class="w-3.5 h-3.5"><use href="#icon-scale"></use></svg> <span>Salva come Decision</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Universal Ask & Search Hero Bar -->
+                <div class="glass-panel p-6 rounded-2xl shadow-xl border border-emerald-500/20">
+                    <div class="flex flex-col gap-3">
+                        <div class="flex items-center justify-between">
+                            <label class="text-sm font-semibold text-slate-300" data-i18n="ask_label">{{ i18n.get('ask_label', 'Ask your memory or search facts...') }}</label>
+                            <span class="hidden sm:inline-block text-[11px] font-mono px-2 py-0.5 rounded bg-[#10141d] border border-cardborder text-slate-400">⌘K /</span>
+                        </div>
+                        <div class="flex gap-2">
+                            <input id="query-input" type="text"
+                                   onkeydown="if(event.key === 'Enter') { event.preventDefault(); submitQuery(); }"
+                                   data-i18n-placeholder="ask_placeholder"
+                                   placeholder="{{ i18n.get('ask_placeholder', 'Ask your memory or search facts, hardware, and past decisions...') }}"
+                                   class="flex-1 bg-[#10141d] border border-cardborder rounded-xl px-4 py-3.5 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-500 text-sm">
+                            <button onclick="submitQuery()" id="btn-submit-query"
+                                    class="bg-emerald-600 hover:bg-emerald-500 text-white px-6 py-3.5 rounded-xl font-semibold text-sm transition flex items-center gap-2 shadow-lg">
+                                <span data-i18n="btn_ask">{{ i18n.get('btn_ask', 'Search') }}</span>
+                            </button>
+                        </div>
+
+                    <!-- Mode Options & Quick Prompts -->
+                    <div class="flex flex-wrap items-center justify-between gap-3 pt-2">
+                        <div class="flex items-center space-x-2 text-xs">
+                            <span class="text-slate-400" data-i18n="mode_label">{{ i18n.get('mode_label', 'Mode:') }}</span>
+                            <button onclick="setQueryMode('auto')" id="mode-auto" data-i18n="mode_auto" class="mode-btn px-2.5 py-1 rounded-md bg-emerald-500/20 text-emerald-400 border border-emerald-500/40">{{ i18n.get('mode_auto', 'Auto (Recommended)') }}</button>
+                            <button onclick="setQueryMode('synthetic')" id="mode-synthetic" data-i18n="mode_synthetic" class="mode-btn px-2.5 py-1 rounded-md bg-[#10141d] text-slate-400 border border-cardborder hover:text-white">{{ i18n.get('mode_synthetic', 'Synthetic') }}</button>
+                            <button onclick="setQueryMode('structured')" id="mode-structured" data-i18n="mode_structured" class="mode-btn px-2.5 py-1 rounded-md bg-[#10141d] text-slate-400 border border-cardborder hover:text-white">{{ i18n.get('mode_structured', 'Structured') }}</button>
+                            <button onclick="setQueryMode('extractive')" id="mode-extractive" data-i18n="mode_extractive" class="mode-btn px-2.5 py-1 rounded-md bg-[#10141d] text-slate-400 border border-cardborder hover:text-white">{{ i18n.get('mode_extractive', 'Extractive (Sources)') }}</button>
+                        </div>
+
+                        <!-- Domain-Agnostic Quick Prompts -->
+                        <div class="flex items-center gap-2 text-xs">
+                            <span class="text-slate-500" data-i18n="quick_try_label">{{ i18n.get('quick_try_label', 'Quick Prompts:') }}</span>
+                            <button onclick="useQuickI18nPrompt('quick_inventory_query')"
+                                    class="bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-500/30 text-indigo-300 px-3 py-1 rounded-md transition flex items-center gap-1.5">
+                                <svg class="w-3.5 h-3.5"><use href="#icon-package"></use></svg> <span data-i18n="quick_inventory">{{ i18n.get('quick_inventory', 'My Verified Inventory') }}</span>
+                            </button>
+                            <button onclick="useQuickI18nPrompt('quick_decisions_query')"
+                                    class="bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-300 px-3 py-1 rounded-md transition flex items-center gap-1.5">
+                                <svg class="w-3.5 h-3.5"><use href="#icon-scale"></use></svg> <span data-i18n="quick_decisions">{{ i18n.get('quick_decisions', 'Architectural & Tech Decisions') }}</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Query Results Box -->
+            <div id="query-result-box" class="hidden glass-panel p-6 rounded-2xl space-y-4">
+                <div class="flex items-center justify-between border-b border-cardborder pb-3">
+                    <h2 class="text-base font-semibold text-white flex items-center gap-2">
+                        <span data-i18n="result_title">{{ i18n.get('result_title', 'Query Result') }}</span>
+                        <span id="result-mode-badge" class="text-xs px-2 py-0.5 rounded font-mono uppercase bg-slate-800 text-slate-300"></span>
+                    </h2>
+                </div>
+                <div id="query-answer-content" class="markdown-content text-slate-200 text-sm leading-relaxed"></div>
+                <div id="query-sources-container" class="pt-4 border-t border-cardborder hidden">
+                    <h3 class="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2" data-i18n="sources_title">{{ i18n.get('sources_title', 'Sources & Citations Used:') }}</h3>
+                    <div id="query-sources-list" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
+                </div>
+            </div>
+        </section>
+
+        <!-- TAB 2: KNOWLEDGE & ENTITIES -->

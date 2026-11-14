@@ -1,0 +1,148 @@
+    <!-- Modal: View Full Conversation -->
+    <div id="conv-modal" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+        <div class="bg-cardbg border border-cardborder rounded-2xl max-w-3xl w-full max-h-[85vh] flex flex-col shadow-2xl">
+            <div class="p-4 border-b border-cardborder flex items-center justify-between">
+                <div>
+                    <h3 id="modal-title" class="font-bold text-white text-base" data-i18n="modal_conv_title">{{ i18n.get('modal_conv_title', 'Conversation Title') }}</h3>
+                    <p id="modal-meta" class="text-xs text-slate-400"></p>
+                </div>
+                <button onclick="closeModal('conv-modal')" class="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800" title="Chiudi"><svg class="w-4 h-4"><use href="#icon-x"></use></svg></button>
+            </div>
+            <div id="modal-messages" class="p-4 overflow-y-auto space-y-4 flex-1 text-sm"></div>
+        </div>
+    </div>
+
+    <!-- Modal: New Decision -->
+    <div id="decision-modal" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+        <div class="bg-cardbg border border-cardborder rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4">
+            <div class="flex justify-between items-center border-b border-cardborder pb-3">
+                <h3 class="text-base font-bold text-white" data-i18n="modal_dec_title">{{ i18n.get('modal_dec_title', 'New Personal / Technical Decision') }}</h3>
+                <button onclick="closeModal('decision-modal')" class="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800" title="Chiudi"><svg class="w-4 h-4"><use href="#icon-x"></use></svg></button>
+            </div>
+            <form id="decision-form" onsubmit="handleCreateDecision(event)" class="space-y-3 text-xs">
+                <div>
+                    <label class="block text-slate-300 font-semibold mb-1" data-i18n="modal_dec_topic_label">{{ i18n.get('modal_dec_topic_label', 'Topic / Subject:') }}</label>
+                    <input type="text" id="new-dec-topic" required data-i18n-placeholder="modal_dec_topic_placeholder" placeholder="{{ i18n.get('modal_dec_topic_placeholder', 'E.g., Audio Interface, Homelab Backup') }}"
+                           class="w-full bg-[#10141d] border border-cardborder rounded-xl px-3 py-2 text-white focus:outline-none focus:ring-1 focus:ring-amber-500">
+                </div>
+                <div>
+                    <label class="block text-slate-300 font-semibold mb-1" data-i18n="modal_dec_text_label">{{ i18n.get('modal_dec_text_label', 'Decision Statement:') }}</label>
+                    <textarea id="new-dec-text" required rows="3" data-i18n-placeholder="modal_dec_text_placeholder" placeholder="{{ i18n.get('modal_dec_text_placeholder', 'E.g., Selected Zen Go as primary interface for driver stability.') }}"
+                              class="w-full bg-[#10141d] border border-cardborder rounded-xl px-3 py-2 text-white focus:outline-none focus:ring-1 focus:ring-amber-500"></textarea>
+                </div>
+                <div>
+                    <label class="block text-slate-300 font-semibold mb-1" data-i18n="modal_dec_status_label">{{ i18n.get('modal_dec_status_label', 'Initial Status:') }}</label>
+                    <select id="new-dec-status" class="w-full bg-[#10141d] border border-cardborder rounded-xl px-3 py-2 text-white focus:outline-none">
+                        <option value="ADOPTED" data-i18n="modal_dec_status_adopted">{{ i18n.get('modal_dec_status_adopted', 'ADOPTED (Active)') }}</option>
+                        <option value="EVALUATING" data-i18n="modal_dec_status_evaluating">{{ i18n.get('modal_dec_status_evaluating', 'EVALUATING (In Progress)') }}</option>
+                        <option value="ABANDONED" data-i18n="modal_dec_status_abandoned">{{ i18n.get('modal_dec_status_abandoned', 'ABANDONED (Discarded)') }}</option>
+                    </select>
+                </div>
+                <div class="pt-2 flex justify-end gap-2">
+                    <button type="button" onclick="closeModal('decision-modal')" class="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 hover:text-white" data-i18n="btn_cancel">{{ i18n.get('btn_cancel', 'Cancel') }}</button>
+                    <button type="submit" class="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-medium" data-i18n="btn_save_decision">{{ i18n.get('btn_save_decision', 'Save Decision') }}</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Modal: New Statement / Fact -->
+    <div id="statement-modal" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+        <div class="bg-cardbg border border-cardborder rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4">
+            <div class="flex justify-between items-center border-b border-cardborder pb-3">
+                <h3 class="text-base font-bold text-white" data-i18n="modal_stmt_title">{{ i18n.get('modal_stmt_title', 'New Manual Fact / Claim') }}</h3>
+                <button onclick="closeModal('statement-modal')" class="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800" title="Chiudi"><svg class="w-4 h-4"><use href="#icon-x"></use></svg></button>
+            </div>
+            <form id="statement-form" onsubmit="handleCreateStatement(event)" class="space-y-3 text-xs">
+                <div>
+                    <label class="block text-slate-300 font-semibold mb-1" data-i18n="modal_stmt_subject_label">{{ i18n.get('modal_stmt_subject_label', 'Subject / Entity:') }}</label>
+                    <input type="text" id="new-stmt-subject" required data-i18n-placeholder="modal_stmt_subject_placeholder" placeholder="{{ i18n.get('modal_stmt_subject_placeholder', 'E.g., TDK SA-X, Docker, Mac Studio') }}"
+                           class="w-full bg-[#10141d] border border-cardborder rounded-xl px-3 py-2 text-white focus:outline-none focus:ring-1 focus:ring-emerald-500">
+                </div>
+                <div class="grid grid-cols-2 gap-2">
+                    <div>
+                        <label class="block text-slate-300 font-semibold mb-1" data-i18n="modal_stmt_pred_label">{{ i18n.get('modal_stmt_pred_label', 'Property / Predicate:') }}</label>
+                        <input type="text" id="new-stmt-predicate" required value="owned_by_user" data-i18n-placeholder="modal_stmt_pred_placeholder" placeholder="{{ i18n.get('modal_stmt_pred_placeholder', 'E.g., owned_by_user, uses') }}"
+                               class="w-full bg-[#10141d] border border-cardborder rounded-xl px-3 py-2 text-white focus:outline-none">
+                    </div>
+                    <div>
+                        <label class="block text-slate-300 font-semibold mb-1" data-i18n="modal_stmt_obj_label">{{ i18n.get('modal_stmt_obj_label', 'Value / Object:') }}</label>
+                        <input type="text" id="new-stmt-object" required value="true" data-i18n-placeholder="modal_stmt_obj_placeholder" placeholder="{{ i18n.get('modal_stmt_obj_placeholder', 'E.g., true, 90 min') }}"
+                               class="w-full bg-[#10141d] border border-cardborder rounded-xl px-3 py-2 text-white focus:outline-none">
+                    </div>
+                </div>
+                <div class="grid grid-cols-2 gap-2">
+                    <div>
+                        <label class="block text-slate-300 font-semibold mb-1" data-i18n="modal_stmt_type_label">{{ i18n.get('modal_stmt_type_label', 'Type:') }}</label>
+                        <select id="new-stmt-type" class="w-full bg-[#10141d] border border-cardborder rounded-xl px-3 py-2 text-white">
+                            <option value="FACT" data-i18n="modal_stmt_type_fact">{{ i18n.get('modal_stmt_type_fact', 'FACT (Verified Fact)') }}</option>
+                            <option value="CLAIM" data-i18n="modal_stmt_type_claim">{{ i18n.get('modal_stmt_type_claim', 'CLAIM (AI Advice / Hypothesis)') }}</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-slate-300 font-semibold mb-1" data-i18n="modal_stmt_cat_label">{{ i18n.get('modal_stmt_cat_label', 'Category:') }}</label>
+                        <select id="new-stmt-cat" class="w-full bg-[#10141d] border border-cardborder rounded-xl px-3 py-2 text-white">
+                            <option value="project" data-i18n="cat_project">{{ i18n.get('cat_project', 'Projects') }}</option>
+                            <option value="audiocassette" data-i18n="cat_audiocassette">{{ i18n.get('cat_audiocassette', 'Audio Cassettes') }}</option>
+                            <option value="audio_interface" data-i18n="cat_audio_interface">{{ i18n.get('cat_audio_interface', 'Audio Interfaces') }}</option>
+                            <option value="hardware_deck" data-i18n="cat_hardware_deck">{{ i18n.get('cat_hardware_deck', 'Decks & Recorders') }}</option>
+                            <option value="software" data-i18n="cat_software">{{ i18n.get('cat_software', 'Software & Code') }}</option>
+                            <option value="homelab" data-i18n="cat_homelab">{{ i18n.get('cat_homelab', 'Homelab & Infra') }}</option>
+                            <option value="cooking" data-i18n="cat_cooking">{{ i18n.get('cat_cooking', 'Cooking') }}</option>
+                            <option value="hardware" data-i18n="cat_hardware">{{ i18n.get('cat_hardware', 'Hardware') }}</option>
+                            <option value="general" data-i18n="cat_general">{{ i18n.get('cat_general', 'General') }}</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="pt-2 flex justify-end gap-2">
+                    <button type="button" onclick="closeModal('statement-modal')" class="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 hover:text-white" data-i18n="btn_cancel">{{ i18n.get('btn_cancel', 'Cancel') }}</button>
+                    <button type="submit" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-medium" data-i18n="btn_save_fact">{{ i18n.get('btn_save_fact', 'Add Fact') }}</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Modal: New Knowledge Graph Relation -->
+    <div id="relation-modal" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+        <div class="bg-cardbg border border-cardborder rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4">
+            <div class="flex justify-between items-center border-b border-cardborder pb-3">
+                <h3 class="text-base font-bold text-white flex items-center gap-2">
+                    <svg class="w-4 h-4 text-indigo-400"><use href="#icon-network"></use></svg>
+                    <span data-i18n="modal_rel_title">{{ i18n.get('modal_rel_title', 'New Knowledge Graph Relation') }}</span>
+                </h3>
+                <button onclick="closeModal('relation-modal')" class="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800" title="Chiudi"><svg class="w-4 h-4"><use href="#icon-x"></use></svg></button>
+            </div>
+            <form id="relation-form" onsubmit="handleCreateRelation(event)" class="space-y-3 text-xs">
+                <div>
+                    <label class="block text-slate-300 font-semibold mb-1" data-i18n="modal_rel_from_label">{{ i18n.get('modal_rel_from_label', 'Source Entity (From):') }}</label>
+                    <input type="text" id="new-rel-from" required placeholder="E.g., Yaesu FT-891, EngramVault"
+                           class="w-full bg-[#10141d] border border-cardborder rounded-xl px-3 py-2 text-white focus:outline-none focus:ring-1 focus:ring-indigo-500">
+                </div>
+                <div>
+                    <label class="block text-slate-300 font-semibold mb-1" data-i18n="modal_rel_type_label">{{ i18n.get('modal_rel_type_label', 'Relation Type:') }}</label>
+                    <select id="new-rel-type" class="w-full bg-[#10141d] border border-cardborder rounded-xl px-3 py-2 text-white">
+                        <option value="connected_to">connected_to (Collegato a)</option>
+                        <option value="runs_on">runs_on (Gira su)</option>
+                        <option value="depends_on">depends_on (Dipende da)</option>
+                        <option value="part_of">part_of (Parte di)</option>
+                        <option value="compatible_with">compatible_with (Compatibile con)</option>
+                        <option value="subproject_of">subproject_of (Sotto-progetto di)</option>
+                        <option value="uses">uses (Utilizza)</option>
+                        <option value="created_by">created_by (Creato da)</option>
+                        <option value="configured_with">configured_with (Configurato con)</option>
+                        <option value="installed_on">installed_on (Installato su)</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-slate-300 font-semibold mb-1" data-i18n="modal_rel_to_label">{{ i18n.get('modal_rel_to_label', 'Target Entity (To):') }}</label>
+                    <input type="text" id="new-rel-to" required placeholder="E.g., Antenna Dipolo, Docker"
+                           class="w-full bg-[#10141d] border border-cardborder rounded-xl px-3 py-2 text-white focus:outline-none focus:ring-1 focus:ring-indigo-500">
+                </div>
+                <div class="pt-2 flex justify-end gap-2">
+                    <button type="button" onclick="closeModal('relation-modal')" class="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 hover:text-white" data-i18n="btn_cancel">{{ i18n.get('btn_cancel', 'Cancel') }}</button>
+                    <button type="submit" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-medium" data-i18n="btn_save_relation">{{ i18n.get('btn_save_relation', 'Save Relation') }}</button>
+                </div>
+            </form>
+        </div>
+    </div>
+

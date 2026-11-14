@@ -1,0 +1,267 @@
+/**
+ * gaskb_style - components.css
+ * Core UI components inspired by Material Design 3 and cozy-bookmarks.
+ */
+
+/* Container & Layout */
+.container {
+  width: 100%;
+  max-width: 44rem;
+  margin-inline: auto;
+}
+
+.container-wide {
+  width: 100%;
+  max-width: 64rem;
+  margin-inline: auto;
+}
+
+/* -------------------------------------------------------------
+ * Typography & Links
+ * ----------------------------------------------------------- */
+h1, h2, h3, h4, h5, h6 {
+  color: var(--md-on-background);
+  margin-top: 0;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+h1 { font-size: 1.6rem; }
+h2 { font-size: 1.35rem; }
+h3 { font-size: 1.15rem; }
+
+p {
+  margin: 0 0 1rem;
+}
+
+a {
+  color: var(--md-primary);
+  text-decoration: none;
+  transition: opacity var(--md-transition-fast);
+}
+
+a:hover {
+  text-decoration: underline;
+}
+
+.text-muted {
+  color: var(--md-on-surface-variant);
+}
+
+.text-sm {
+  font-size: 0.85rem;
+}
+
+.text-xs {
+  font-size: 0.75rem;
+}
+
+.font-brand {
+  font-family: var(--md-font-brand);
+}
+
+/* -------------------------------------------------------------
+ * Header & Brand
+ * ----------------------------------------------------------- */
+.site-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  margin-bottom: 1.25rem;
+  padding-bottom: 0.5rem;
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-family: var(--md-font-brand);
+  font-size: 1.4rem;
+  font-weight: 700;
+  color: var(--md-on-background);
+  text-decoration: none;
+}
+
+.brand:hover {
+  text-decoration: none;
+}
+
+.brand-mark {
+  width: 1.75rem;
+  height: 1.75rem;
+  color: var(--md-primary);
+  flex-shrink: 0;
+}
+
+.brand-version, .version-badge {
+  font-family: var(--md-font-mono);
+  font-size: 0.72rem;
+  font-weight: 500;
+  color: var(--md-on-surface-variant);
+  background-color: var(--md-surface-variant);
+  border: 1px solid var(--md-outline-variant);
+  padding: 0.12rem 0.45rem;
+  border-radius: var(--md-shape-xs);
+  line-height: 1.2;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  white-space: nowrap;
+}
+
+.version-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+
+.version-badge-label {
+  font-weight: 700;
+  text-transform: uppercase;
+  font-size: 0.62rem;
+  opacity: 0.85;
+}
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+/* Centered Header Layout Pattern */
+.site-header-centered {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 1.25rem;
+  padding-bottom: 0.5rem;
+}
+
+.site-header-centered .header-leading {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0.5rem;
+}
+
+.site-header-centered .header-center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 0.2rem;
+  min-width: 0;
+}
+
+.site-header-centered .header-center h1,
+.site-header-centered .header-center .app-title {
+  margin: 0;
+  font-size: 1.35rem;
+  font-family: var(--md-font-brand);
+  font-weight: 700;
+  color: var(--md-on-background);
+  line-height: 1.2;
+}
+
+.site-header-centered .header-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.35rem;
+}
+
+/* Specific Settings Button */
+.btn-settings {
+  width: var(--md-touch-target);
+  height: var(--md-touch-target);
+  min-height: unset;
+  padding: 0;
+  border-radius: var(--md-shape-full);
+  background: transparent;
+  color: var(--md-on-surface-variant);
+  border: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color var(--md-transition-fast), color var(--md-transition-fast);
+}
+
+.btn-settings:hover {
+  background-color: var(--md-surface-variant);
+  color: var(--md-on-surface);
+}
+
+@media (max-width: 600px) {
+  .site-header-centered {
+    grid-template-columns: auto 1fr auto;
+    gap: 0.5rem;
+  }
+  .site-header-centered .header-center h1,
+  .site-header-centered .header-center .app-title {
+    font-size: 1.15rem;
+  }
+  .version-badges {
+    gap: 0.2rem;
+  }
+  .version-badge {
+    font-size: 0.68rem;
+    padding: 0.08rem 0.35rem;
+  }
+}
+
+/* User Menu & Details Dropdowns */
+.user-menu {
+  position: relative;
+}
+
+.user-menu-trigger {
+  list-style: none;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--md-touch-target);
+  height: var(--md-touch-target);
+  border-radius: var(--md-shape-full);
+  color: var(--md-on-surface-variant);
+  font-size: 1.15rem;
+  transition: background-color var(--md-transition-fast);
+}
+
+.user-menu-trigger::-webkit-details-marker {
+  display: none;
+}
+
+.user-menu-trigger:hover,
+.user-menu[open] .user-menu-trigger {
+  background-color: var(--md-surface-variant);
+  color: var(--md-on-surface);
+}
+
+.user-menu-panel {
+  position: absolute;
+  top: calc(100% + 0.4rem);
+  right: 0;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 13rem;
+  padding: 0.85rem;
+  background-color: var(--md-surface-container-high);
+  border-radius: var(--md-shape-medium);
+  box-shadow: var(--md-elevation-2);
+  border: 1px solid var(--md-outline-variant);
+}
+
+.user-menu-panel hr {
+  border: 0;
+  border-top: 1px solid var(--md-outline-variant);
+  margin: 0.25rem 0;
+}
+

@@ -238,12 +238,17 @@ def test_decisions_and_timeline_web_ui_elements(test_setup):
     assert 'id="timeline-count-badge"' in html
     assert 'id="decisions-count-badge"' in html
 
-    # JavaScript helper and handler functions
-    assert "function debounceDecisionsSearch()" in html
-    assert "function clearDecisionsSearch()" in html
-    assert "async function loadDecisions(" in html
-    assert "async function loadMoreDecisions()" in html
-    assert "function renderDecisionsList(" in html
-    assert "async function loadTimeline()" in html
-    assert "async function updateDecisionStatus(" in html
-    assert "async function deleteDecision(" in html
+    # JavaScript helper and handler functions (loaded from modular static JS)
+    assert "/static/js/decisions_vault.js" in html
+    js_res = client.get("/static/js/decisions_vault.js")
+    assert js_res.status_code == 200
+    js_text = js_res.text
+
+    assert "function debounceDecisionsSearch()" in js_text
+    assert "function clearDecisionsSearch()" in js_text
+    assert "async function loadDecisions(" in js_text
+    assert "async function loadMoreDecisions()" in js_text
+    assert "function renderDecisionsList(" in js_text
+    assert "async function loadTimeline()" in js_text
+    assert "async function updateDecisionStatus(" in js_text
+    assert "async function deleteDecision(" in js_text

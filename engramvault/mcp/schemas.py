@@ -1,0 +1,232 @@
+"""MCP Server metadata, instructions, and JSON Schema tool definitions."""
+
+from typing import Any, Dict, List
+
+from engramvault.config import API_VERSION
+
+MCP_SERVER_INFO = {
+    "name": "engramvault-mcp",
+    "version": API_VERSION,
+}
+
+MCP_INSTRUCTIONS = (
+    "EngramVault è il Vault Storico delle conversazioni (ChatGPT, Claude, Gemini, Ollama, Antigravity), "
+    "dei Fatti Verificati (inventario hardware/audio/software, configurazioni, preferenze) e delle Decisioni Architetturali di Gas.\n"
+    "Usa `memoria_get_context` come prima chiamata ad avvio sessione (o per il comando /context) per ottenere il profilo utente consolidato in < 50ms.\n"
+    "Usa `memoria_search` per cercare rapidamente discussioni passate, fatti o decisioni su un argomento.\n"
+    "Usa `memoria_get_conversation` per leggere i messaggi completi di una conversazione trovata.\n"
+    "Usa `memoria_remember_fact` o `memoria_remember_decision` per salvare nuove decisioni o fatti emersi durante la sessione."
+)
+
+MCP_TOOLS_SCHEMA: List[Dict[str, Any]] = [
+    {
+        "name": "memoria_get_context",
+        "description": (
+            "Recupera in tempi ultra-rapidi (< 50ms) il Profilo Utente consolidato e il contesto attivo dell'Homelab "
+            "(fatti verificati attivi, configurazioni, hardware posseduto e decisioni architetturali). "
+            "Supporta filtraggio per categorie (es. 'audio', 'software', 'hardware_pc') e query semantica "
+            "per limitare il contesto a quanto pertinente alla sessione di lavoro. "
+            "Ideale da richiamare all'inizio di una sessione di lavoro o per l'equivalente del comando /context."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "query": {
+                    "type": "string",
+                    "description": "Filtro semantico o tema della sessione (es. 'audiocassette', 'docker deployment', 'fastapi'). Se fornito, seleziona i fatti e decisioni più rilevanti.",
+                },
+                "categories": {
+                    "type": "string",
+                    "description": "Filtro opzionale per categoria/e separate da virgola (es. 'audio', 'software,hardware').",
+                },
+                "max_facts": {
+                    "type": "integer",
+                    "description": "Numero massimo di fatti attivi da includere nel sommario (default: 50).",
+                    "default": 50,
+                },
+                "max_decisions": {
+                    "type": "integer",
+                    "description": "Numero massimo di decisioni attive da includere nel sommario (default: 20).",
+                    "default": 20,
+                },
+            },
+        },
+    },
+    {
+        "name": "memoria_search",
+        "description": (
+            "Ricerca ibrida ultra-veloce (< 30ms) nel Vault di EngramVault (Fatti verificati, Claims, Decisioni storiche "
+            "e oltre 39.000 messaggi di conversazioni passate su ChatGPT, Claude, Gemini, Ollama e Antigravity). "
+            "Restituisce sia un riassunto Markdown pronto per l'agente sia i dati strutturati con conversation_id."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "query": {
+                    "type": "string",
+                    "description": "Termini di ricerca o domanda (es. 'audiocassette rock', 'Zen Go interfaccia audio', 'proxmox backup', 'docker buildx').",
+                },
+                "limit": {
+                    "type": "integer",
+                    "description": "Numero massimo di risultati per sezione (default: 10).",
+                    "default": 10,
+                },
+                "category": {
+                    "type": "string",
+                    "description": "Filtro opzionale per categoria entità (es. 'audio', 'audiocassette', 'homelab', 'software', 'hardware').",
+                },
+                "provider": {
+                    "type": "string",
+                    "description": "Filtro opzionale per sorgente chat ('chatgpt', 'claude', 'claude-code', 'gemini', 'ollama', 'antigravity').",
+                },
+            },
+            "required": ["query"],
+        },
+    },
+    {
+        "name": "memoria_get_conversation",
+        "description": (
+            "Recupera i dettagli completi, i fatti/decisioni estratti e la trascrizione dei messaggi di una specifica "
+            "conversazione passata tramite il suo `conversation_id`."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "conversation_id": {
+                    "type": "string",
+                    "description": "UUID della conversazione nel Vault di EngramVault.",
+                },
+                "max_messages": {
+                    "type": "integer",
+                    "description": "Numero massimo di messaggi da restituire (default: 40).",
+                    "default": 40,
+                },
+            },
+            "required": ["conversation_id"],
+        },
+    },
+    {
+        "name": "memoria_ask",
+        "description": (
+            "Interroga il motore di sintesi LLM di EngramVault per ottenere una risposta ragionata multi-hop "
+            "combinando l'inventario utente (FACT), i claims tecnici e le fonti storiche."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "query": {
+                    "type": "string",
+                    "description": "Domanda completa in linguaggio naturale.",
+                },
+                "mode": {
+                    "type": "string",
+                    "enum": ["auto", "synthetic", "structured", "extractive"],
+                    "description": "Modalità di esecuzione ('auto' consigliata).",
+                    "default": "auto",
+                },
+            },
+            "required": ["query"],
+        },
+    },
+    {
+        "name": "memoria_remember_fact",
+        "description": (
+            "Salva immediatamente un nuovo Fatto Verificato (FACT) o preferenza nel Knowledge Layer di EngramVault "
+            "(es. possesso di un componente hardware/software, configurazione scelta, preferenza tecnica)."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "subject": {
+                    "type": "string",
+                    "description": "Soggetto o entità (es. 'Antelope Zen Go', 'TDK SA-X 90', 'Proxmox VM 103').",
+                },
+                "predicate": {
+                    "type": "string",
+                    "description": "Predicato/relazione (es. 'owned_by_user', 'configured_with', 'installed_on', 'prefers').",
+                    "default": "owned_by_user",
+                },
+                "object_value": {
+                    "type": "string",
+                    "description": "Valore o stato dell'oggetto (es. 'true', 'localhost:5006', 'Interfaccia audio principale').",
+                },
+                "category": {
+                    "type": "string",
+                    "description": "Categoria dell'entità (es. 'audio', 'homelab', 'software', 'hardware').",
+                },
+                "notes": {
+                    "type": "string",
+                    "description": "Contesto o note aggiuntive sull'origine del fatto.",
+                },
+            },
+            "required": ["subject", "predicate", "object_value"],
+        },
+    },
+    {
+        "name": "memoria_remember_decision",
+        "description": (
+            "Registra immediatamente una nuova Decisione Architetturale o Tecnica nel registro decisionale di EngramVault."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "topic": {
+                    "type": "string",
+                    "description": "Ambito o tema della decisione (es. 'Standard UI Homelab', 'HTTPS Servizi Interni').",
+                },
+                "decision_text": {
+                    "type": "string",
+                    "description": "Descrizione della decisione presa, incluse le motivazioni e le alternative scartate.",
+                },
+                "status": {
+                    "type": "string",
+                    "enum": ["ADOPTED", "EVALUATING", "SUPERSEDED", "ABANDONED"],
+                    "default": "ADOPTED",
+                },
+            },
+            "required": ["topic", "decision_text"],
+        },
+    },
+    {
+        "name": "memoria_get_entity_graph",
+        "description": (
+            "Esplora il grafo di conoscenza (Knowledge Graph) intorno a un'entità fino a una profondità indicata (1 o 2 salti), "
+            "restituendo le relazioni semantiche/fisiche connesse (es. 'connected_to', 'runs_on', 'part_of', 'depends_on', 'uses'), "
+            "i nodi adiacenti e i fatti/claim associati a ciascun nodo."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "entity": {
+                    "type": "string",
+                    "description": "Nome dell'entità o UUID da esplorare nel grafo (es. 'Yaesu FT-891', 'EngramVault', 'Docker', 'Proxmox').",
+                },
+                "depth": {
+                    "type": "integer",
+                    "description": "Profondità di attraversamento del grafo (default: 1, max: 2).",
+                    "default": 1,
+                },
+            },
+            "required": ["entity"],
+        },
+    },
+    {
+        "name": "memoria_remember_relation",
+        "description": (
+            "Collega semanticamente due entità nel Knowledge Graph creando una relazione diretta "
+            "(es. 'Yaesu FT-891' connected_to 'Antenna Dipolo', 'EngramVault' runs_on 'Docker')."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "from_entity": {"type": "string", "description": "Nome dell'entità sorgente."},
+                "relation_type": {
+                    "type": "string",
+                    "description": "Tipo di relazione (es. 'connected_to', 'runs_on', 'depends_on', 'part_of', 'compatible_with', 'subproject_of', 'uses', 'created_by').",
+                },
+                "to_entity": {"type": "string", "description": "Nome dell'entità destinazione."},
+            },
+            "required": ["from_entity", "relation_type", "to_entity"],
+        },
+    },
+]
