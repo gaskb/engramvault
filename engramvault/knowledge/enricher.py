@@ -1,10 +1,11 @@
 import json
 import logging
+import re
 import threading
 import time
 import uuid
 from typing import Any, Dict, List, Optional
-from engramvault.db.engine import Database
+from engramvault.db.engine import Database, utc_now_iso
 from engramvault.db.models import DecisionRecord, StatementRecord
 from engramvault.knowledge.contradiction import detect_contradiction
 from engramvault.knowledge.extractor import KnowledgeExtractor, guess_category
@@ -21,6 +22,117 @@ def _clean_str(val: Any, default: str = "") -> str:
     s = str(val).replace("\x00", "")
     # Remove surrogate code points that crash utf-8 encoders in SQLite
     return s.encode("utf-8", "ignore").decode("utf-8").strip()
+
+
+def _compact_code_blocks(text: str, max_block_chars: int = 280) -> str:
+    """Compacts lengthy fenced code blocks so log dumps don't exhaust the LLM context budget."""
+    if "```" not in text:
+        return text
+
+    def _repl(match: re.Match) -> str:
+        block = match.group(0)
+        if len(block) <= max_block_chars:
+            return block
+        head = block[:140].rstrip()
+        tail = block[-100:].lstrip()
+        return f"{head}\n... [codice/log compattato] ...\n{tail}"
+
+    return re.sub(r"```[\s\S]*?```", _repl, text)
+
+
+def build_enrichment_dialogue_window(
+    messages: List[Dict[str, Any]], max_chars: int = 6000
+) -> str:
+    """
+    Constructs a context window for LLM knowledge extraction (Issue #15).
+    When the dialogue exceeds `max_chars`, preserves:
+    - Head (~40%): initial problem statement and setup context
+    - High-signal middle user turns (up to ~10%): explicit decisions/ownership mentions
+    - Tail (~50%): final resolution, conclusions, and adopted architectural decisions
+    """
+    if not messages:
+        return ""
+
+    formatted_lines: List[str] = []
+    for m in messages:
+        role = (m.get("role") or "user").upper()
+        raw_content = (m.get("content") or "").strip()
+        compacted = _compact_code_blocks(raw_content)
+        formatted_lines.append(f"{role}: {compacted}")
+
+    full_text = "\n\n".join(formatted_lines)
+    if len(full_text) <= max_chars:
+        return full_text
+
+    head_budget = int(max_chars * 0.38)
+    tail_budget = int(max_chars * 0.52)
+    mid_budget = max_chars - head_budget - tail_budget - 80
+
+    head_part = full_text[:head_budget].rsplit("\n", 1)[0] or full_text[:head_budget]
+    tail_part = full_text[-tail_budget:]
+    if "\n" in tail_part:
+        tail_part = tail_part.split("\n", 1)[1]
+
+    # Collect high-signal user lines in the middle that aren't already in head or tail
+    signal_kws = ("deciso", "scelto", "adottat", "comprat", "vendut", "possiedo", "decided", "chosen", "bought")
+    mid_signals: List[str] = []
+    used_mid = 0
+    for line in formatted_lines[1:-1]:
+        if not line.startswith("USER:"):
+            continue
+        low = line.lower()
+        if any(kw in low for kw in signal_kws) and line not in head_part and line not in tail_part:
+            snippet = line[:300]
+            if used_mid + len(snippet) <= mid_budget:
+                mid_signals.append(snippet)
+                used_mid += len(snippet) + 2
+
+    if mid_signals:
+        mid_block = "\n".join(mid_signals)
+        return f"{head_part}\n\n[... turni centrali rilevanti ...]\n{mid_block}\n\n[... conclusione conversazione ...]\n{tail_part}"
+    return f"{head_part}\n\n[... parte centrale omessa per budget token ...]\n\n{tail_part}"
+
+
+def resolve_source_message_id(
+    messages: List[Dict[str, Any]],
+    *search_terms: str,
+    role_hint: Optional[str] = None,
+) -> Optional[str]:
+    """
+    Finds the specific message ID in `messages` where a fact, claim, or decision was stated (Issue #15).
+    Falls back to the first message ID if no message has lexical overlap.
+    """
+    if not messages:
+        return None
+    fallback_id = messages[0].get("id")
+
+    combined = " ".join(t for t in search_terms if t).lower()
+    tokens = [t for t in re.findall(r"\b[\w\-\.\+]{3,}\b", combined) if t not in ("true", "false", "owned_by_user", "decisione", "personale")]
+    if not tokens:
+        return fallback_id
+
+    best_id = fallback_id
+    best_score = 0.0
+    primary_phrase = (search_terms[0] or "").strip().lower() if search_terms else ""
+
+    for msg in messages:
+        content_low = (msg.get("content") or "").lower()
+        if not content_low:
+            continue
+        score = 0.0
+        if primary_phrase and len(primary_phrase) >= 3 and primary_phrase in content_low:
+            score += 4.0
+        matched_tokens = sum(1 for tok in tokens if tok in content_low)
+        score += matched_tokens * 1.5
+        if score > 0 and role_hint and (msg.get("role") or "").lower() == role_hint.lower():
+            score += 1.0
+
+        # Prefer later messages on tie (e.g. final conclusions)
+        if score > best_score or (score > 0 and score == best_score):
+            best_score = score
+            best_id = msg.get("id") or fallback_id
+
+    return best_id
 
 
 class KnowledgeEnricher:
@@ -88,13 +200,8 @@ class KnowledgeEnricher:
         if not messages:
             return None
 
-        # Format conversation snippets up to 6000 chars for token budget
-        lines = []
-        for m in messages:
-            role = m.get("role", "user").upper()
-            text = (m.get("content") or "").strip()
-            lines.append(f"{role}: {text}")
-        dialogue_text = "\n\n".join(lines)[:6000]
+        # Build Head + Tail dialogue window up to 6000 chars for token budget (Issue #15)
+        dialogue_text = build_enrichment_dialogue_window(messages, max_chars=6000)
 
         # Optional System 1 Jev Gatekeeper pre-filter before calling expensive System 2 LLM
         if self.jev.get_config().get("enabled"):
@@ -244,6 +351,9 @@ class KnowledgeEnricher:
                                 if supersedes_id:
                                     self.db.invalidate_statement(supersedes_id, valid_until=ts or utc_now_iso())
 
+                                src_msg_id = resolve_source_message_id(
+                                    conv_record["messages"], subj, str(obj), _clean_str(f.get("notes")), role_hint="user"
+                                ) or first_msg_id
                                 stmt = StatementRecord(
                                     id=str(uuid.uuid4()),
                                     entity_id=ent_id,
@@ -253,7 +363,7 @@ class KnowledgeEnricher:
                                     object=str(obj),
                                     author="user",
                                     confidence=1.0,
-                                    source_message_id=first_msg_id,
+                                    source_message_id=src_msg_id,
                                     source_conversation_id=conv_id,
                                     valid_from=ts,
                                     is_current=1,
@@ -282,6 +392,9 @@ class KnowledgeEnricher:
                                 )
                                 conflict_json = json.dumps(conflict, ensure_ascii=False) if conflict.get("has_conflict") else None
 
+                                src_msg_id = resolve_source_message_id(
+                                    conv_record["messages"], subj, str(obj), role_hint="assistant"
+                                ) or first_msg_id
                                 stmt = StatementRecord(
                                     id=str(uuid.uuid4()),
                                     entity_id=ent_id,
@@ -291,7 +404,7 @@ class KnowledgeEnricher:
                                     object=str(obj),
                                     author="assistant",
                                     confidence=0.85,
-                                    source_message_id=first_msg_id,
+                                    source_message_id=src_msg_id,
                                     source_conversation_id=conv_id,
                                     valid_from=ts,
                                     is_current=1,
@@ -311,13 +424,16 @@ class KnowledgeEnricher:
                             if status_val not in ("EVALUATING", "ADOPTED", "ABANDONED", "SUPERSEDED"):
                                 status_val = "ADOPTED"
                             if dec_text:
+                                src_msg_id = resolve_source_message_id(
+                                    conv_record["messages"], dec_text, topic, role_hint="user"
+                                ) or first_msg_id
                                 dec = DecisionRecord(
                                     id=str(uuid.uuid4()),
                                     topic=topic,
                                     decision_text=dec_text,
                                     status=status_val,
                                     decided_at=ts or "N/D",
-                                    source_message_id=first_msg_id,
+                                    source_message_id=src_msg_id,
                                     source_conversation_id=conv_id,
                                 )
                                 self.db.insert_decision(dec)
@@ -332,17 +448,20 @@ class KnowledgeEnricher:
                             t_ent = _clean_str(r.get("to_entity"))
                             rel_type = _clean_str(r.get("relation") or r.get("relation_type"), "relates_to")
                             if f_ent and t_ent and f_ent.lower() != t_ent.lower():
-                                f_cat = extracted_entity_cats.get(f_ent.lower()) or guess_category(f_ent)
-                                t_cat = extracted_entity_cats.get(t_ent.lower()) or guess_category(t_ent)
+                                f_cat = extracted_entity_cats.get(f_ent.lower()) or guess_category(f_ent, db=self.db)
+                                t_cat = extracted_entity_cats.get(t_ent.lower()) or guess_category(t_ent, db=self.db)
                                 f_id = self.db.upsert_entity(f_ent, f_cat)
                                 t_id = self.db.upsert_entity(t_ent, t_cat)
                                 from engramvault.db.models import RelationRecord
+                                src_msg_id = resolve_source_message_id(
+                                    conv_record["messages"], f_ent, t_ent
+                                ) or first_msg_id
                                 rel_rec = RelationRecord(
                                     id=str(uuid.uuid4()),
                                     from_entity_id=f_id,
                                     to_entity_id=t_id,
                                     relation_type=rel_type,
-                                    source_message_id=first_msg_id,
+                                    source_message_id=src_msg_id,
                                 )
                                 self.db.insert_relation(rel_rec)
                                 self.status["new_relations"] = self.status.get("new_relations", 0) + 1

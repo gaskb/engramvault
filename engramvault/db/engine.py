@@ -318,6 +318,95 @@ class Database:
     def get_entity_graph(self, entity_name_or_id: str, depth: int = 1) -> Dict[str, Any]:
         return self._graph.get_entity_graph(entity_name_or_id=entity_name_or_id, depth=depth)
 
+    def merge_entities(self, source_id: str, target_id: str) -> Dict[str, Any]:
+        return self._graph.merge_entities(source_id=source_id, target_id=target_id)
+
+    def find_duplicate_entities(self, category: Optional[str] = None, limit: int = 50) -> List[Dict[str, Any]]:
+        return self._graph.find_duplicate_entities(category=category, limit=limit)
+
+    # --- Backup & Maintenance (Issue #16) ---
+
+    def backup_to(
+        self,
+        target_path: Optional[Path | str] = None,
+        backup_dir: Optional[Path | str] = None,
+        keep: int = 7,
+    ) -> Dict[str, Any]:
+        """Creates an atomic, defragmented online SQLite backup using `VACUUM INTO` and rotates old snapshots."""
+        t0 = time.perf_counter()
+        b_dir = Path(backup_dir) if backup_dir else (self.db_path.parent / "backups")
+        b_dir.mkdir(parents=True, exist_ok=True)
+
+        if target_path:
+            t_path = Path(target_path)
+            if t_path.is_dir():
+                ts_tag = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+                t_path = t_path / f"vault-backup-{ts_tag}.db"
+            else:
+                t_path.parent.mkdir(parents=True, exist_ok=True)
+                b_dir = t_path.parent
+        else:
+            ts_tag = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+            t_path = b_dir / f"vault-backup-{ts_tag}.db"
+
+        t_path_resolved = t_path.resolve()
+        if t_path_resolved == self.db_path.resolve():
+            raise ValueError("Il percorso di backup non può coincidere con il database attivo")
+        if t_path_resolved.exists():
+            t_path_resolved.unlink()
+
+        with self.get_connection() as conn:
+            conn.execute("VACUUM INTO ?", (str(t_path_resolved),))
+
+        elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 1)
+        size_bytes = t_path_resolved.stat().st_size if t_path_resolved.exists() else 0
+
+        rotated = 0
+        if keep and keep > 0:
+            backups = sorted(
+                b_dir.glob("vault-backup-*.db"),
+                key=lambda p: (p.stat().st_mtime, p.name),
+                reverse=True,
+            )
+            for old_b in backups[int(keep) :]:
+                try:
+                    old_b.unlink()
+                    rotated += 1
+                except Exception:
+                    pass
+
+        return {
+            "status": "success",
+            "path": str(t_path_resolved),
+            "filename": t_path_resolved.name,
+            "size_bytes": size_bytes,
+            "duration_ms": elapsed_ms,
+            "rotated_deleted": rotated,
+            "created_at": utc_now_iso(),
+        }
+
+    def list_backups(self, backup_dir: Optional[Path | str] = None) -> List[Dict[str, Any]]:
+        b_dir = Path(backup_dir) if backup_dir else (self.db_path.parent / "backups")
+        if not b_dir.exists():
+            return []
+        files = sorted(
+            b_dir.glob("*.db"),
+            key=lambda p: (p.stat().st_mtime, p.name),
+            reverse=True,
+        )
+        out = []
+        for f in files:
+            st = f.stat()
+            out.append(
+                {
+                    "filename": f.name,
+                    "path": str(f.resolve()),
+                    "size_bytes": st.st_size,
+                    "created_at": datetime.fromtimestamp(st.st_mtime, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                }
+            )
+        return out
+
     # --- Search & Context ---
 
     def search_knowledge(

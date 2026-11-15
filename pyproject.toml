@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "engramvault"
-version = "2.15.3"
+version = "2.16.0"
 description = "Engram AI — AI Memory Vault: Self-hosted AI Conversation Vault, Hybrid Search & Epistemic Knowledge Graph"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -23,6 +23,9 @@ memoria = "engramvault.cli.main:main"
 
 [tool.setuptools.packages.find]
 include = ["engramvault*"]
+
+[tool.setuptools.package-data]
+"*" = ["*.sql", "*.json", "*.html", "*.css", "*.js", "*.svg", "*.png"]
 
 [tool.mypy]
 python_version = "3.11"

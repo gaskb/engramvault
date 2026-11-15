@@ -1,4 +1,4 @@
-"""Semantic deduplication for Knowledge Layer (FACT, CLAIM, DECISION)."""
+"""Two-stage SQL/FTS5 + semantic deduplication for Knowledge Layer (Issues #11 & #14)."""
 
 import re
 from typing import Any, Dict, List, Optional
@@ -8,6 +8,11 @@ from engramvault.search.embeddings import EmbeddingEngine
 
 _DIGIT_TOKEN_RE = re.compile(r"\b(?=[a-z0-9._-]*\d)[a-z0-9._-]+\b")
 _SHARED_EMBEDDER: Optional[EmbeddingEngine] = None
+_STOPWORDS = {
+    "il", "lo", "la", "i", "gli", "le", "un", "uno", "una", "di", "a", "da", "in",
+    "con", "su", "per", "tra", "fra", "che", "non", "del", "della", "dei", "delle",
+    "the", "and", "for", "with", "from", "into", "owned_by_user", "true", "false",
+}
 
 
 def _get_embedder(embedder: Optional[EmbeddingEngine] = None) -> EmbeddingEngine:
@@ -43,41 +48,140 @@ def _no_duplicate() -> Dict[str, Any]:
     }
 
 
-def _find_best_semantic_match(
-    incoming_text: str,
-    candidates: List[Dict[str, Any]],
-    candidate_text_fn: Any,
-    threshold: float,
-    embedder: Optional[EmbeddingEngine] = None,
-) -> Dict[str, Any]:
-    if not candidates or threshold <= 0.0:
-        return _no_duplicate()
+def _build_fts_or_expr(text: str, max_terms: int = 8) -> List[str]:
+    raw_tokens = re.findall(r"\b[a-zA-Z0-9]{2,}\b", (text or "").lower())
+    filtered = [t for t in raw_tokens if t not in _STOPWORDS]
+    return list(dict.fromkeys(filtered or raw_tokens))[:max_terms]
 
-    eng = _get_embedder(embedder)
-    incoming_vec = eng.embed_text(incoming_text)
 
-    best_score = -1.0
-    best_record: Optional[Dict[str, Any]] = None
+def _retrieve_statement_candidates(
+    db: Any,
+    norm_subj: str,
+    norm_pred: str,
+    search_text: str,
+    statement_type: str,
+    max_candidates: int = 25,
+) -> List[Dict[str, Any]]:
+    """
+    Retrieves up to `max_candidates` candidate statements across the entire DB using:
+    1. Indexed SQL match on `LOWER(subject) = ?`
+    2. FTS5 match on `statements_fts` (with LIKE fallback)
+    """
+    candidates_by_id: Dict[str, Dict[str, Any]] = {}
+    terms = _build_fts_or_expr(search_text)
 
-    for cand in candidates:
-        cand_text = candidate_text_fn(cand)
-        if not cand_text or _has_conflicting_identifiers(incoming_text, cand_text):
-            continue
-        cand_vec = eng.embed_text(cand_text)
-        score = EmbeddingEngine.cosine_similarity(incoming_vec, cand_vec)
-        if score > best_score:
-            best_score = score
-            best_record = cand
+    with db.get_connection() as conn:
+        # 1. Exact subject match via idx_stmt_subject_lower
+        subj_rows = conn.execute(
+            """
+            SELECT * FROM statements
+            WHERE statement_type = ? AND is_current = 1 AND LOWER(subject) = ?
+            ORDER BY valid_from DESC
+            LIMIT 15
+            """,
+            (statement_type, norm_subj),
+        ).fetchall()
+        for r in subj_rows:
+            candidates_by_id[r["id"]] = dict(r)
 
-    if best_record is not None and best_score >= threshold:
-        return {
-            "is_duplicate": True,
-            "existing_id": best_record.get("id"),
-            "existing_record": best_record,
-            "similarity": round(float(best_score), 4),
-            "match_type": "semantic",
-        }
-    return _no_duplicate()
+        # 2. FTS5 lexical candidate retrieval across the full table
+        if terms and len(candidates_by_id) < max_candidates:
+            fts_expr = " OR ".join(f'"{t}"*' for t in terms)
+            try:
+                fts_rows = conn.execute(
+                    """
+                    SELECT s.*
+                    FROM statements_fts f
+                    JOIN statements s ON s.id = f.id
+                    WHERE statements_fts MATCH ? AND s.statement_type = ? AND s.is_current = 1
+                    ORDER BY bm25(statements_fts) ASC
+                    LIMIT ?
+                    """,
+                    (fts_expr, statement_type, max_candidates),
+                ).fetchall()
+                for r in fts_rows:
+                    if len(candidates_by_id) >= max_candidates:
+                        break
+                    candidates_by_id.setdefault(r["id"], dict(r))
+            except Exception:
+                pass
+
+        # 3. Fallback if FTS5 returned nothing (e.g. cross-lingual synonym paraphrase with zero lexical overlap)
+        if not candidates_by_id:
+            fb_rows = conn.execute(
+                """
+                SELECT * FROM statements
+                WHERE statement_type = ? AND is_current = 1
+                ORDER BY valid_from DESC
+                LIMIT ?
+                """,
+                (statement_type, max_candidates),
+            ).fetchall()
+            for r in fb_rows:
+                candidates_by_id.setdefault(r["id"], dict(r))
+
+    return list(candidates_by_id.values())[:max_candidates]
+
+
+def _retrieve_decision_candidates(
+    db: Any,
+    norm_topic: str,
+    search_text: str,
+    clean_status: str,
+    max_candidates: int = 25,
+) -> List[Dict[str, Any]]:
+    """Retrieves up to `max_candidates` decisions using indexed topic lookup + `decisions_fts`."""
+    candidates_by_id: Dict[str, Dict[str, Any]] = {}
+    terms = _build_fts_or_expr(search_text)
+
+    with db.get_connection() as conn:
+        topic_rows = conn.execute(
+            """
+            SELECT * FROM decisions
+            WHERE UPPER(status) = ? AND LOWER(topic) = ?
+            ORDER BY decided_at DESC
+            LIMIT 15
+            """,
+            (clean_status, norm_topic),
+        ).fetchall()
+        for r in topic_rows:
+            candidates_by_id[r["id"]] = dict(r)
+
+        if terms and len(candidates_by_id) < max_candidates:
+            fts_expr = " OR ".join(f'"{t}"*' for t in terms)
+            try:
+                fts_rows = conn.execute(
+                    """
+                    SELECT d.*
+                    FROM decisions_fts f
+                    JOIN decisions d ON d.id = f.id
+                    WHERE decisions_fts MATCH ? AND UPPER(d.status) = ?
+                    ORDER BY bm25(decisions_fts) ASC
+                    LIMIT ?
+                    """,
+                    (fts_expr, clean_status, max_candidates),
+                ).fetchall()
+                for r in fts_rows:
+                    if len(candidates_by_id) >= max_candidates:
+                        break
+                    candidates_by_id.setdefault(r["id"], dict(r))
+            except Exception:
+                pass
+
+        if not candidates_by_id:
+            fb_rows = conn.execute(
+                """
+                SELECT * FROM decisions
+                WHERE UPPER(status) = ?
+                ORDER BY decided_at DESC
+                LIMIT ?
+                """,
+                (clean_status, max_candidates),
+            ).fetchall()
+            for r in fb_rows:
+                candidates_by_id.setdefault(r["id"], dict(r))
+
+    return list(candidates_by_id.values())[:max_candidates]
 
 
 def find_duplicate_statement(
@@ -104,8 +208,18 @@ def find_duplicate_statement(
     norm_pred = clean_pred.lower()
     norm_obj = clean_obj.lower()
 
-    active = db.get_statements(statement_type=statement_type, is_current=1, limit=500)
-    for row in active:
+    incoming_text = f"{clean_subj} {clean_pred} {clean_obj}"
+    candidates = _retrieve_statement_candidates(
+        db=db,
+        norm_subj=norm_subj,
+        norm_pred=norm_pred,
+        search_text=f"{clean_subj} {clean_obj}",
+        statement_type=statement_type,
+        max_candidates=25,
+    )
+
+    # Stage 1: Exact match check (0 embedding calls)
+    for row in candidates:
         if (
             (row.get("subject") or "").strip().lower() == norm_subj
             and (row.get("predicate") or "").strip().lower() == norm_pred
@@ -119,7 +233,7 @@ def find_duplicate_statement(
                 "match_type": "exact",
             }
 
-    incoming_text = f"{clean_subj} {clean_pred} {clean_obj}"
+    # Stage 2: Semantic cosine similarity on top pre-filtered candidates (<= 25)
     eng = _get_embedder(embedder)
     incoming_vec = eng.embed_text(incoming_text)
     incoming_obj_vec: Optional[List[float]] = None
@@ -127,7 +241,7 @@ def find_duplicate_statement(
     best_score = -1.0
     best_record: Optional[Dict[str, Any]] = None
 
-    for row in active:
+    for row in candidates:
         r_subj = (row.get("subject") or "").strip()
         r_pred = (row.get("predicate") or "").strip()
         r_obj = (row.get("object") or "").strip()
@@ -135,8 +249,6 @@ def find_duplicate_statement(
         if not r_obj or _has_conflicting_identifiers(incoming_text, cand_text):
             continue
 
-        # When subject and predicate are identical, compare only the object values
-        # so the shared prefix doesn't mask an actual state/value change (e.g. operativo vs dismesso).
         if r_subj.lower() == norm_subj and r_pred.lower() == norm_pred:
             if incoming_obj_vec is None:
                 incoming_obj_vec = eng.embed_text(clean_obj)
@@ -181,9 +293,15 @@ def find_duplicate_decision(
     norm_topic = clean_topic.lower()
     norm_text = clean_text.lower()
 
-    existing = db.get_decisions(limit=300)
-    same_status = [d for d in existing if (d.get("status") or "").strip().upper() == clean_status]
-    for row in same_status:
+    candidates = _retrieve_decision_candidates(
+        db=db,
+        norm_topic=norm_topic,
+        search_text=f"{clean_topic} {clean_text}",
+        clean_status=clean_status,
+        max_candidates=25,
+    )
+
+    for row in candidates:
         if (
             (row.get("topic") or "").strip().lower() == norm_topic
             and (row.get("decision_text") or "").strip().lower() == norm_text
@@ -197,10 +315,28 @@ def find_duplicate_decision(
             }
 
     incoming_text = f"{clean_topic} {clean_text}"
-    return _find_best_semantic_match(
-        incoming_text=incoming_text,
-        candidates=same_status,
-        candidate_text_fn=lambda d: f"{d.get('topic', '')} {d.get('decision_text', '')}",
-        threshold=eff_threshold,
-        embedder=embedder,
-    )
+    eng = _get_embedder(embedder)
+    incoming_vec = eng.embed_text(incoming_text)
+
+    best_score = -1.0
+    best_record: Optional[Dict[str, Any]] = None
+
+    for cand in candidates:
+        cand_text = f"{cand.get('topic', '')} {cand.get('decision_text', '')}".strip()
+        if not cand_text or _has_conflicting_identifiers(incoming_text, cand_text):
+            continue
+        cand_vec = eng.embed_text(cand_text)
+        score = EmbeddingEngine.cosine_similarity(incoming_vec, cand_vec)
+        if score > best_score:
+            best_score = score
+            best_record = cand
+
+    if best_record is not None and best_score >= eff_threshold:
+        return {
+            "is_duplicate": True,
+            "existing_id": best_record.get("id"),
+            "existing_record": best_record,
+            "similarity": round(float(best_score), 4),
+            "match_type": "semantic",
+        }
+    return _no_duplicate()

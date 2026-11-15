@@ -78,6 +78,15 @@ class EnrichStartRequest(BaseModel):
     delay: float = 0.0
 
 
+class BackupTriggerRequest(BaseModel):
+    keep: int = Field(default=7, ge=1, le=100)
+
+
+class MergeEntitiesRequest(BaseModel):
+    source_id: str = Field(..., min_length=1, max_length=256)
+    target_id: str = Field(..., min_length=1, max_length=256)
+
+
 def build_curation_router(db: Database, enricher: KnowledgeEnricher) -> APIRouter:
     router = APIRouter()
 
@@ -349,5 +358,38 @@ def build_curation_router(db: Database, enricher: KnowledgeEnricher) -> APIRoute
     async def stop_enrichment():
         enricher.stop()
         return {"status": "stopped", "enrich_status": enricher.get_status()}
+
+    # --- Entity Merge & Duplicate Resolution (Issue #17) ---
+
+    @router.get("/api/curation/entities/duplicates")
+    async def list_duplicate_entities(category: Optional[str] = None, limit: int = 50):
+        dups = await asyncio.to_thread(db.find_duplicate_entities, category=category, limit=limit)
+        return {"status": "success", "count": len(dups), "duplicates": dups}
+
+    @router.post("/api/curation/entities/merge", dependencies=[Depends(require_mutation_auth)])
+    async def merge_entities_endpoint(payload: MergeEntitiesRequest):
+        try:
+            res = await asyncio.to_thread(db.merge_entities, payload.source_id, payload.target_id)
+            return res
+        except ValueError as ve:
+            raise HTTPException(status_code=400, detail=str(ve))
+        except LookupError as le:
+            raise HTTPException(status_code=404, detail=str(le))
+
+    # --- Atomic Online Backup Endpoints (Issue #16) ---
+
+    @router.post("/api/admin/backup", dependencies=[Depends(require_mutation_auth)])
+    async def create_online_backup(payload: Optional[BackupTriggerRequest] = None):
+        keep_count = payload.keep if payload is not None else 7
+        try:
+            res = await asyncio.to_thread(db.backup_to, keep=keep_count)
+            return res
+        except ValueError as ve:
+            raise HTTPException(status_code=400, detail=str(ve))
+
+    @router.get("/api/admin/backups", dependencies=[Depends(require_mutation_auth)])
+    async def list_online_backups():
+        backups = await asyncio.to_thread(db.list_backups)
+        return {"status": "success", "count": len(backups), "backups": backups}
 
     return router

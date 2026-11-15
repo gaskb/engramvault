@@ -1,11 +1,12 @@
 """
-Contradiction Detection Engine for EngramVault (Issue #34).
+Contradiction Detection Engine for EngramVault (Issues #34 & #14).
 
-Provides fast, lightweight (<5ms) conflict detection between incoming
+Provides fast, indexed (<2ms) conflict detection between incoming
 claims/facts and existing active FACT statements or architectural DECISIONS.
 """
 
 from typing import Any, Dict, List, Optional
+
 from engramvault.db.engine import Database
 
 TRUE_VALS = {"true", "1", "yes", "si", "sì", "attivo", "active", "enabled", "presente", "posseduto"}
@@ -25,6 +26,41 @@ def _is_bool_polarity_conflict(val1: str, val2: str) -> bool:
     return (v1 in TRUE_VALS and v2 in FALSE_VALS) or (v1 in FALSE_VALS and v2 in TRUE_VALS)
 
 
+def _fetch_candidate_facts(db: Database, norm_subj: str) -> List[Dict[str, Any]]:
+    """Fetches only active FACT statements matching `LOWER(subject) = ?` via index `idx_stmt_subject_lower`."""
+    with db.get_connection() as conn:
+        rows = conn.execute(
+            """
+            SELECT id, subject, predicate, object
+            FROM statements
+            WHERE statement_type = 'FACT' AND is_current = 1 AND LOWER(subject) = ?
+            ORDER BY valid_from DESC
+            LIMIT 50
+            """,
+            (norm_subj,),
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+
+def _fetch_candidate_decisions(db: Database, norm_subj: str, norm_pred: str) -> List[Dict[str, Any]]:
+    """Fetches only relevant active decisions mentioning subject or predicate."""
+    with db.get_connection() as conn:
+        subj_like = f"%{norm_subj}%"
+        pred_like = f"%{norm_pred}%"
+        rows = conn.execute(
+            """
+            SELECT id, topic, decision_text, status
+            FROM decisions
+            WHERE status IN ('ADOPTED', 'EVALUATING', 'ABANDONED')
+              AND (LOWER(topic) LIKE ? OR LOWER(decision_text) LIKE ? OR LOWER(topic) LIKE ?)
+            ORDER BY decided_at DESC
+            LIMIT 30
+            """,
+            (subj_like, subj_like, pred_like),
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+
 def detect_contradiction(
     db: Database,
     subject: str,
@@ -35,15 +71,7 @@ def detect_contradiction(
 ) -> Dict[str, Any]:
     """
     Analyzes an incoming statement or claim against active FACTs and DECISIONs.
-    Returns a structured conflict report:
-    {
-        "has_conflict": bool,
-        "conflict_type": "CONTRADICTION" | "SUPERSEDES" | "NONE",
-        "conflicting_id": Optional[str],
-        "conflicting_type": Optional[str],  # "FACT" | "DECISION"
-        "conflicting_summary": Optional[str],
-        "explanation": str
-    }
+    Uses indexed SQL filtering on `LOWER(subject)` instead of scanning the full statements table.
     """
     clean_subj = (subject or "").strip()
     clean_pred = (predicate or "").strip()
@@ -63,8 +91,8 @@ def detect_contradiction(
     norm_pred = clean_pred.lower()
     norm_obj = clean_obj.lower()
 
-    # 1. Check against active FACT statements
-    active_facts = db.get_statements(statement_type="FACT", is_current=1)
+    # 1. Check against active FACT statements matching subject (O(log N) via idx_stmt_subject_lower)
+    active_facts = _fetch_candidate_facts(db, norm_subj)
     for fact in active_facts:
         f_subj = (fact.get("subject") or "").strip().lower()
         f_pred = (fact.get("predicate") or "").strip().lower()
@@ -74,7 +102,6 @@ def detect_contradiction(
 
         # Case A: Same subject and same predicate
         if f_subj == norm_subj and f_pred == norm_pred:
-            # Check boolean polarity conflict
             if _is_bool_polarity_conflict(clean_obj, f_obj):
                 return {
                     "has_conflict": True,
@@ -88,9 +115,7 @@ def detect_contradiction(
                     ),
                 }
 
-            # Check value mismatch for singleton/incompatible attributes
             if norm_obj != norm_f_obj:
-                # Check for update/migration intent
                 is_migration = any(
                     kw in norm_obj or kw in clean_pred.lower()
                     for kw in ("migrat", "sostituit", "aggiornat", "nuov", "next", "v2", "v3", "upgrade")
@@ -108,7 +133,7 @@ def detect_contradiction(
                     ),
                 }
 
-        # Case B: Cross-attribute conflict (e.g., subject matches singleton predicate in another fact)
+        # Case B: Cross-attribute conflict on singleton predicate
         if norm_pred in SINGLETON_PREDICATES and f_pred == norm_pred and norm_obj != norm_f_obj:
             if f_subj == norm_subj:
                 return {
@@ -123,18 +148,14 @@ def detect_contradiction(
                     ),
                 }
 
-    # 2. Check against active architectural DECISION records
-    active_decisions = db.get_decisions(limit=100)
+    # 2. Check against relevant active architectural DECISION records
+    active_decisions = _fetch_candidate_decisions(db, norm_subj, norm_pred)
     for dec in active_decisions:
         dec_status = (dec.get("status") or "").upper()
-        if dec_status not in ("ADOPTED", "EVALUATING", "ABANDONED"):
-            continue
-
         topic = (dec.get("topic") or "").lower()
         d_text = (dec.get("decision_text") or "").lower()
         dec_id = dec.get("id")
 
-        # If decision abandoned this subject, but new statement asserts active adoption/ownership
         if dec_status == "ABANDONED":
             if (norm_subj in topic or norm_subj in d_text) and clean_obj.lower() in TRUE_VALS:
                 return {
@@ -149,10 +170,8 @@ def detect_contradiction(
                     ),
                 }
 
-        # If decision adopted a competing choice for the same topic
         if dec_status in ("ADOPTED", "EVALUATING"):
             if norm_subj in topic or (norm_pred in topic and norm_subj in d_text):
-                # Check if decision text explicitly excludes or contradicts this statement
                 if any(neg in d_text for neg in (f"scartato {norm_subj}", f"non {norm_subj}", f"abbandonato {norm_subj}")):
                     return {
                         "has_conflict": True,

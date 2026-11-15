@@ -172,3 +172,124 @@ class GraphRepository:
                 "edges": list(collected_edges.values()),
                 "statements": stmts,
             }
+
+    def merge_entities(self, source_id: str, target_id: str) -> Dict[str, Any]:
+        """
+        Atomically merges `source_id` into `target_id` (Issue #17):
+        - Reassigns statements from source to target (updating `subject` when matching source name)
+        - Reassigns incoming/outgoing relations without violating UNIQUE(from_entity_id, to_entity_id, relation_type)
+        - Removes self-loops (`from_entity_id == to_entity_id`)
+        - Deletes `source_id` entity record
+        """
+        s_id = (source_id or "").strip()
+        t_id = (target_id or "").strip()
+        if not s_id or not t_id:
+            raise ValueError("source_id e target_id sono obbligatori")
+        if s_id == t_id:
+            raise ValueError("source_id e target_id devono essere distinti")
+
+        with self._get_connection() as conn:
+            conn.execute("PRAGMA foreign_keys = ON;")
+            src = conn.execute("SELECT id, name, category, normalized_name FROM entities WHERE id = ?", (s_id,)).fetchone()
+            tgt = conn.execute("SELECT id, name, category, normalized_name FROM entities WHERE id = ?", (t_id,)).fetchone()
+            if not src:
+                raise LookupError(f"Entità sorgente non trovata: {s_id}")
+            if not tgt:
+                raise LookupError(f"Entità destinazione non trovata: {t_id}")
+
+            src_name = src["name"]
+            tgt_name = tgt["name"]
+
+            # 1. Promote target category if target is 'general' and source has a specific category
+            if (tgt["category"] or "general") == "general" and (src["category"] or "general") != "general":
+                conn.execute("UPDATE entities SET category = ? WHERE id = ?", (src["category"], t_id))
+
+            # 2. Reassign statements and canonicalize subject name
+            conn.execute(
+                "UPDATE statements SET subject = ? WHERE entity_id = ? AND LOWER(subject) = LOWER(?)",
+                (tgt_name, s_id, src_name),
+            )
+            s_cur = conn.execute("UPDATE statements SET entity_id = ? WHERE entity_id = ?", (t_id, s_id))
+            stmts_moved = max(0, s_cur.rowcount)
+
+            # 3. Remove relations directly between source and target (would become self-loops)
+            loop_cur = conn.execute(
+                "DELETE FROM relations WHERE (from_entity_id = ? AND to_entity_id = ?) OR (from_entity_id = ? AND to_entity_id = ?)",
+                (s_id, t_id, t_id, s_id),
+            )
+            loops_removed = max(0, loop_cur.rowcount)
+
+            # 4. Reassign outgoing and incoming relations safely (OR IGNORE + cleanup duplicates)
+            out_cur = conn.execute(
+                "UPDATE OR IGNORE relations SET from_entity_id = ? WHERE from_entity_id = ?",
+                (t_id, s_id),
+            )
+            conn.execute("DELETE FROM relations WHERE from_entity_id = ?", (s_id,))
+
+            in_cur = conn.execute(
+                "UPDATE OR IGNORE relations SET to_entity_id = ? WHERE to_entity_id = ?",
+                (t_id, s_id),
+            )
+            conn.execute("DELETE FROM relations WHERE to_entity_id = ?", (s_id,))
+            rels_moved = max(0, out_cur.rowcount) + max(0, in_cur.rowcount)
+
+            # 5. Delete source entity
+            conn.execute("DELETE FROM entities WHERE id = ?", (s_id,))
+            conn.commit()
+
+            return {
+                "status": "success",
+                "target_id": t_id,
+                "target_name": tgt_name,
+                "merged_source_id": s_id,
+                "merged_source_name": src_name,
+                "statements_reassigned": stmts_moved,
+                "relations_reassigned": rels_moved,
+                "self_loops_removed": loops_removed,
+            }
+
+    def find_duplicate_entities(self, category: Optional[str] = None, limit: int = 50) -> List[Dict[str, Any]]:
+        """Identifies candidate synonym/duplicate entity pairs (e.g. 'proxmox' vs 'proxmox ve', 'pi-hole' vs 'pihole')."""
+        with self._get_connection() as conn:
+            sql = "SELECT id, name, category, normalized_name FROM entities"
+            params: List[Any] = []
+            if category:
+                sql += " WHERE LOWER(category) = LOWER(?)"
+                params.append(category)
+            sql += " ORDER BY LENGTH(normalized_name) ASC, name ASC LIMIT 800"
+            rows = [dict(r) for r in conn.execute(sql, params).fetchall()]
+
+        candidates: List[Dict[str, Any]] = []
+        n = len(rows)
+        for i in range(n):
+            if len(candidates) >= limit:
+                break
+            e_short = rows[i]
+            norm_s = e_short["normalized_name"]
+            if len(norm_s) < 3:
+                continue
+            alnum_s = re.sub(r"[^a-z0-9]+", "", norm_s)
+
+            for j in range(i + 1, n):
+                e_long = rows[j]
+                norm_l = e_long["normalized_name"]
+                alnum_l = re.sub(r"[^a-z0-9]+", "", norm_l)
+
+                reason = None
+                if alnum_s and alnum_s == alnum_l:
+                    reason = "punctuation_variant"
+                elif norm_l.startswith(norm_s + " ") or norm_l.endswith(" " + norm_s):
+                    reason = "prefix_or_suffix_alias"
+
+                if reason:
+                    candidates.append(
+                        {
+                            "source": e_short,
+                            "target": e_long,
+                            "reason": reason,
+                        }
+                    )
+                    if len(candidates) >= limit:
+                        break
+
+        return candidates

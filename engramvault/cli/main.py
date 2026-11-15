@@ -210,6 +210,25 @@ def cmd_deduplicate(args, db: Database):
     print(f"  - Entità orfane rimosse      : {noise_res['orphan_entities_removed']}")
 
 
+def cmd_backup(args, db: Database):
+    out_dir = getattr(args, "out_dir", None)
+    keep = getattr(args, "keep", 7)
+    res = db.backup_to(backup_dir=out_dir, keep=keep)
+    size_mb = round(res["size_bytes"] / (1024 * 1024), 2)
+    print(f"✓ Backup atomico completato in {res['duration_ms']}ms:")
+    print(f"  - File      : {res['path']} ({size_mb} MB)")
+    print(f"  - Ruotati   : {res['rotated_deleted']} snapshot obsoleti rimossi (keep={keep})")
+
+
+def cmd_merge_entity(args, db: Database):
+    res = db.merge_entities(args.source_id, args.target_id)
+    print(
+        f"✓ Entità '{res['merged_source_name']}' ({res['merged_source_id']}) unita in "
+        f"'{res['target_name']}' ({res['target_id']}): "
+        f"{res['statements_reassigned']} statement e {res['relations_reassigned']} relazioni riassegnate."
+    )
+
+
 def cmd_serve(args, db: Database):
     import uvicorn
     from engramvault.web.app import create_app
@@ -319,6 +338,26 @@ def main():
         help="Unisce snapshot conversazioni duplicate (external_ref) e rimuove falsi positivi euristici",
     )
     p_dedup.set_defaults(func=cmd_deduplicate)
+
+    # backup (Issue #16)
+    p_backup = subparsers.add_parser(
+        "backup",
+        parents=[base_parser],
+        help="Crea un backup atomico online del database SQLite tramite VACUUM INTO",
+    )
+    p_backup.add_argument("--out-dir", default=None, help="Cartella di destinazione dei backup")
+    p_backup.add_argument("--keep", type=int, default=7, help="Numero massimo di snapshot da conservare")
+    p_backup.set_defaults(func=cmd_backup)
+
+    # merge-entity (Issue #17)
+    p_merge = subparsers.add_parser(
+        "merge-entity",
+        parents=[base_parser],
+        help="Unisce un'entità sorgente in un'entità target nel Knowledge Graph",
+    )
+    p_merge.add_argument("source_id", help="ID dell'entità da unire/rimuovere")
+    p_merge.add_argument("target_id", help="ID dell'entità canonica di destinazione")
+    p_merge.set_defaults(func=cmd_merge_entity)
 
     # serve
     p_serve = subparsers.add_parser("serve", parents=[base_parser], help="Avvia il server web dashboard")
