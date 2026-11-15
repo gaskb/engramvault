@@ -1,6 +1,7 @@
 from pathlib import Path
 from typing import Any, Dict, Optional
-from engramvault.adapters.registry import parse_source, detect_provider
+
+from engramvault.adapters.registry import detect_provider, parse_source
 from engramvault.db.engine import Database
 from engramvault.knowledge.extractor import KnowledgeExtractor
 from engramvault.search.embeddings import EmbeddingEngine
@@ -17,6 +18,7 @@ def ingest_source(
     """
     Unified ingestion pipeline for archives, single files, or folders.
     Extracts conversations, chunks text, creates embeddings, and distills knowledge into the DB.
+    Supports in-place upsert when (provider, external_ref) already exists with new messages (Issue #12).
     """
     p = Path(source_path)
     if not p.exists():
@@ -34,6 +36,7 @@ def ingest_source(
     extractor = extractor or KnowledgeExtractor(db)
 
     imported = 0
+    updated = 0
     skipped = 0
 
     for conv in conversations:
@@ -48,17 +51,35 @@ def ingest_source(
                 blob = embedder.embed_to_blob(c_str)
                 chunk_payloads.append((idx, c_str, blob))
 
-        conv_id = db.insert_conversation_with_chunks(conv, chunk_payloads)
-        conv_record = db.get_conversation(conv_id)
-        if conv_record:
-            extractor.extract_from_conversation(conv, conv_id, conv_record["messages"])
+        existing = None
+        if conv.external_ref and conv.external_ref.strip():
+            existing = db.get_conversation_by_external_ref(conv.assistant, conv.external_ref)
 
-        imported += 1
+        if existing:
+            conv_id = existing["id"]
+            upd_info = db.update_conversation_with_chunks(conv_id, conv, chunk_payloads)
+            prev_msg_count = upd_info.get("previous_message_count", 0)
+            conv_record = db.get_conversation(conv_id)
+            if conv_record:
+                extractor.extract_from_conversation(
+                    conv,
+                    conv_id,
+                    conv_record["messages"],
+                    start_msg_index=prev_msg_count,
+                )
+            updated += 1
+        else:
+            conv_id = db.insert_conversation_with_chunks(conv, chunk_payloads)
+            conv_record = db.get_conversation(conv_id)
+            if conv_record:
+                extractor.extract_from_conversation(conv, conv_id, conv_record["messages"])
+            imported += 1
 
     return {
         "status": "success",
         "provider": detected_provider,
         "imported": imported,
+        "updated": updated,
         "skipped": skipped,
         "total": len(conversations),
         "source": str(p),

@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS conversations (
 
 CREATE INDEX IF NOT EXISTS idx_conv_provider ON conversations(provider);
 CREATE INDEX IF NOT EXISTS idx_conv_created ON conversations(created_at);
+CREATE INDEX IF NOT EXISTS idx_conv_provider_extref ON conversations(provider, external_ref);
 
 CREATE TABLE IF NOT EXISTS messages (
     id TEXT PRIMARY KEY,
@@ -101,6 +102,9 @@ CREATE INDEX IF NOT EXISTS idx_stmt_pred_obj ON statements(predicate, object);
 CREATE INDEX IF NOT EXISTS idx_stmt_subject ON statements(subject);
 CREATE INDEX IF NOT EXISTS idx_stmt_subject_lower ON statements(LOWER(subject));
 CREATE INDEX IF NOT EXISTS idx_stmt_object_lower ON statements(LOWER(object));
+CREATE INDEX IF NOT EXISTS idx_stmt_conv ON statements(source_conversation_id);
+CREATE INDEX IF NOT EXISTS idx_stmt_msg ON statements(source_message_id);
+CREATE INDEX IF NOT EXISTS idx_stmt_supersedes ON statements(supersedes_id);
 
 -- FTS5 Index for Knowledge Layer Statements (Issue #26 / R-04)
 CREATE VIRTUAL TABLE IF NOT EXISTS statements_fts USING fts5(
@@ -140,6 +144,8 @@ CREATE TABLE IF NOT EXISTS decisions (
 CREATE INDEX IF NOT EXISTS idx_decision_topic ON decisions(topic);
 CREATE INDEX IF NOT EXISTS idx_decision_topic_lower ON decisions(LOWER(topic));
 CREATE INDEX IF NOT EXISTS idx_decision_date ON decisions(decided_at);
+CREATE INDEX IF NOT EXISTS idx_decision_conv ON decisions(source_conversation_id);
+CREATE INDEX IF NOT EXISTS idx_decision_msg ON decisions(source_message_id);
 
 -- FTS5 Index for Knowledge Layer Decisions (Issue #26 / R-04)
 CREATE VIRTUAL TABLE IF NOT EXISTS decisions_fts USING fts5(
@@ -175,6 +181,7 @@ CREATE TABLE IF NOT EXISTS relations (
 
 CREATE INDEX IF NOT EXISTS idx_rel_from ON relations(from_entity_id);
 CREATE INDEX IF NOT EXISTS idx_rel_to ON relations(to_entity_id);
+CREATE INDEX IF NOT EXISTS idx_rel_msg ON relations(source_message_id);
 
 -- 4. Global Settings (API keys, active provider, model catalog)
 CREATE TABLE IF NOT EXISTS settings (

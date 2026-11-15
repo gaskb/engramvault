@@ -219,7 +219,7 @@ class KnowledgeEnricher:
                         for ent in parsed.get("entities", []):
                             name = _clean_str(ent.get("name") if isinstance(ent, dict) else "")
                             raw_cat = _clean_str(ent.get("category") if isinstance(ent, dict) else "")
-                            cat = raw_cat or guess_category(name)
+                            cat = raw_cat or guess_category(name, db=self.db)
                             if name:
                                 self.db.upsert_entity(name, cat)
                                 extracted_entity_cats[name.strip().lower()] = cat
@@ -233,7 +233,7 @@ class KnowledgeEnricher:
                             obj = _clean_str(f.get("object"), "true")
                             if subj:
                                 norm_subj = subj.strip().lower()
-                                cat = extracted_entity_cats.get(norm_subj) or guess_category(subj)
+                                cat = extracted_entity_cats.get(norm_subj) or guess_category(subj, db=self.db)
                                 ent_id = self.db.upsert_entity(subj, cat)
 
                                 conflict = detect_contradiction(
@@ -274,7 +274,7 @@ class KnowledgeEnricher:
                             obj = _clean_str(c.get("object"))
                             if subj and obj:
                                 norm_subj = subj.strip().lower()
-                                cat = extracted_entity_cats.get(norm_subj) or guess_category(subj)
+                                cat = extracted_entity_cats.get(norm_subj) or guess_category(subj, db=self.db)
                                 ent_id = self.db.upsert_entity(subj, cat)
 
                                 conflict = detect_contradiction(

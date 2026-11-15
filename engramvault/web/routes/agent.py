@@ -178,7 +178,7 @@ def build_agent_router(db: Database, planner: QueryPlanner) -> APIRouter:
 
     @router.post("/api/v1/agent/check_conflict", dependencies=[Depends(require_agent_auth)])
     async def agent_check_conflict(payload: AgentCheckConflictRequest):
-        cat = payload.category or guess_category(payload.subject)
+        cat = payload.category or guess_category(payload.subject, db=db)
         report = detect_contradiction(
             db=db,
             subject=payload.subject,
@@ -233,7 +233,7 @@ def build_agent_router(db: Database, planner: QueryPlanner) -> APIRouter:
             }
         if not payload.subject or not payload.object_value:
             raise HTTPException(status_code=400, detail="subject e object_value richiesti per un fatto")
-        cat = payload.category or guess_category(payload.subject)
+        cat = payload.category or guess_category(payload.subject, db=db)
         ent_id = db.upsert_entity(payload.subject, cat)
 
         target_type = "CLAIM" if rtype == "claim" else "FACT"

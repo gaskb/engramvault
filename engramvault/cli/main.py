@@ -196,6 +196,20 @@ def cmd_stats(args, db: Database):
     print()
 
 
+def cmd_deduplicate(args, db: Database):
+    print(f"Avvio deduplicazione conversazioni e pulizia rumore euristico su '{db.db_path.name}'...")
+    dup_res = db.deduplicate_conversations()
+    noise_res = db.cleanup_heuristic_noise()
+    print("✓ Manutenzione completata:")
+    print(f"  - Gruppi conversazioni uniti : {dup_res['groups_merged']}")
+    print(f"  - Snapshot duplicati rimossi : {dup_res['conversations_deleted']}")
+    print(f"  - Statement riassegnati      : {dup_res['statements_reassigned']}")
+    print(f"  - Decisioni riassegnate      : {dup_res['decisions_reassigned']}")
+    print(f"  - Falsi FACT rimossi         : {noise_res['statements_removed']}")
+    print(f"  - Decisioni rumore rimosse   : {noise_res['decisions_removed']}")
+    print(f"  - Entità orfane rimosse      : {noise_res['orphan_entities_removed']}")
+
+
 def cmd_serve(args, db: Database):
     import uvicorn
     from engramvault.web.app import create_app
@@ -297,6 +311,14 @@ def main():
     # stats
     p_stats = subparsers.add_parser("stats", parents=[base_parser], help="Mostra statistiche del database")
     p_stats.set_defaults(func=cmd_stats)
+
+    # deduplicate (Issues #12 & #13)
+    p_dedup = subparsers.add_parser(
+        "deduplicate",
+        parents=[base_parser],
+        help="Unisce snapshot conversazioni duplicate (external_ref) e rimuove falsi positivi euristici",
+    )
+    p_dedup.set_defaults(func=cmd_deduplicate)
 
     # serve
     p_serve = subparsers.add_parser("serve", parents=[base_parser], help="Avvia il server web dashboard")

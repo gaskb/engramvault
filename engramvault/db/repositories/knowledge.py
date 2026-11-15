@@ -390,3 +390,67 @@ class KnowledgeRepository:
                 "statements": [dict(r) for r in s_cur.fetchall()],
                 "decisions": [dict(r) for r in d_cur.fetchall()],
             }
+
+    def cleanup_heuristic_noise(self) -> Dict[str, int]:
+        """
+        Purges legacy false-positive regex statements, self-ingested test decisions,
+        and any resulting orphan entities (Issue #13).
+        """
+        from engramvault.knowledge.extractor import is_valid_decision_candidate, is_valid_entity_candidate
+
+        stmts_removed = 0
+        decs_removed = 0
+        orphans_removed = 0
+
+        with self._get_connection() as conn:
+            conn.execute("PRAGMA foreign_keys = ON;")
+
+            # 1. Remove heuristic statements whose subject fails entity candidate validation
+            heur_stmts = conn.execute(
+                "SELECT id, subject FROM statements WHERE notes IN ('Dichiarato dall''utente', 'Oggetto venduto/dismesso', 'Scelto come principale')"
+            ).fetchall()
+            bad_stmt_ids = [r["id"] for r in heur_stmts if not is_valid_entity_candidate(r["subject"] or "")]
+            for sid in bad_stmt_ids:
+                cur = conn.execute("DELETE FROM statements WHERE id = ?", (sid,))
+                stmts_removed += max(0, cur.rowcount)
+
+            # 2. Remove invalid/self-ingested heuristic decisions and exact duplicate personal decisions
+            heur_decs = conn.execute(
+                "SELECT id, topic, decision_text FROM decisions ORDER BY decided_at DESC, rowid DESC"
+            ).fetchall()
+            seen_dec_keys = set()
+            bad_dec_ids = []
+            for r in heur_decs:
+                d_id = r["id"]
+                topic = (r["topic"] or "").strip()
+                d_text = (r["decision_text"] or "").strip()
+                if topic == "Decisione Personale" and not is_valid_decision_candidate(d_text):
+                    bad_dec_ids.append(d_id)
+                    continue
+                key = (topic.lower(), d_text.lower())
+                if topic == "Decisione Personale" and key in seen_dec_keys:
+                    bad_dec_ids.append(d_id)
+                else:
+                    seen_dec_keys.add(key)
+
+            for did in bad_dec_ids:
+                cur = conn.execute("DELETE FROM decisions WHERE id = ?", (did,))
+                decs_removed += max(0, cur.rowcount)
+
+            # 3. Clean up orphan entities that have no statements and no relations
+            del_ent = conn.execute(
+                """
+                DELETE FROM entities
+                WHERE id NOT IN (SELECT DISTINCT entity_id FROM statements WHERE entity_id IS NOT NULL)
+                  AND id NOT IN (SELECT DISTINCT from_entity_id FROM relations WHERE from_entity_id IS NOT NULL)
+                  AND id NOT IN (SELECT DISTINCT to_entity_id FROM relations WHERE to_entity_id IS NOT NULL)
+                """
+            )
+            orphans_removed = max(0, del_ent.rowcount)
+            conn.commit()
+
+        return {
+            "statements_removed": stmts_removed,
+            "decisions_removed": decs_removed,
+            "orphan_entities_removed": orphans_removed,
+        }

@@ -108,6 +108,9 @@ class Database:
                 conn.execute(
                     "CREATE INDEX IF NOT EXISTS idx_chunks_embedding_not_null ON chunks(id) WHERE embedding IS NOT NULL"
                 )
+                conn.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_conv_provider_extref ON conversations(provider, external_ref)"
+                )
                 conn.commit()
             except Exception as exc:
                 logger.debug("chunks embedding index skipped: %s", exc)
@@ -117,6 +120,11 @@ class Database:
     def conversation_exists_by_hash(self, content_hash: str) -> bool:
         return self._conversations.exists_by_hash(content_hash)
 
+    def get_conversation_by_external_ref(
+        self, provider: str, external_ref: str
+    ) -> Optional[Dict[str, Any]]:
+        return self._conversations.get_by_external_ref(provider, external_ref)
+
     def insert_conversation_with_chunks(
         self,
         conv: NormalizedConversation,
@@ -125,6 +133,22 @@ class Database:
         conv_id = self._conversations.insert_with_chunks(conv, chunk_texts_with_vectors)
         self.bump_vector_epoch()
         return conv_id
+
+    def update_conversation_with_chunks(
+        self,
+        conv_id: str,
+        conv: NormalizedConversation,
+        chunk_texts_with_vectors: List[Tuple[int, str, Optional[bytes]]],
+    ) -> Dict[str, Any]:
+        res = self._conversations.update_with_chunks(conv_id, conv, chunk_texts_with_vectors)
+        self.bump_vector_epoch()
+        return res
+
+    def deduplicate_conversations(self) -> Dict[str, int]:
+        res = self._conversations.deduplicate_by_external_ref()
+        if res.get("conversations_deleted", 0) > 0:
+            self.bump_vector_epoch()
+        return res
 
     def get_conversation(self, conv_id: str) -> Optional[Dict[str, Any]]:
         return self._conversations.get(conv_id)
@@ -262,6 +286,9 @@ class Database:
 
     def get_conversation_knowledge(self, conv_id: str) -> Dict[str, Any]:
         return self._knowledge.get_conversation_knowledge(conv_id)
+
+    def cleanup_heuristic_noise(self) -> Dict[str, int]:
+        return self._knowledge.cleanup_heuristic_noise()
 
     # --- Graph ---
 

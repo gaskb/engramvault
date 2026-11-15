@@ -265,3 +265,42 @@ class JevSystemOneEngine:
 
         scored_hits.sort(key=lambda x: x["combined_score"], reverse=True)
         return scored_hits[:top_k]
+
+    def evaluate_extracted_candidates(self, candidates: List[Dict[str, Any]]) -> List[str]:
+        """
+        Batch-validates heuristic candidates in a single System 1 call (`FACT | CLAIM | DECISION | NOISE`).
+        Falls back to the candidate's original kind when Jev is disabled, offline, or times out.
+        """
+        default_types = [str(c.get("kind", "FACT")).upper() for c in candidates]
+        if not candidates:
+            return []
+        cfg = self.get_config()
+        if not cfg["enabled"] or not cfg["api_key_configured"]:
+            return default_types
+
+        batch = candidates[:15]
+        state_lines = ["Validate extracted knowledge candidates (mark grammatical fragments or code as NOISE):"]
+        schema: Dict[str, Any] = {}
+        for idx, cand in enumerate(batch):
+            key = f"cand_{idx}_type"
+            summary = f"{cand.get('kind', 'FACT')}: {cand.get('subject', '')} -> {cand.get('predicate', '')}: {cand.get('object', '')}"
+            state_lines.append(f"[{idx}] {summary[:200]}")
+            schema[key] = {
+                "type": "Choice",
+                "options": ["FACT", "CLAIM", "DECISION", "NOISE"],
+            }
+
+        remote = self._call_jev_primitives("\n".join(state_lines), schema)
+        if not remote or not isinstance(remote, dict):
+            return default_types
+
+        results: List[str] = []
+        for idx, orig in enumerate(default_types):
+            if idx >= 15:
+                results.append(orig)
+                continue
+            val = str(remote.get(f"cand_{idx}_type", orig)).strip().upper()
+            if val not in ("FACT", "CLAIM", "DECISION", "NOISE"):
+                val = orig
+            results.append(val)
+        return results
