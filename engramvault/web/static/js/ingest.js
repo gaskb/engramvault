@@ -25,6 +25,7 @@
 
         function closeModal(modalId) {
             document.getElementById(modalId).classList.add('hidden');
+            if (modalId === 'statement-modal' || modalId === 'decision-modal') resetReviewEdit(modalId);
         }
 
         function fileSelected(input) {

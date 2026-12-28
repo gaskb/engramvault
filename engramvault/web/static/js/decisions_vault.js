@@ -95,6 +95,7 @@
                         </div>
                     </div>
                     <p class="text-slate-200 leading-relaxed">${escapeHtml(d.decision_text)}</p>
+                    <span class="text-xs" style="color:var(--md-on-surface-variant)">${escapeHtml(d.verification_status || "PENDING")}</span>
                     <div class="text-[10px] text-slate-500 flex justify-between pt-1 border-t border-cardborder/40">
                         <span>${tr('source_prefix', 'Source:')} ${d.conversation_title ? escapeHtml(d.conversation_provider + ' - ' + d.conversation_title) : tr('manual_source', 'Manual')}</span>
                         <span>${escapeHtml((d.decided_at || '').slice(0, 10))}</span>
@@ -125,6 +126,7 @@
         }
 
         function openNewDecisionModal() {
+            resetReviewEdit("decision-modal");
             document.getElementById('decision-modal').classList.remove('hidden');
         }
 
@@ -133,6 +135,11 @@
             const topic = document.getElementById('new-dec-topic').value.trim();
             const decision_text = document.getElementById('new-dec-text').value.trim();
             const status = document.getElementById('new-dec-status').value;
+            const reviewIndex = document.getElementById('decision-form').dataset.reviewIndex;
+            if (reviewIndex !== undefined) {
+                if (await submitReview('edit', Number(reviewIndex), decision_text)) closeModal('decision-modal');
+                return;
+            }
 
             const res = await fetch('/api/decisions', {
                 method: 'POST',
@@ -174,7 +181,7 @@
                     const curr = ev.is_current ? `<span class="text-emerald-400 font-bold">● ${tr('stmt_current', 'CURRENT')}</span>` : `<span class="text-slate-500">○ ${tr('stmt_past', 'PAST')}</span>`;
                     const kindBadge = ev.kind === 'decision' 
                         ? `<span class="text-[9px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-mono">DECISION</span>` 
-                        : `<span class="text-[9px] px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-300 font-mono">FACT</span>`;
+                        : `<span class="text-[9px] px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-300 font-mono">${escapeHtml(ev.statement_type || "CLAIM")}</span>`;
                     const delAction = ev.kind === 'decision' ? `deleteDecision('${escapeHtml(ev.id)}')` : `deleteStatement('${escapeHtml(ev.id)}')`;
 
                     div.innerHTML = `
@@ -182,6 +189,7 @@
                             <div class="flex items-center gap-2">
                                 <span class="text-[10px] font-mono text-indigo-400">${escapeHtml(dt)}</span>
                                 ${kindBadge}
+                                <span>${escapeHtml(ev.verification_status || "PENDING")}</span>
                                 ${curr}
                             </div>
                             <button onclick="${delAction}" title="Delete event" class="text-slate-500 hover:text-rose-400 opacity-0 group-hover:opacity-100 transition p-0.5">${svgIcon('x', 'w-3 h-3')}</button>
