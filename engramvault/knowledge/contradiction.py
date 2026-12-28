@@ -5,47 +5,52 @@ Provides fast, indexed (<2ms) conflict detection between incoming
 claims/facts and existing active FACT statements or architectural DECISIONS.
 """
 
+import sqlite3
 from typing import Any, Dict, List, Optional
 
 from engramvault.db.engine import Database
 
-from engramvault.knowledge.predicates import (TRUE_VALUES as TRUE_VALS, normalize_predicate,
-                                            normalized_value, predicate_policy)
+from engramvault.knowledge.predicates import (
+    TRUE_VALUES as TRUE_VALS,
+    normalize_predicate,
+    normalized_value,
+    predicate_policy,
+)
 
 
-def _fetch_candidate_facts(db: Database, norm_subj: str) -> List[Dict[str, Any]]:
+def _fetch_candidate_facts(conn: sqlite3.Connection, norm_subj: str) -> List[Dict[str, Any]]:
     """Fetches only active FACT statements matching `LOWER(subject) = ?` via index `idx_stmt_subject_lower`."""
-    with db.get_connection() as conn:
-        rows = conn.execute(
-            """
-            SELECT id, subject, predicate, object
-            FROM statements
-            WHERE statement_type = 'FACT' AND is_current = 1 AND verification_status IN ('USER_CONFIRMED','SOURCE_VERIFIED','AUTHORIZED_AGENT') AND LOWER(subject) = ?
-            ORDER BY valid_from DESC
-            LIMIT 50
-            """,
-            (norm_subj,),
-        ).fetchall()
-        return [dict(r) for r in rows]
+    rows = conn.execute(
+        """
+        SELECT id, subject, predicate, object
+        FROM statements
+        WHERE statement_type = 'FACT' AND is_current = 1 AND verification_status IN ('USER_CONFIRMED','SOURCE_VERIFIED','AUTHORIZED_AGENT') AND LOWER(subject) = ?
+        ORDER BY valid_from DESC
+        LIMIT 50
+        """,
+        (norm_subj,),
+    ).fetchall()
+    return [dict(r) for r in rows]
 
 
-def _fetch_candidate_decisions(db: Database, norm_subj: str, norm_pred: str) -> List[Dict[str, Any]]:
+def _fetch_candidate_decisions(
+    conn: sqlite3.Connection, norm_subj: str, norm_pred: str
+) -> List[Dict[str, Any]]:
     """Fetches only relevant active decisions mentioning subject or predicate."""
-    with db.get_connection() as conn:
-        subj_like = f"%{norm_subj}%"
-        pred_like = f"%{norm_pred}%"
-        rows = conn.execute(
-            """
-            SELECT id, topic, decision_text, status
-            FROM decisions
-            WHERE status IN ('ADOPTED', 'EVALUATING', 'ABANDONED') AND verification_status IN ('USER_CONFIRMED','SOURCE_VERIFIED','AUTHORIZED_AGENT')
-              AND (LOWER(topic) LIKE ? OR LOWER(decision_text) LIKE ? OR LOWER(topic) LIKE ?)
-            ORDER BY decided_at DESC
-            LIMIT 30
-            """,
-            (subj_like, subj_like, pred_like),
-        ).fetchall()
-        return [dict(r) for r in rows]
+    subj_like = f"%{norm_subj}%"
+    pred_like = f"%{norm_pred}%"
+    rows = conn.execute(
+        """
+        SELECT id, topic, decision_text, status
+        FROM decisions
+        WHERE status IN ('ADOPTED', 'EVALUATING', 'ABANDONED') AND verification_status IN ('USER_CONFIRMED','SOURCE_VERIFIED','AUTHORIZED_AGENT')
+          AND (LOWER(topic) LIKE ? OR LOWER(decision_text) LIKE ? OR LOWER(topic) LIKE ?)
+        ORDER BY decided_at DESC
+        LIMIT 30
+        """,
+        (subj_like, subj_like, pred_like),
+    ).fetchall()
+    return [dict(r) for r in rows]
 
 
 def _no_conflict() -> Dict[str, Any]:
@@ -149,18 +154,26 @@ def detect_contradiction(
     Analyzes an incoming statement or claim against active FACTs and DECISIONs.
     Uses indexed SQL filtering on `LOWER(subject)` instead of scanning the full statements table.
     """
+    with db.get_connection() as conn:
+        return detect_contradiction_in_transaction(conn, subject, predicate, object_value)
+
+
+def detect_contradiction_in_transaction(
+    conn: sqlite3.Connection, subject: str, predicate: str, object_value: str
+) -> Dict[str, Any]:
+    """Use the caller's connection without opening or committing a nested transaction."""
     clean_subj = (subject or "").strip()
     clean_pred = (predicate or "").strip()
     clean_obj = (object_value or "").strip()
     if not clean_subj or not clean_obj:
         return _no_conflict()
 
-    active_facts = _fetch_candidate_facts(db, clean_subj.lower())
+    active_facts = _fetch_candidate_facts(conn, clean_subj.lower())
     fact_conflict = _check_fact_conflicts(active_facts, clean_subj, clean_pred, clean_obj)
     if fact_conflict:
         return fact_conflict
 
-    active_decisions = _fetch_candidate_decisions(db, clean_subj.lower(), clean_pred.lower())
+    active_decisions = _fetch_candidate_decisions(conn, clean_subj.lower(), clean_pred.lower())
     dec_conflict = _check_decision_conflicts(active_decisions, clean_subj, clean_pred, clean_obj)
     if dec_conflict:
         return dec_conflict

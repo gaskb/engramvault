@@ -232,3 +232,18 @@ def test_agent_upload_cannot_manufacture_verified_source(tmp_path):
     facts = app.state.db.get_statements(statement_type="FACT")
     assert facts and all(fact["verification_status"] == "PENDING" for fact in facts)
     assert app.state.db.get_statements(trusted_only=True) == []
+
+
+def test_edited_conflict_is_recomputed_before_confirmation(tmp_path):
+    db = Database(tmp_path / "edited-conflict.db")
+    insert(db, "old", "primary_db", "SQLite")
+    change = insert(db, "change", "primary_db", "DuckDB", "agent", "PENDING")
+    contested = db.verification.review("statement", change, "edit", value="PostgreSQL")
+    assert contested["verification_status"] == "DISPUTED"
+    assert (
+        "PostgreSQL"
+        in db.verification.queue("conflict", 30, 0.7, 10, 0)["items"][0]["metadata"]["conflict_json"]
+    )
+    corrected = db.verification.review("statement", change, "edit", value="SQLite")
+    assert corrected["verification_status"] == "PENDING"
+    assert db.verification.queue("conflict", 30, 0.7, 10, 0)["counts"]["conflicts"] == 0

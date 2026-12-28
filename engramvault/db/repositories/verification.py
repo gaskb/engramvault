@@ -1,5 +1,6 @@
 """Atomic verification transitions and pending review queries."""
 
+import json
 import sqlite3
 from datetime import datetime, timezone
 from typing import Any, Callable
@@ -23,7 +24,6 @@ class VerificationRepository:
         reviewer: str = "user",
         value: str | None = None,
         allow_supersede: bool = True,
-        source_verified: bool = False,
     ) -> dict:
         if kind not in ("statement", "decision") or action not in (
             "confirm",
@@ -62,20 +62,29 @@ class VerificationRepository:
                     )
                 if not value or not value.strip():
                     raise ValueError("Edited value is required")
-                field = "object" if kind == "statement" else "decision_text"
-                conn.execute(
-                    f"UPDATE {table} SET {field}=?, verification_status='PENDING', verified_at=NULL, verified_by=NULL WHERE id=?",
-                    (value.strip(), record_id),
-                )
-                self._audit(conn, kind, record, "edit", reviewer, timestamp, "PENDING")
-                return {"id": record_id, "verification_status": "PENDING"}
+                state = "PENDING"
+                if kind == "statement":
+                    from engramvault.knowledge.contradiction import detect_contradiction_in_transaction
+
+                    conflict = detect_contradiction_in_transaction(
+                        conn, record["subject"], record["predicate"], value.strip()
+                    )
+                    conflict_json = json.dumps(conflict) if conflict["has_conflict"] else None
+                    state = "DISPUTED" if conflict_json else "PENDING"
+                    conn.execute(
+                        "UPDATE statements SET object=?, verification_status=?, verified_at=NULL, verified_by=NULL, conflict_json=? WHERE id=?",
+                        (value.strip(), state, conflict_json, record_id),
+                    )
+                else:
+                    conn.execute(
+                        "UPDATE decisions SET decision_text=?, verification_status='PENDING', verified_at=NULL, verified_by=NULL WHERE id=?",
+                        (value.strip(), record_id),
+                    )
+                self._audit(conn, kind, record, "edit", reviewer, timestamp, state)
+                return {"id": record_id, "verification_status": state}
             status = "REJECTED"
             if action == "confirm":
-                status = (
-                    "AUTHORIZED_AGENT"
-                    if reviewer == "authorized_agent"
-                    else ("SOURCE_VERIFIED" if source_verified else "USER_CONFIRMED")
-                )
+                status = "AUTHORIZED_AGENT" if reviewer == "authorized_agent" else "USER_CONFIRMED"
             if record["verification_status"] == status and (
                 kind != "statement"
                 or (
@@ -200,7 +209,7 @@ class VerificationRepository:
                 UNION ALL SELECT id, 'decision', 'stale_decision', decided_at, 2
                 FROM decisions WHERE status='EVALUATING' AND verification_status<>'REJECTED' AND decided_at<=?
                 UNION ALL SELECT id, 'statement', 'low_confidence', valid_from, 3
-                FROM statements WHERE is_current=1 AND verification_status<>'REJECTED' AND confidence<?
+                FROM statements WHERE is_current=1 AND verification_status IN ('PENDING','DISPUTED') AND confidence<?
                 UNION ALL SELECT id, 'statement', 'pending_verification', valid_from, 4
                 FROM statements WHERE is_current=1 AND verification_status IN ('PENDING','DISPUTED')
                 UNION ALL SELECT id, 'decision', 'pending_verification', decided_at, 4
