@@ -153,11 +153,11 @@ class GraphRepository:
 
             stmts_cur = conn.execute(
                 f"""
-                SELECT s.id, s.entity_id, s.statement_type, s.subject, s.predicate, s.object, s.notes,
+                SELECT s.id, s.entity_id, s.statement_type, s.subject, s.predicate, s.object, s.notes, s.verification_status, s.is_current,
                        e.name AS entity_name, e.category AS entity_category
                 FROM statements s
                 JOIN entities e ON s.entity_id = e.id
-                WHERE s.entity_id IN ({node_placeholders}) AND s.is_current = 1
+                WHERE s.entity_id IN ({node_placeholders}) AND s.is_current = 1 AND s.verification_status <> 'REJECTED'
                 ORDER BY s.valid_from DESC
                 LIMIT 50
                 """,

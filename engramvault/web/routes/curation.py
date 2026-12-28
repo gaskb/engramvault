@@ -3,11 +3,14 @@ Curation, Ingestion, Seed & Knowledge Enrichment Routes (Issue #26 / Q-01, S-05,
 """
 
 import asyncio
+import logging
+import sqlite3
 import shutil
 import tempfile
 import uuid
 from pathlib import Path
 from typing import Literal, Optional
+from fastapi import Request
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel, Field
@@ -18,9 +21,12 @@ from engramvault.db.models import DecisionRecord, StatementRecord
 from engramvault.ingest.pipeline import ingest_source
 from engramvault.knowledge.contradiction import detect_contradiction
 from engramvault.knowledge.enricher import KnowledgeEnricher
-from engramvault.knowledge.extractor import guess_category
+from engramvault.knowledge.extractor import KnowledgeExtractor, guess_category
 from engramvault.seed.seed_data import seed_database
 from engramvault.web.routes.security import require_mutation_auth
+from engramvault.security.auth import COOKIE_NAME
+
+logger = logging.getLogger("engramvault.curation")
 
 ALLOWED_UPLOAD_EXTENSIONS = {".json", ".jsonl", ".zip", ".md", ".markdown", ".txt"}
 
@@ -87,6 +93,32 @@ class MergeEntitiesRequest(BaseModel):
     target_id: str = Field(..., min_length=1, max_length=256)
 
 
+class ReviewItemRequest(BaseModel):
+    kind: Literal["statement", "decision"]
+    id: str = Field(min_length=1, max_length=128)
+    value: Optional[str] = Field(default=None, max_length=4000)
+
+
+class ReviewActionRequest(BaseModel):
+    action: Literal["confirm", "reject", "edit", "archive"]
+    items: list[ReviewItemRequest] = Field(min_length=1, max_length=100)
+
+
+def is_curator(request: Request) -> bool:
+    manager = request.app.state.security_mgr
+    if not manager.is_web_password_enabled() and not manager.is_api_token_required():
+        return True  # Explicit open-LAN mode.
+    if manager.is_web_password_enabled() and manager.is_valid_session_cookie(request.cookies.get(COOKIE_NAME)):
+        return True
+    return False
+
+
+def require_curator(request: Request) -> None:
+    require_mutation_auth(request)
+    if not is_curator(request):
+        raise HTTPException(status_code=403, detail="An authenticated Web curator session is required")
+
+
 def build_curation_router(db: Database, enricher: KnowledgeEnricher) -> APIRouter:  # noqa: C901 (FastAPI router factory)
     router = APIRouter()
 
@@ -123,12 +155,13 @@ def build_curation_router(db: Database, enricher: KnowledgeEnricher) -> APIRoute
         return db.get_timeline(subject=search_q, query=search_q, limit=eff_limit, offset=offset)
 
     @router.post("/api/seed", dependencies=[Depends(require_mutation_auth)])
-    def seed_data():
-        count = seed_database(db)
+    def seed_data(request: Request):
+        count = seed_database(db, trusted_source=is_curator(request))
         return {"status": "success", "seeded_count": count, "seeded_conversations": count, "stats": db.get_stats()}
 
     @router.post("/api/ingest", dependencies=[Depends(require_mutation_auth)])
     async def ingest_file(
+        request: Request,
         file: UploadFile = File(...),
         provider: str = Form("auto"),
     ):
@@ -164,7 +197,8 @@ def build_curation_router(db: Database, enricher: KnowledgeEnricher) -> APIRoute
                 raise
 
         try:
-            summary = await asyncio.to_thread(ingest_source, tmp_path, db, provider=provider)
+            summary = await asyncio.to_thread(ingest_source, tmp_path, db, provider=provider,
+                                              extractor=KnowledgeExtractor(db, trusted_source=is_curator(request)))
         except ValueError as ve:
             raise HTTPException(status_code=400, detail=str(ve))
         finally:
@@ -191,7 +225,8 @@ def build_curation_router(db: Database, enricher: KnowledgeEnricher) -> APIRoute
         return {"status": "success", "report": report}
 
     @router.post("/api/statements", dependencies=[Depends(require_mutation_auth)])
-    def create_statement(payload: CreateStatementRequest):
+    def create_statement(payload: CreateStatementRequest, request: Request):
+        curator = is_curator(request)
         cat = payload.entity_category or guess_category(payload.subject)
         ent_id = db.upsert_entity(payload.subject, cat)
         now_iso = utc_now_iso()
@@ -215,7 +250,8 @@ def build_curation_router(db: Database, enricher: KnowledgeEnricher) -> APIRoute
             subject=payload.subject.strip(),
             predicate=payload.predicate.strip(),
             object=payload.object.strip(),
-            author="user",
+            author="user" if curator else "agent",
+            verification_status="DISPUTED" if conflict_json else (None if curator else "PENDING"),
             confidence=1.0,
             valid_from=now_iso,
             is_current=1,
@@ -231,7 +267,18 @@ def build_curation_router(db: Database, enricher: KnowledgeEnricher) -> APIRoute
         }
 
     @router.patch("/api/statements/{stmt_id}", dependencies=[Depends(require_mutation_auth)])
-    def update_statement(stmt_id: str, payload: UpdateStatementRequest):
+    def update_statement(stmt_id: str, payload: UpdateStatementRequest, request: Request):
+        require_curator(request)
+        reactivate_verified = False
+        if payload.is_current == 1:
+            with db.get_connection() as conn:
+                row = conn.execute("SELECT verification_status FROM statements WHERE id=?", (stmt_id,)).fetchone()
+                reactivate_verified = bool(row and row[0] in ("USER_CONFIRMED", "SOURCE_VERIFIED", "AUTHORIZED_AGENT"))
+        if payload.statement_type == "FACT" or reactivate_verified:
+            try:
+                db.verification.review("statement", stmt_id, "confirm")
+            except LookupError as exc:
+                raise HTTPException(status_code=404, detail="Statement not found") from exc
         ok = db.update_statement(
             stmt_id=stmt_id,
             statement_type=payload.statement_type.upper() if payload.statement_type else None,
@@ -244,14 +291,16 @@ def build_curation_router(db: Database, enricher: KnowledgeEnricher) -> APIRoute
         return {"status": "success", "statement_id": stmt_id}
 
     @router.delete("/api/statements/{stmt_id}", dependencies=[Depends(require_mutation_auth)])
-    def delete_statement(stmt_id: str):
+    def delete_statement(stmt_id: str, request: Request):
+        require_curator(request)
         ok = db.delete_statement(stmt_id)
         if not ok:
             raise HTTPException(status_code=404, detail="Statement non trovato")
         return {"status": "success", "deleted_id": stmt_id, "stats": db.get_stats()}
 
     @router.post("/api/decisions", dependencies=[Depends(require_mutation_auth)])
-    def create_decision(payload: CreateDecisionRequest):
+    def create_decision(payload: CreateDecisionRequest, request: Request):
+        curator = is_curator(request)
         status_val = payload.status.upper()
         if status_val not in ("EVALUATING", "ADOPTED", "ABANDONED", "SUPERSEDED"):
             status_val = "ADOPTED"
@@ -260,13 +309,15 @@ def build_curation_router(db: Database, enricher: KnowledgeEnricher) -> APIRoute
             topic=payload.topic.strip(),
             decision_text=payload.decision_text.strip(),
             status=status_val,
+            author="user" if curator else "agent",
             decided_at=payload.decided_at or utc_now_iso(),
         )
         dec_id = db.insert_decision(dec)
         return {"status": "success", "decision_id": dec_id, "stats": db.get_stats()}
 
     @router.patch("/api/decisions/{dec_id}", dependencies=[Depends(require_mutation_auth)])
-    def update_decision(dec_id: str, payload: UpdateDecisionRequest):
+    def update_decision(dec_id: str, payload: UpdateDecisionRequest, request: Request):
+        require_curator(request)
         status_val = payload.status.upper() if payload.status else None
         ok = db.update_decision(
             dec_id=dec_id,
@@ -278,7 +329,8 @@ def build_curation_router(db: Database, enricher: KnowledgeEnricher) -> APIRoute
         return {"status": "success", "decision_id": dec_id}
 
     @router.delete("/api/decisions/{dec_id}", dependencies=[Depends(require_mutation_auth)])
-    def delete_decision(dec_id: str):
+    def delete_decision(dec_id: str, request: Request):
+        require_curator(request)
         ok = db.delete_decision(dec_id)
         if not ok:
             raise HTTPException(status_code=404, detail="Decisione non trovata")
@@ -296,7 +348,8 @@ def build_curation_router(db: Database, enricher: KnowledgeEnricher) -> APIRoute
         return {"status": "success", "entity_id": entity_id}
 
     @router.delete("/api/entities/{entity_id}", dependencies=[Depends(require_mutation_auth)])
-    def delete_entity(entity_id: str):
+    def delete_entity(entity_id: str, request: Request):
+        require_curator(request)
         ok = db.delete_entity(entity_id)
         if not ok:
             raise HTTPException(status_code=404, detail="Entità non trovata")
@@ -386,11 +439,11 @@ def build_curation_router(db: Database, enricher: KnowledgeEnricher) -> APIRoute
         limit: int = 50,
         offset: int = 0,
     ):
-        allowed_types = (None, "", "all", "conflict", "stale_decision", "low_confidence")
+        allowed_types = (None, "", "all", "conflict", "stale_decision", "low_confidence", "pending_verification")
         if item_type not in allowed_types:
             raise HTTPException(
                 status_code=400,
-                detail="item_type non valido. Valori ammessi: conflict, stale_decision, low_confidence, all",
+                detail="item_type non valido. Valori ammessi: conflict, stale_decision, low_confidence, pending_verification, all",
             )
         return await asyncio.to_thread(
             db.get_curation_review_queue,
@@ -400,6 +453,20 @@ def build_curation_router(db: Database, enricher: KnowledgeEnricher) -> APIRoute
             limit=limit,
             offset=offset,
         )
+
+    @router.post("/api/curation/review", dependencies=[Depends(require_curator)])
+    def review_knowledge(payload: ReviewActionRequest):
+        results = []
+        for item in payload.items:
+            try:
+                result = db.verification.review(item.kind, item.id, payload.action, value=item.value)
+                results.append({**result, "kind": item.kind, "success": True})
+            except (ValueError, LookupError) as exc:
+                results.append({"id": item.id, "kind": item.kind, "success": False, "error": str(exc)})
+            except sqlite3.Error:
+                logger.exception("Review transaction failed for %s", item.kind)
+                results.append({"id": item.id, "kind": item.kind, "success": False, "error": "Review failed; retry the item"})
+        return {"status": "success" if all(item["success"] for item in results) else "partial", "items": results}
 
     # --- Atomic Online Backup Endpoints (Issue #16) ---
 

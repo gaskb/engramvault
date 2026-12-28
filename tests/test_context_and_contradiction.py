@@ -269,10 +269,10 @@ def test_contradiction_detection_rules(tmp_path):
     assert c2["has_conflict"] is True
     assert c2["conflict_type"] == "CONTRADICTION"
 
-    # Case 3: Migration / supersedes keyword
+    # Case 3: Migration wording alone is not consent to replace a fact
     c3 = detect_contradiction(db, "EngramVault", "primary_db", "migrato a DuckDB", statement_type="FACT")
     assert c3["has_conflict"] is True
-    assert c3["conflict_type"] == "SUPERSEDES"
+    assert c3["conflict_type"] == "CONTRADICTION"
 
     # Case 4: Clash with ABANDONED decision
     db.insert_decision(DecisionRecord(
@@ -341,6 +341,9 @@ def test_agent_remember_conflict_integration(tmp_path):
     })
     assert r1.status_code == 200
     stmt1_id = r1.json()["id"]
+    assert r1.json()["verification_status"] == "PENDING"
+    review = client.post("/api/curation/review", json={"action": "confirm", "items": [{"kind": "statement", "id": stmt1_id}]})
+    assert review.json()["items"][0]["verification_status"] == "USER_CONFIRMED"
 
     # 2. Remember conflicting fact
     r2 = client.post("/api/v1/agent/remember", json={

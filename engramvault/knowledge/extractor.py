@@ -189,9 +189,10 @@ def split_items(item_list_str: str) -> List[str]:
 
 
 class KnowledgeExtractor:
-    def __init__(self, db: Database, jev: Optional[Any] = None):
+    def __init__(self, db: Database, jev: Optional[Any] = None, trusted_source: bool = True):
         self.db = db
         self.jev = jev
+        self.trusted_source = trusted_source
 
     def extract_from_conversation(
         self,
@@ -254,6 +255,8 @@ class KnowledgeExtractor:
                     topic=cand["topic"],
                     decision_text=cand["decision_text"],
                     status="ADOPTED",
+                    verification_status="SOURCE_VERIFIED" if self.trusted_source else "PENDING",
+                    verified_by="explicit_user_message" if self.trusted_source else None,
                     decided_at=cand["ts"],
                     source_message_id=cand["msg_id"],
                     source_conversation_id=cand["conv_id"],
@@ -302,16 +305,11 @@ class KnowledgeExtractor:
         category = guess_category(item, db=self.db)
         entity_id = self.db.upsert_entity(item, category)
 
-        # Invalidate previous ownership states if selling or changing
-        prev_stmts = self.db.get_statements(entity_id=entity_id, predicate="owned_by_user", is_current=1)
-        supersedes_id = None
-        if prev_stmts:
-            target_val = "true" if owned else "false"
-            if any(p.get("object") == target_val for p in prev_stmts):
-                return
-            for prev in prev_stmts:
-                self.db.invalidate_statement(prev["id"], valid_until=ts)
-                supersedes_id = prev["id"]
+        # Exact trusted repeats are idempotent and do not restart validity intervals.
+        prev_stmts = self.db.get_statements(entity_id=entity_id, predicate="owned_by_user", trusted_only=True)
+        target_val = "true" if owned else "false"
+        if any(p.get("object") == target_val for p in prev_stmts):
+            return
 
         stmt = StatementRecord(
             id=str(uuid.uuid4()),
@@ -321,16 +319,17 @@ class KnowledgeExtractor:
             predicate="owned_by_user",
             object="true" if owned else "false",
             author="user",
+            verification_status="SOURCE_VERIFIED" if self.trusted_source else "PENDING",
+            verified_by="explicit_user_message" if self.trusted_source else None,
             confidence=1.0,
             source_message_id=msg_id,
             source_conversation_id=conv_id,
             valid_from=ts,
             valid_until=None,
-            is_current=1 if owned else 0,
-            supersedes_id=supersedes_id,
+            is_current=1,
             notes=notes,
         )
-        self.db.insert_statement(stmt)
+        self.db.insert_statement(stmt, deduplicate=True)
 
     def _collect_user_facts_and_decisions(
         self,

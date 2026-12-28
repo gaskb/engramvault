@@ -5,6 +5,7 @@ from typing import Any, Dict, Optional
 
 from engramvault.db.engine import Database
 from engramvault.knowledge.query_planner import QueryPlanner
+from engramvault.verification import statement_label
 
 
 def _collect_search_entity_ids(db: Database, statements: list, query: str) -> list:
@@ -26,7 +27,7 @@ def _format_statements_brief(statements: list) -> list:
         return []
     lines = [f"### 1. Fatti & Claims Rilevanti ({len(statements)})"]
     for s in statements:
-        st_type = s.get("statement_type", "FACT")
+        st_type = statement_label(s)
         cat = s.get("entity_category") or "generale"
         src_title = s.get("conversation_title") or "Manuale / Curation"
         src_prov = (s.get("conversation_provider") or "user").upper()
@@ -61,7 +62,7 @@ def _format_decisions_brief(decisions: list) -> list:
     lines = [f"### 2. Decisioni Storiche ({len(decisions)})"]
     for d in decisions:
         dt = (d.get("decided_at") or "")[:10]
-        status = d.get("status", "ADOPTED")
+        status = f"{d.get('status', 'ADOPTED')} / {d.get('verification_status', 'PENDING')}"
         conv_id = d.get("source_conversation_id")
         conv_ref = f" (`conv_id`: `{conv_id}`)" if conv_id else ""
         lines.append(f"- **[{status}] {d['topic']}** ({dt}): {d['decision_text']}{conv_ref}")
@@ -176,13 +177,13 @@ def build_agent_conversation_response(
     if knowledge["statements"]:
         md_lines.append("### Fatti e Claims Estratti da questa Chat:")
         for s in knowledge["statements"]:
-            md_lines.append(f"- **[{s['statement_type']}] {s['subject']}** $\\rightarrow$ `{s['predicate']}`: {s['object']}")
+            md_lines.append(f"- **[{statement_label(s)}] {s['subject']}** $\\rightarrow$ `{s['predicate']}`: {s['object']}")
         md_lines.append("")
 
     if knowledge["decisions"]:
         md_lines.append("### Decisioni Estratte da questa Chat:")
         for d in knowledge["decisions"]:
-            md_lines.append(f"- **[{d['status']}] {d['topic']}**: {d['decision_text']}")
+            md_lines.append(f"- **[{d['status']} / {d.get('verification_status', 'PENDING')}] {d['topic']}**: {d['decision_text']}")
         md_lines.append("")
 
     md_lines.append("### Trascrizione Messaggi:")

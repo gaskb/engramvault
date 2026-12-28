@@ -50,12 +50,36 @@ def _m001_initial_schema_backfill_and_indexes(conn: sqlite3.Connection) -> None:
     )
 
 
+def _m002_knowledge_verification(conn: sqlite3.Connection) -> None:
+    conn.execute("""CREATE TABLE IF NOT EXISTS verification_events (
+        id INTEGER PRIMARY KEY, record_kind TEXT NOT NULL, record_id TEXT NOT NULL, action TEXT NOT NULL,
+        reviewer TEXT NOT NULL, reviewed_at TEXT NOT NULL, previous_status TEXT NOT NULL, resulting_status TEXT NOT NULL
+    )""")
+    if all("verification_status" in {column[1] for column in conn.execute(f"PRAGMA table_info({table})")} for table in ("statements", "decisions")):
+        return  # A restored database may already have the migration schema.
+    for table in ("statements", "decisions"):
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN verification_status TEXT NOT NULL DEFAULT 'PENDING' CHECK (verification_status IN ('PENDING','DISPUTED','REJECTED','USER_CONFIRMED','SOURCE_VERIFIED','AUTHORIZED_AGENT'))")
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN verified_at TEXT")
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN verified_by TEXT")
+        conn.execute(f"CREATE INDEX idx_{table}_verification ON {table}(verification_status)")
+    conn.execute("ALTER TABLE decisions ADD COLUMN author TEXT NOT NULL DEFAULT 'legacy'")
+    # Only explicit manual user records are identifiable with certainty in the old schema.
+    conn.execute("""UPDATE statements SET verification_status='USER_CONFIRMED',
+        verified_at=COALESCE(valid_from, strftime('%Y-%m-%dT%H:%M:%SZ','now')), verified_by='legacy_user'
+        WHERE statement_type='FACT' AND author='user' AND source_message_id IS NULL
+        AND source_conversation_id IS NULL AND (notes IS NULL OR notes NOT LIKE 'Estratto da %')
+        AND COALESCE(conflict_json, '') = ''""")
+    conn.execute("""UPDATE statements SET verification_status='DISPUTED'
+        WHERE COALESCE(conflict_json, '') <> ''""")
+
+
 MIGRATIONS: List[Migration] = [
     Migration(
         version=1,
         name="initial_schema_backfill_and_indexes",
         apply=_m001_initial_schema_backfill_and_indexes,
     ),
+    Migration(2, "knowledge_verification", _m002_knowledge_verification),
 ]
 
 LATEST_SCHEMA_VERSION: int = MIGRATIONS[-1].version if MIGRATIONS else 0
@@ -89,7 +113,11 @@ def run_migrations(
             if conn.in_transaction:
                 conn.commit()
             conn.isolation_level = None
-            conn.execute("BEGIN")
+            conn.execute("BEGIN IMMEDIATE")
+            current_version = get_user_version(conn)
+            if migration.version <= current_version:
+                conn.execute("COMMIT")
+                continue
             migration.apply(conn)
             conn.execute(f"PRAGMA user_version = {int(migration.version)}")
             conn.execute("COMMIT")

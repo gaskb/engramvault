@@ -308,9 +308,7 @@ class KnowledgeEnricher:
                 self.db, subj, pred, str(obj), statement_type="FACT", entity_category=cat
             )
             conflict_json = json.dumps(conflict, ensure_ascii=False) if conflict.get("has_conflict") else None
-            supersedes_id = conflict.get("conflicting_id") if conflict.get("conflict_type") == "SUPERSEDES" else None
-            if supersedes_id:
-                self.db.invalidate_statement(supersedes_id, valid_until=ts or utc_now_iso())
+            # AI-extracted assertions require confirmation before changing trusted state.
 
             src_msg_id = resolve_source_message_id(
                 messages, subj, str(obj), _clean_str(f.get("notes")), role_hint="user"
@@ -322,13 +320,14 @@ class KnowledgeEnricher:
                 subject=subj,
                 predicate=pred,
                 object=str(obj),
-                author="user",
+                author="assistant",
+                verification_status="DISPUTED" if conflict_json else "PENDING",
                 confidence=1.0,
                 source_message_id=src_msg_id,
                 source_conversation_id=conv_id,
                 valid_from=ts,
                 is_current=1,
-                supersedes_id=supersedes_id,
+                supersedes_id=None,
                 notes=_clean_str(f.get("notes")) or f"Estratto da {model_name}",
                 conflict_json=conflict_json,
             )
@@ -419,6 +418,7 @@ class KnowledgeEnricher:
                 topic=topic,
                 decision_text=dec_text,
                 status=status_val,
+                author="assistant",
                 decided_at=ts or "N/D",
                 source_message_id=src_msg_id,
                 source_conversation_id=conv_id,

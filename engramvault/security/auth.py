@@ -225,6 +225,9 @@ class SecurityManager:
             self.db.set_setting("security_web_password_hash", "")
         elif web_password and web_password.strip():
             self.db.set_setting("security_web_password_hash", _hash_password(web_password.strip()))
+        if clear_web_password or (web_password and web_password.strip()):
+            self._signing_secret = secrets.token_hex(32)
+            self.db.set_setting("security_signing_secret", self._signing_secret)
         return self.get_status()
 
     def get_status(self) -> Dict[str, Any]:
@@ -257,3 +260,10 @@ def verify_web_session(request: Request, db: Database) -> bool:
         return True
     cookie = request.cookies.get(COOKIE_NAME)
     return mgr.verify_session_cookie(cookie)
+
+
+def trusted_write_authorized(request: Request) -> bool:
+    """Optional separate credential for trusted agent proposals; default disabled."""
+    expected = os.getenv("ENGRAMVAULT_TRUSTED_WRITE_TOKEN", "")
+    supplied = request.headers.get("X-EngramVault-Trusted-Write-Token", "")
+    return bool(expected and supplied and hmac.compare_digest(expected, supplied))

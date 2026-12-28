@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Optional
 
 from engramvault.db.models import DecisionRecord, StatementRecord
+from engramvault.verification import TRUSTED_STATES, trusted_fact_sql
 
 _CANONICAL_CATEGORY_MAP = {
     "infrastruttura": "homelab_infra",
@@ -35,6 +36,7 @@ class KnowledgeRepository:
         clean_cat = _CANONICAL_CATEGORY_MAP.get(clean_cat, clean_cat)
 
         with self._get_connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
             cur = conn.execute(
                 "SELECT id, category FROM entities WHERE normalized_name = ?",
                 (norm_name,),
@@ -56,23 +58,52 @@ class KnowledgeRepository:
             conn.commit()
             return entity_id
 
-    def insert_statement(self, stmt: StatementRecord) -> str:
+    def insert_statement(self, stmt: StatementRecord, deduplicate: bool = False) -> str:
+        from engramvault.db.repositories.verification import VerificationRepository
+
         stmt_id = stmt.id or str(uuid.uuid4())
+        verification = stmt.verification_status
+        if verification is None:
+            if stmt.conflict_json:
+                verification = "DISPUTED"
+            elif stmt.author == "user" and stmt.statement_type == "FACT" and not stmt.source_conversation_id:
+                verification = "USER_CONFIRMED"
+            else:
+                verification = "PENDING"
+        verified_at = (stmt.verified_at or _utc_now_iso()) if verification in TRUSTED_STATES else None
+        verified_by = (stmt.verified_by or stmt.author) if verified_at else None
         sql = (
             "INSERT INTO statements (id, entity_id, statement_type, subject, predicate, object, author, "
             "confidence, source_message_id, source_conversation_id, valid_from, valid_until, is_current, "
-            "supersedes_id, notes, conflict_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+            "supersedes_id, notes, conflict_json, verification_status, verified_at, verified_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
         )
         with self._get_connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            if deduplicate:
+                existing = conn.execute("""SELECT id FROM statements WHERE statement_type=? AND is_current=1
+                    AND verification_status<>'REJECTED' AND LOWER(subject)=LOWER(?) AND LOWER(predicate)=LOWER(?)
+                    AND LOWER(object)=LOWER(?) ORDER BY CASE WHEN verification_status IN ('USER_CONFIRMED','SOURCE_VERIFIED','AUTHORIZED_AGENT') THEN 0 ELSE 1 END LIMIT 1""", (stmt.statement_type, stmt.subject, stmt.predicate, stmt.object)).fetchone()
+                if existing:
+                    if verification not in TRUSTED_STATES or conn.execute("SELECT verification_status FROM statements WHERE id=?", (existing["id"],)).fetchone()[0] in TRUSTED_STATES:
+                        return existing["id"]
             conn.execute(
                 sql,
                 (
                     stmt_id, stmt.entity_id, stmt.statement_type, stmt.subject, stmt.predicate, stmt.object,
                     stmt.author, stmt.confidence, stmt.source_message_id, stmt.source_conversation_id,
                     stmt.valid_from, stmt.valid_until, stmt.is_current, stmt.supersedes_id, stmt.notes,
-                    stmt.conflict_json,
+                    stmt.conflict_json, verification, verified_at, verified_by,
                 ),
             )
+            if verification in TRUSTED_STATES and stmt.statement_type == "FACT" and stmt.is_current:
+                row = dict(conn.execute("SELECT * FROM statements WHERE id=?", (stmt_id,)).fetchone())
+                try:
+                    predecessor = VerificationRepository._supersede(conn, row, stmt.valid_from or _utc_now_iso(), verification == "SOURCE_VERIFIED")
+                except ValueError:
+                    conn.execute("UPDATE statements SET verification_status='DISPUTED', verified_at=NULL, verified_by=NULL WHERE id=?", (stmt_id,))
+                else:
+                    if predecessor:
+                        conn.execute("UPDATE statements SET supersedes_id=? WHERE id=?", (predecessor, stmt_id))
             conn.commit()
             return stmt_id
 
@@ -81,18 +112,27 @@ class KnowledgeRepository:
             conn.execute("UPDATE statements SET is_current = 0, valid_until = ? WHERE id = ?", (valid_until, stmt_id))
             conn.commit()
 
-    def insert_decision(self, dec: DecisionRecord) -> str:
+    def insert_decision(self, dec: DecisionRecord, deduplicate: bool = False) -> str:
         dec_id = dec.id or str(uuid.uuid4())
+        verification = dec.verification_status or ("USER_CONFIRMED" if dec.author == "user" and not dec.source_conversation_id else "PENDING")
+        verified_at = (dec.verified_at or _utc_now_iso()) if verification in TRUSTED_STATES else None
+        verified_by = (dec.verified_by or dec.author) if verified_at else None
         sql = (
             "INSERT INTO decisions (id, topic, decision_text, status, decided_at, source_message_id, "
-            "source_conversation_id) VALUES (?, ?, ?, ?, ?, ?, ?)"
+            "source_conversation_id, author, verification_status, verified_at, verified_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
         )
         with self._get_connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            if deduplicate:
+                existing = conn.execute("""SELECT id FROM decisions WHERE status=? AND verification_status<>'REJECTED'
+                    AND LOWER(topic)=LOWER(?) AND LOWER(decision_text)=LOWER(?) LIMIT 1""", (dec.status, dec.topic, dec.decision_text)).fetchone()
+                if existing:
+                    return existing["id"]
             conn.execute(
                 sql,
                 (
                     dec_id, dec.topic, dec.decision_text, dec.status,
-                    dec.decided_at, dec.source_message_id, dec.source_conversation_id,
+                    dec.decided_at, dec.source_message_id, dec.source_conversation_id, dec.author, verification, verified_at, verified_by,
                 ),
             )
             conn.commit()
@@ -125,6 +165,7 @@ class KnowledgeRepository:
         categories: Optional[Any] = None,
         limit: Optional[int] = None,
         offset: int = 0,
+        trusted_only: bool = False,
     ) -> List[Dict[str, Any]]:
         with self._get_connection() as conn:
             query = """
@@ -136,6 +177,8 @@ class KnowledgeRepository:
                 WHERE 1=1
             """
             params: List[Any] = []
+            if trusted_only:
+                query += " AND " + trusted_fact_sql()
             if entity_id:
                 query += " AND s.entity_id = ?"
                 params.append(entity_id)
@@ -231,7 +274,7 @@ class KnowledgeRepository:
 
             s_query = """
                 SELECT s.id, 'statement' as kind, s.statement_type, s.subject, s.predicate, s.object,
-                       s.valid_from as event_date, s.is_current, s.author, c.title as source_title
+                       s.valid_from as event_date, s.is_current, s.author, s.verification_status, c.title as source_title
                 FROM statements s
                 LEFT JOIN conversations c ON s.source_conversation_id = c.id
             """
@@ -246,7 +289,7 @@ class KnowledgeRepository:
             d_query = """
                 SELECT d.id, 'decision' as kind, 'DECISION' as statement_type, d.topic as subject,
                        'decided' as predicate, d.decision_text as object,
-                       d.decided_at as event_date, 1 as is_current, 'user' as author, c.title as source_title
+                       d.decided_at as event_date, 1 as is_current, d.author, d.verification_status, c.title as source_title
                 FROM decisions d
                 LEFT JOIN conversations c ON d.source_conversation_id = c.id
             """

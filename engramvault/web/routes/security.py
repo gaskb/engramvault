@@ -111,7 +111,9 @@ def build_security_router(
         return security_mgr.get_status()
 
     @router.post("/api/security/config", dependencies=[Depends(require_mutation_auth)])
-    async def update_security_config(payload: UpdateSecurityConfigRequest):
+    async def update_security_config(payload: UpdateSecurityConfigRequest, request: Request):
+        if security_mgr.is_web_password_enabled() and not security_mgr.is_valid_session_cookie(request.cookies.get(COOKIE_NAME)):
+            raise HTTPException(status_code=403, detail="Authenticated Web session required to change security configuration")
         return security_mgr.update_config(
             api_token_required=payload.api_token_required,
             custom_api_token=payload.custom_api_token,
@@ -120,7 +122,9 @@ def build_security_router(
         )
 
     @router.post("/api/security/token/generate", dependencies=[Depends(require_mutation_auth)])
-    async def generate_security_token():
+    async def generate_security_token(request: Request):
+        if security_mgr.is_web_password_enabled() and not security_mgr.is_valid_session_cookie(request.cookies.get(COOKIE_NAME)):
+            raise HTTPException(status_code=403, detail="Authenticated Web session required to rotate credentials")
         tok = security_mgr.generate_new_api_token()
         return {"status": "success", "api_token": tok, **security_mgr.get_status()}
 

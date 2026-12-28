@@ -9,21 +9,8 @@ from typing import Any, Dict, List, Optional
 
 from engramvault.db.engine import Database
 
-TRUE_VALS = {"true", "1", "yes", "si", "sì", "attivo", "active", "enabled", "presente", "posseduto"}
-FALSE_VALS = {"false", "0", "no", "disattivato", "spento", "venduto", "dismesso", "disabled", "assente"}
-
-SINGLETON_PREDICATES = {
-    "primary_db", "main_db", "database", "default_database",
-    "version", "os", "operating_system", "architecture",
-    "ip_address", "port", "primary_interface", "status",
-    "model", "framework", "default_theme", "host",
-}
-
-
-def _is_bool_polarity_conflict(val1: str, val2: str) -> bool:
-    v1 = val1.strip().lower()
-    v2 = val2.strip().lower()
-    return (v1 in TRUE_VALS and v2 in FALSE_VALS) or (v1 in FALSE_VALS and v2 in TRUE_VALS)
+from engramvault.knowledge.predicates import (TRUE_VALUES as TRUE_VALS, normalize_predicate,
+                                            normalized_value, predicate_policy)
 
 
 def _fetch_candidate_facts(db: Database, norm_subj: str) -> List[Dict[str, Any]]:
@@ -33,7 +20,7 @@ def _fetch_candidate_facts(db: Database, norm_subj: str) -> List[Dict[str, Any]]
             """
             SELECT id, subject, predicate, object
             FROM statements
-            WHERE statement_type = 'FACT' AND is_current = 1 AND LOWER(subject) = ?
+            WHERE statement_type = 'FACT' AND is_current = 1 AND verification_status IN ('USER_CONFIRMED','SOURCE_VERIFIED','AUTHORIZED_AGENT') AND LOWER(subject) = ?
             ORDER BY valid_from DESC
             LIMIT 50
             """,
@@ -51,7 +38,7 @@ def _fetch_candidate_decisions(db: Database, norm_subj: str, norm_pred: str) -> 
             """
             SELECT id, topic, decision_text, status
             FROM decisions
-            WHERE status IN ('ADOPTED', 'EVALUATING', 'ABANDONED')
+            WHERE status IN ('ADOPTED', 'EVALUATING', 'ABANDONED') AND verification_status IN ('USER_CONFIRMED','SOURCE_VERIFIED','AUTHORIZED_AGENT')
               AND (LOWER(topic) LIKE ? OR LOWER(decision_text) LIKE ? OR LOWER(topic) LIKE ?)
             ORDER BY decided_at DESC
             LIMIT 30
@@ -79,46 +66,26 @@ def _check_fact_conflicts(
     clean_obj: str,
 ) -> Optional[Dict[str, Any]]:
     norm_subj = clean_subj.lower()
-    norm_pred = clean_pred.lower()
-    norm_obj = clean_obj.lower()
-    migration_kws = ("migrat", "sostituit", "aggiornat", "nuov", "next", "v2", "v3", "upgrade")
+    norm_pred = normalize_predicate(clean_pred)
+    policy = predicate_policy(norm_pred)
+    norm_obj = normalized_value(clean_obj, norm_pred)
 
     for fact in active_facts:
-        f_subj = (fact.get("subject") or "").strip().lower()
-        f_pred = (fact.get("predicate") or "").strip().lower()
+        f_subj = (fact.get("subject") or "").strip().casefold()
+        f_pred = normalize_predicate(fact.get("predicate") or "")
         f_obj = (fact.get("object") or "").strip()
-        norm_f_obj = f_obj.lower()
-        fact_id = fact.get("id")
-
-        if f_subj != norm_subj or f_pred != norm_pred:
+        if f_subj != norm_subj or f_pred != norm_pred or policy == "multiple":
             continue
-
-        summary = f"FACT: {fact.get('subject')} -> {fact.get('predicate')}: {f_obj}"
-        if _is_bool_polarity_conflict(clean_obj, f_obj):
-            return {
-                "has_conflict": True,
-                "conflict_type": "CONTRADICTION",
-                "conflicting_id": fact_id,
-                "conflicting_type": "FACT",
-                "conflicting_summary": summary,
-                "explanation": (
-                    f"Polarità opposta su '{clean_subj}.{clean_pred}': "
-                    f"esistente '{f_obj}' vs nuovo '{clean_obj}'."
-                ),
-            }
-
-        if norm_obj != norm_f_obj:
-            is_migration = any(kw in norm_obj or kw in norm_pred for kw in migration_kws)
-            conflict_type = "SUPERSEDES" if is_migration else "CONTRADICTION"
-            prefix = "Aggiornamento/migrazione" if is_migration else "Discrepanza di valore"
-            return {
-                "has_conflict": True,
-                "conflict_type": conflict_type,
-                "conflicting_id": fact_id,
-                "conflicting_type": "FACT",
-                "conflicting_summary": summary,
-                "explanation": f"{prefix} su '{clean_subj}.{clean_pred}': esistente '{f_obj}' vs nuovo '{clean_obj}'.",
-            }
+        if normalized_value(f_obj, norm_pred) == norm_obj:
+            continue
+        return {
+            "has_conflict": True,
+            "conflict_type": "CONTRADICTION",
+            "conflicting_id": fact.get("id"),
+            "conflicting_type": "FACT",
+            "conflicting_summary": f"FACT: {fact.get('subject')} -> {fact.get('predicate')}: {f_obj}",
+            "explanation": f"Conflicting {policy} value for {clean_subj}.{clean_pred}: {f_obj} vs {clean_obj}",
+        }
     return None
 
 

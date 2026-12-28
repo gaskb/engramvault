@@ -12,10 +12,8 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 
 from engramvault.config import DEFAULT_LANG
-from engramvault.db.engine import Database, utc_now_iso
-from engramvault.db.models import DecisionRecord, StatementRecord
+from engramvault.db.engine import Database
 from engramvault.knowledge.contradiction import detect_contradiction
-from engramvault.knowledge.dedup import find_duplicate_decision, find_duplicate_statement
 from engramvault.knowledge.extractor import guess_category
 from engramvault.knowledge.query_planner import QueryPlanner
 from engramvault.mcp_server import (
@@ -25,7 +23,8 @@ from engramvault.mcp_server import (
     build_agent_search_response,
     handle_mcp_jsonrpc,
 )
-from engramvault.security.auth import verify_agent_request
+from engramvault.security.auth import verify_agent_request, trusted_write_authorized
+from engramvault.knowledge.remember import RememberRequest as AgentRememberRequest, remember
 
 
 class AgentSearchRequest(BaseModel):
@@ -33,18 +32,6 @@ class AgentSearchRequest(BaseModel):
     limit: int = Field(default=10, ge=1, le=100)
     category: Optional[str] = Field(default=None, max_length=128)
     provider: Optional[str] = Field(default=None, max_length=128)
-
-
-class AgentRememberRequest(BaseModel):
-    record_type: Literal["fact", "claim", "decision"] = Field(default="fact")
-    subject: Optional[str] = Field(default=None, max_length=512)
-    predicate: str = Field(default="owned_by_user", max_length=256)
-    object_value: Optional[str] = Field(default=None, max_length=4000)
-    category: Optional[str] = Field(default=None, max_length=128)
-    notes: Optional[str] = Field(default=None, max_length=2000)
-    topic: Optional[str] = Field(default=None, max_length=512)
-    decision_text: Optional[str] = Field(default=None, max_length=4000)
-    status: Literal["ADOPTED", "EVALUATING", "SUPERSEDED", "ABANDONED"] = Field(default="ADOPTED")
 
 
 class AgentContextRequest(BaseModel):
@@ -190,119 +177,11 @@ def build_agent_router(db: Database, planner: QueryPlanner) -> APIRouter:  # noq
         return {"status": "success", "report": report}
 
     @router.post("/api/v1/agent/remember", dependencies=[Depends(require_agent_auth)])
-    async def agent_remember(payload: AgentRememberRequest):
-        now_iso = utc_now_iso()
-        rtype = payload.record_type.lower().strip()
-        if rtype == "decision" or (payload.topic and payload.decision_text):
-            if not payload.topic or not payload.decision_text:
-                raise HTTPException(status_code=400, detail="topic e decision_text richiesti per una decisione")
-            dup = find_duplicate_decision(
-                db=db,
-                topic=payload.topic.strip(),
-                decision_text=payload.decision_text.strip(),
-                status=payload.status.upper(),
-            )
-            if dup["is_duplicate"]:
-                return {
-                    "status": "success",
-                    "dedup_status": "deduplicated",
-                    "deduplicated": True,
-                    "similarity": dup["similarity"],
-                    "match_type": dup["match_type"],
-                    "record_type": "decision",
-                    "id": dup["existing_id"],
-                    "topic": payload.topic.strip(),
-                    "decision_text": payload.decision_text.strip(),
-                }
-            dec = DecisionRecord(
-                id=str(uuid.uuid4()),
-                topic=payload.topic.strip(),
-                decision_text=payload.decision_text.strip(),
-                status=payload.status.upper(),
-                decided_at=now_iso,
-            )
-            dec_id = db.insert_decision(dec)
-            return {
-                "status": "success",
-                "dedup_status": "created",
-                "deduplicated": False,
-                "record_type": "decision",
-                "id": dec_id,
-                "topic": dec.topic,
-                "decision_text": dec.decision_text,
-            }
-        if not payload.subject or not payload.object_value:
-            raise HTTPException(status_code=400, detail="subject e object_value richiesti per un fatto")
-        cat = payload.category or guess_category(payload.subject, db=db)
-        ent_id = db.upsert_entity(payload.subject, cat)
-
-        target_type = "CLAIM" if rtype == "claim" else "FACT"
-        pred_clean = (payload.predicate or "owned_by_user").strip()
-        dup = find_duplicate_statement(
-            db=db,
-            subject=payload.subject.strip(),
-            predicate=pred_clean,
-            object_value=payload.object_value.strip(),
-            statement_type=target_type,
-        )
-        if dup["is_duplicate"]:
-            return {
-                "status": "success",
-                "dedup_status": "deduplicated",
-                "deduplicated": True,
-                "similarity": dup["similarity"],
-                "match_type": dup["match_type"],
-                "record_type": target_type.lower(),
-                "id": dup["existing_id"],
-                "subject": payload.subject.strip(),
-                "predicate": pred_clean,
-                "object_value": payload.object_value.strip(),
-                "category": cat,
-                "conflict": {"has_conflict": False, "conflict_type": "NONE"},
-            }
-
-        # Run contradiction detection
-        conflict = detect_contradiction(
-            db=db,
-            subject=payload.subject,
-            predicate=pred_clean,
-            object_value=payload.object_value.strip(),
-            statement_type=target_type,
-            entity_category=cat,
-        )
-        conflict_json = json.dumps(conflict, ensure_ascii=False) if conflict.get("has_conflict") else None
-        supersedes_id = conflict.get("conflicting_id") if conflict.get("conflict_type") == "SUPERSEDES" else None
-        if supersedes_id and target_type == "FACT":
-            db.invalidate_statement(supersedes_id, valid_until=now_iso)
-
-        stmt = StatementRecord(
-            id=str(uuid.uuid4()),
-            entity_id=ent_id,
-            statement_type=target_type,
-            subject=payload.subject.strip(),
-            predicate=pred_clean,
-            object=payload.object_value.strip(),
-            author="agent",
-            confidence=1.0,
-            valid_from=now_iso,
-            is_current=1,
-            supersedes_id=supersedes_id,
-            notes=payload.notes or "Registrato da Agente AI",
-            conflict_json=conflict_json,
-        )
-        stmt_id = db.insert_statement(stmt)
-        return {
-            "status": "success",
-            "dedup_status": "superseded" if supersedes_id else "created",
-            "deduplicated": False,
-            "record_type": target_type.lower(),
-            "id": stmt_id,
-            "subject": stmt.subject,
-            "predicate": stmt.predicate,
-            "object_value": stmt.object,
-            "category": cat,
-            "conflict": conflict,
-        }
+    def agent_remember(payload: AgentRememberRequest, request: Request):
+        try:
+            return remember(db, payload, trusted=trusted_write_authorized(request))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @router.post("/api/v1/agent/ask", dependencies=[Depends(require_agent_auth)])
     async def agent_ask(payload: AgentQueryRequest):
@@ -387,14 +266,14 @@ def build_agent_router(db: Database, planner: QueryPlanner) -> APIRouter:  # noq
         if isinstance(body, list):
             responses = []
             for req_item in body:
-                res = await asyncio.to_thread(handle_mcp_jsonrpc, req_item, db=db, planner=planner, base_url=base_url)
+                res = await asyncio.to_thread(handle_mcp_jsonrpc, req_item, db=db, planner=planner, base_url=base_url, trusted_write=trusted_write_authorized(request))
                 if res is not None:
                     responses.append(res)
             if not responses:
                 return Response(status_code=202)
             resp_payload = responses
         else:
-            resp_payload = await asyncio.to_thread(handle_mcp_jsonrpc, body, db=db, planner=planner, base_url=base_url)
+            resp_payload = await asyncio.to_thread(handle_mcp_jsonrpc, body, db=db, planner=planner, base_url=base_url, trusted_write=trusted_write_authorized(request))
             if resp_payload is None:
                 return Response(status_code=202)
 
