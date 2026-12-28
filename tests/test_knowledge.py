@@ -76,7 +76,8 @@ def test_temporal_state_and_decisions(tmp_path: Path):
 
     # Verify iD22 is no longer current
     current_after = db.get_statements(predicate="owned_by_user", is_current=1)
-    assert not any("Audient iD22" in s["subject"] for s in current_after)
+    assert not any("Audient iD22" in s["subject"] and s["object"] == "true" for s in current_after)
+    assert any("Audient iD22" in s["subject"] and s["object"] == "false" for s in current_after)
     assert any("Zen Go" in s["subject"] for s in current_after)
 
     # Verify decision was logged

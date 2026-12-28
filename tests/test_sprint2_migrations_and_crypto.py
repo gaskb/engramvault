@@ -56,8 +56,8 @@ def test_migrations_are_idempotent_and_rollback_atomically_on_failure(tmp_path):
         raise RuntimeError("Simulated migration crash")
 
     plan = [
-        Migration(version=2, name="create_mig_test", apply=m2_ok),
-        Migration(version=3, name="failing_migration", apply=m3_fail),
+        Migration(version=LATEST_SCHEMA_VERSION + 1, name="create_mig_test", apply=m2_ok),
+        Migration(version=LATEST_SCHEMA_VERSION + 2, name="failing_migration", apply=m3_fail),
     ]
 
     with db.get_connection() as conn:
@@ -65,13 +65,13 @@ def test_migrations_are_idempotent_and_rollback_atomically_on_failure(tmp_path):
             run_migrations(conn, migrations=plan)
 
         # v2 succeeded and committed; v3 rolled back completely and did NOT advance user_version
-        assert get_user_version(conn) == 2
+        assert get_user_version(conn) == LATEST_SCHEMA_VERSION + 1
         assert conn.execute("SELECT COUNT(*) FROM mig_test").fetchone()[0] == 0
 
         # Re-running with only v2 must not execute m2 again (idempotent)
         executed.clear()
         final_v = run_migrations(conn, migrations=[plan[0]])
-        assert final_v == 2
+        assert final_v == LATEST_SCHEMA_VERSION + 1
         assert executed == []
 
 

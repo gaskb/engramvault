@@ -75,7 +75,7 @@ def _retrieve_statement_candidates(
         subj_rows = conn.execute(
             """
             SELECT * FROM statements
-            WHERE statement_type = ? AND is_current = 1 AND LOWER(subject) = ?
+            WHERE statement_type = ? AND is_current = 1 AND verification_status <> 'REJECTED' AND LOWER(subject) = ?
             ORDER BY valid_from DESC
             LIMIT 15
             """,
@@ -93,7 +93,7 @@ def _retrieve_statement_candidates(
                     SELECT s.*
                     FROM statements_fts f
                     JOIN statements s ON s.id = f.id
-                    WHERE statements_fts MATCH ? AND s.statement_type = ? AND s.is_current = 1
+                    WHERE statements_fts MATCH ? AND s.statement_type = ? AND s.is_current = 1 AND s.verification_status <> 'REJECTED'
                     ORDER BY bm25(statements_fts) ASC
                     LIMIT ?
                     """,
@@ -111,7 +111,7 @@ def _retrieve_statement_candidates(
             fb_rows = conn.execute(
                 """
                 SELECT * FROM statements
-                WHERE statement_type = ? AND is_current = 1
+                WHERE statement_type = ? AND is_current = 1 AND verification_status <> 'REJECTED'
                 ORDER BY valid_from DESC
                 LIMIT ?
                 """,
@@ -138,7 +138,7 @@ def _retrieve_decision_candidates(
         topic_rows = conn.execute(
             """
             SELECT * FROM decisions
-            WHERE UPPER(status) = ? AND LOWER(topic) = ?
+            WHERE UPPER(status) = ? AND verification_status <> 'REJECTED' AND LOWER(topic) = ?
             ORDER BY decided_at DESC
             LIMIT 15
             """,
@@ -155,7 +155,7 @@ def _retrieve_decision_candidates(
                     SELECT d.*
                     FROM decisions_fts f
                     JOIN decisions d ON d.id = f.id
-                    WHERE decisions_fts MATCH ? AND UPPER(d.status) = ?
+                    WHERE decisions_fts MATCH ? AND UPPER(d.status) = ? AND d.verification_status <> 'REJECTED'
                     ORDER BY bm25(decisions_fts) ASC
                     LIMIT ?
                     """,
@@ -172,7 +172,7 @@ def _retrieve_decision_candidates(
             fb_rows = conn.execute(
                 """
                 SELECT * FROM decisions
-                WHERE UPPER(status) = ?
+                WHERE UPPER(status) = ? AND verification_status <> 'REJECTED'
                 ORDER BY decided_at DESC
                 LIMIT ?
                 """,

@@ -61,6 +61,9 @@ class StatementRecord:
     supersedes_id: Optional[str] = None
     notes: Optional[str] = None
     conflict_json: Optional[str] = None
+    verification_status: Optional[str] = None
+    verified_at: Optional[str] = None
+    verified_by: Optional[str] = None
 
 
 @dataclass
@@ -72,6 +75,10 @@ class DecisionRecord:
     decided_at: str = ""
     source_message_id: Optional[str] = None
     source_conversation_id: Optional[str] = None
+    author: str = "user"
+    verification_status: Optional[str] = None
+    verified_at: Optional[str] = None
+    verified_by: Optional[str] = None
 
 
 @dataclass

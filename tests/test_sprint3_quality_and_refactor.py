@@ -238,7 +238,7 @@ def test_curation_review_queue_endpoint_filters_paginates_and_enforces_auth(tmp_
     resp = client.get("/api/curation/review-queue", headers=headers)
     assert resp.status_code == 200
     body = resp.json()
-    assert body["counts"] == {"conflicts": 1, "stale_decisions": 1, "low_confidence": 1, "total": 3}
+    assert body["counts"] == {"conflicts": 1, "stale_decisions": 1, "low_confidence": 1, "pending_verification": 2, "total": 3}
     assert len(body["items"]) == 3
 
     # Filter by item_type=conflict

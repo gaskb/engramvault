@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Set
 
 from engramvault.config import DEFAULT_DATA_DIR
+from engramvault.knowledge.predicates import DEFAULT_POLICIES, normalize_predicate
 
 logger = logging.getLogger("engramvault.knowledge.taxonomy")
 
@@ -99,6 +100,7 @@ def load_taxonomy(path: Optional[Path | str] = None) -> Dict[str, Any]:
     stop_subjects: Set[str] = set(DEFAULT_STOP_EXACT_SUBJECTS)
     clusters: List[List[str]] = [list(c) for c in DEFAULT_SEMANTIC_CONCEPT_CLUSTERS]
 
+    policies = dict(DEFAULT_POLICIES)
     target = _resolve_taxonomy_path(path)
     source = "default"
 
@@ -131,12 +133,17 @@ def load_taxonomy(path: Optional[Path | str] = None) -> Dict[str, Any]:
                 ]
                 clusters = (clusters + custom_clusters) if merge else custom_clusters
 
+            if isinstance(raw.get("predicate_policies"), dict):
+                for name, policy in raw["predicate_policies"].items():
+                    if policy in ("singleton", "multiple", "boolean", "unknown"):
+                        policies[normalize_predicate(name)] = policy
             source = str(target)
         except Exception as exc:
             logger.warning("Failed to load custom taxonomy from %s (using defaults): %s", target, exc)
 
     return {
         "source": source,
+        "predicate_policies": policies,
         "category_keywords": categories,
         "stop_exact_subjects": stop_subjects,
         "semantic_concept_clusters": clusters,

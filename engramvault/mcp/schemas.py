@@ -131,7 +131,7 @@ MCP_TOOLS_SCHEMA: List[Dict[str, Any]] = [
     {
         "name": "memoria_remember_fact",
         "description": (
-            "Salva immediatamente un nuovo Fatto Verificato (FACT) o preferenza nel Knowledge Layer di EngramVault "
+            "Propone un nuovo fatto (FACT) o preferenza, in attesa di verifica salvo autorizzazione esplicita, nel Knowledge Layer di EngramVault "
             "(es. possesso di un componente hardware/software, configurazione scelta, preferenza tecnica)."
         ),
         "inputSchema": {
@@ -165,7 +165,7 @@ MCP_TOOLS_SCHEMA: List[Dict[str, Any]] = [
     {
         "name": "memoria_remember_decision",
         "description": (
-            "Registra immediatamente una nuova Decisione Architetturale o Tecnica nel registro decisionale di EngramVault."
+            "Propone una Decisione Architetturale o Tecnica da verificare nel registro decisionale di EngramVault."
         ),
         "inputSchema": {
             "type": "object",

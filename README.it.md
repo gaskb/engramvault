@@ -1,20 +1,22 @@
-# EngramVault — AI Memory Vault (`engramvault.net` · `engramvault.dev`) — v2.21.0
+# EngramVault — AI Memory Vault (`engramvault.net` · `engramvault.dev`) — v2.22.0
 
 > **Vault personale e self-hosted per conversazioni AI, Knowledge Graph epistemico (`FACT` / `CLAIM` / `DECISION`), Motore di ricerca ibrida e Server MCP nativo per Agenti AI.**
 >
 > *Un punto centralizzato, leggero e intelligente per memorizzare, indicizzare e distillare conoscenza da migliaia di conversazioni con diverse AI (ChatGPT, Claude, Claude Code, Google Antigravity, Gemini, OpenWebUI/Ollama, Markdown).*
 
-[![Versione](https://img.shields.io/badge/EngramVault-v2.21.0-emerald.svg)](https://engramvault.net)
+[![Versione](https://img.shields.io/badge/EngramVault-v2.22.0-emerald.svg)](https://engramvault.net)
 [![REST API](https://img.shields.io/badge/REST_API-v1-teal.svg)](#agent-api--server-mcp-nativo)
 [![MCP Ready](https://img.shields.io/badge/MCP-2.0-indigo.svg)](#agent-api--server-mcp-nativo)
 [![Licenza: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![CI](https://github.com/gaskb/engramvault/actions/workflows/ci.yml/badge.svg)](https://github.com/gaskb/engramvault/actions)
 
-[🇬🇧 English](README.md) · **Italiano** · [📜 Changelog Completo (v2.0.0 → v2.21.0)](CHANGELOG.md)
+[🇬🇧 English](README.md) · **Italiano** · [📜 Changelog Completo (v2.0.0 → v2.22.0)](CHANGELOG.md)
 
 ---
 
-## ✨ Novità Recenti (`v2.16` → `v2.21`)
+## ✨ Novità Recenti (`v2.16` → `v2.22`)
+
+- **Conoscenza verificata (`v2.22`, #39–#44)**: Stato di verifica indipendente, revisione tracciabile nella Review Queue esistente, proposte degli agenti, conflitti secondo la semantica dei predicati e sostituzione atomica dei fatti.
 
 - **Embedding Densi Locali FastEmbed ONNX di Default (`v2.20`)**: `fastembed` (`paraphrase-multilingual-MiniLM-L12-v2`, 384 dim) integrato nell'immagine Docker con cache persistente (`FASTEMBED_CACHE_PATH=/app/data/fastembed_cache`) e batching in ingestione/reindex.
 - **OpenRouter Nativo, Avvisi Errori LLM & Tooltip Modalità (`v2.21`)**: Provider OpenRouter nativo nei Settings, banner giallo in UI quando scatta il fallback locale su errori `401`/`402`/`403`, stop sicuro del Batch Enrich su errori di billing/auth e tooltip con esempi sui pulsanti di modalità (`Auto`, `Sintetica`, `Strutturata`, `Estrattiva`).
@@ -71,9 +73,16 @@ flowchart LR
 A differenza dei tradizionali sistemi RAG o delle app per appunti che si fidano ciecamente dei riassunti generati dai modelli, **EngramVault impone una rigorosa gerarchia epistemica**:
 
 * **`EVIDENCE` (Verità Immutabile)**: Le trascrizioni originali e grezze di ChatGPT, Claude, Antigravity o Gemini. Nulla viene mai alterato, allucinato o scartato.
-* **`CLAIM` / Relazioni Estratte (Assistite da AI)**: Concetti, affermazioni e relazioni distillati dalle conversazioni tramite LLM o euristiche locali. Ogni affermazione estratta è marcata esplicitamente come `CLAIM` (non verificata) fino a convalida.
-* **`FACT` (Conoscenza Verificata dall'Utente)**: Fatti confermati, promossi o inseriti direttamente dall'utente (specifiche hardware, topologia di rete, configurazioni testate). Preservati con validità temporale SCD Type 2 (`valid_from`, `valid_until`, `is_current`, `supersedes_id`).
+* **`CLAIM` / Relazioni Estratte (Assistite da AI)**: Concetti, affermazioni e relazioni distillati dalle conversazioni tramite LLM o euristiche locali. Le estrazioni AI mantengono il tipo epistemico e uno stato di verifica separato, in attesa di revisione.
+* **`FACT` (Affermazione fattuale)**: Fatti confermati, promossi o inseriti direttamente dall'utente (specifiche hardware, topologia di rete, configurazioni testate). Preservati con validità temporale SCD Type 2 (`valid_from`, `valid_until`, `is_current`, `supersedes_id`).
 * **`DECISION` (Scelte Esplicite)**: Decisioni architetturali o tecniche registrate con motivazione, stato (`ADOPTED`, `EVALUATING`, `ABANDONED`) e riferimenti alle fonti.
+
+### Flusso di verifica (v2.22)
+
+- La Review Queue esistente (tab Conoscenza) supporta fatti da verificare, conflitti, bassa confidenza e decisioni in sospeso. Modifica mantiene lo stato in sospeso, conferma e rifiuto sono disponibili anche in blocco. Le revisioni registrano azione, revisore, data e stato risultante.
+- `verification_status` è indipendente da `statement_type`: `PENDING`, `DISPUTED`, `REJECTED`, `USER_CONFIRMED` (umano), `SOURCE_VERIFIED` (estrazione da dichiarazione esplicita dell'utente), `AUTHORIZED_AGENT` (credenziale delegata facoltativa). Solo i FACT attivi e verificati alimentano la memoria affidabile, mentre l'inventario include solo il possesso positivo. I fatti manuali espliciti e le affermazioni riconvalidate esattamente sul messaggio utente mantengono lo stato fidato; i dati ambigui restano in attesa e i valori attuali conflittuali richiedono revisione. Eseguire un backup prima di aggiornare.
+- Le chiamate REST/MCP remember conservano i campi e aggiungono `verification_status`: gli agenti ordinari e gli upload autenticati solo con credenziale agente propongono conoscenza. Fonti locali fidate e import Web autenticati possono verificare dichiarazioni esplicite dell'utente. La sincronizzazione con credenziali agente può aggiungere messaggi ma non sovrascrivere quelli esistenti; le modifiche fidate invalidano la verifica delle evidenze coinvolte fino a revisione. La variabile facoltativa `ENGRAMVAULT_TRUSTED_WRITE_TOKEN` (lato server, distinta dal token API) autorizza fatti non conflittuali e decisioni tramite header `X-EngramVault-Trusted-Write-Token`. Le sostituzioni in conflitto richiedono conferma umana. Configurare una password Web per la revisione autenticata. In modalità LAN aperta ogni chiamante può revisionare; le credenziali API globali in modalità solo token restano amministrative fino all'introduzione degli scope.
+- `GET /api/curation/review-queue?item_type=pending_verification` restituisce elementi paginati; `POST /api/curation/review` accetta `action` e `items` (`kind`, `id`, `value` opzionale per modifica). La tassonomia `predicate_policies` associa predicati a `singleton`, `boolean`, `multiple` o `unknown` (revisione conservativa). La sostituzione di valori singoli o booleani è atomica.
 
 ### Modalità di Estrazione e Privacy:
 * **100% Offline / Local-First (Predefinito)**: EngramVault opera interamente nella tua rete locale. L'estrazione euristica e il clustering semantico girano in locale senza inviare dati ad API cloud esterne.
@@ -187,7 +196,7 @@ Evita che progetti confidenziali, repository con NDA o workspace privati vengano
 | `memoria_get_conversation` (`GET /api/v1/agent/conversation/{id}`) | Recupera la trascrizione cronologica completa di qualsiasi conversazione tramite `conversation_id`. |
 | `memoria_get_entity_graph` (`GET /api/v1/agent/graph/{entity}`) | Attraversa le connessioni entranti e uscenti nel Knowledge Graph (1 o 2 hop) per qualsiasi entità. |
 | `memoria_ask` (`POST /api/v1/agent/ask`) | Esegue la sintesi multi-hop sull'inventario verificato (`FACT`), sulla topologia del grafo e sulle discussioni passate. |
-| `memoria_remember_fact` (`POST /api/v1/agent/remember`) | Salva un `FACT` o `CLAIM` verificato direttamente nel Knowledge Layer. |
+| `memoria_remember_fact` (`POST /api/v1/agent/remember`) | Propone un `FACT` o `CLAIM` nel Knowledge Layer per la verifica. |
 | `memoria_remember_decision` (`POST /api/v1/agent/remember`) | Registra una `DECISION` tecnica o architetturale nel registro permanente. |
 | `memoria_remember_relation` (`POST /api/v1/agent/relation`) | Collega due entità con un arco diretto tipizzato (`from_entity`, `relation_type`, `to_entity`). |
 

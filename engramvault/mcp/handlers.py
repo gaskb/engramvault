@@ -1,17 +1,22 @@
 """MCP tool call handlers."""
 
 import json
-import time
+import logging
 import uuid
 from typing import Any, Dict
 
+from pydantic import ValidationError
+
 from engramvault.db.engine import Database
-from engramvault.db.models import DecisionRecord, RelationRecord, StatementRecord
-from engramvault.knowledge.contradiction import detect_contradiction
-from engramvault.knowledge.dedup import find_duplicate_decision, find_duplicate_statement
+from engramvault.db.models import RelationRecord
+from engramvault.knowledge.remember import RememberRequest, remember
+from engramvault.verification import statement_label
 from engramvault.knowledge.extractor import guess_category
 from engramvault.knowledge.query_planner import QueryPlanner
 from engramvault.mcp.builders import build_agent_conversation_response, build_agent_search_response
+
+
+logger = logging.getLogger("engramvault.mcp.handlers")
 
 
 def handle_mcp_tool_call(
@@ -20,6 +25,7 @@ def handle_mcp_tool_call(
     db: Database,
     planner: QueryPlanner,
     base_url: str = "http://localhost:8080",
+    trusted_write: bool = False,
 ) -> Dict[str, Any]:
     """Executes an MCP tool call in-process against Database & QueryPlanner."""
     try:
@@ -62,10 +68,10 @@ def handle_mcp_tool_call(
             return {"content": [{"type": "text", "text": ctx["context_markdown"]}], "structuredContent": ctx}
 
         if name == "memoria_remember_fact":
-            return _handle_remember_fact(arguments, db)
+            return _handle_remember(arguments, db, "fact", trusted_write)
 
         if name == "memoria_remember_decision":
-            return _handle_remember_decision(arguments, db)
+            return _handle_remember(arguments, db, "decision", trusted_write)
 
         if name == "memoria_get_entity_graph":
             return _handle_get_entity_graph(arguments, db)
@@ -74,99 +80,25 @@ def handle_mcp_tool_call(
             return _handle_remember_relation(arguments, db)
 
         return {"isError": True, "content": [{"type": "text", "text": f"Tool MCP sconosciuto: `{name}`"}]}
-    except Exception as exc:
-        return {"isError": True, "content": [{"type": "text", "text": f"Errore durante l'esecuzione di `{name}`: {exc}"}]}
+    except ValidationError:
+        return {"isError": True, "content": [{"type": "text", "text": "Invalid tool arguments"}]}
+    except ValueError as exc:
+        return {"isError": True, "content": [{"type": "text", "text": str(exc)}]}
+    except Exception:
+        logger.exception("MCP tool execution failed")
+        return {"isError": True, "content": [{"type": "text", "text": "Tool execution failed; consult server logs"}]}
 
 
-def _handle_remember_fact(arguments: Dict[str, Any], db: Database) -> Dict[str, Any]:
-    subject = str(arguments.get("subject", "")).strip()
-    predicate = str(arguments.get("predicate", "owned_by_user")).strip()
-    object_value = str(arguments.get("object_value", "")).strip()
-    category = arguments.get("category") or guess_category(subject)
-    notes = arguments.get("notes") or "Registrato da Agente AI via MCP"
-
-    dup = find_duplicate_statement(db=db, subject=subject, predicate=predicate, object_value=object_value, statement_type="FACT")
-    if dup["is_duplicate"]:
-        existing_id = dup["existing_id"]
-        msg = (
-            f"ℹ️ Fatto già presente in EngramVault (deduplicato, `id`: `{existing_id}`, "
-            f"similarità `{dup['similarity']}`): **{subject}** -> `{predicate}`: **{object_value}**"
-        )
-        return {
-            "content": [{"type": "text", "text": msg}],
-            "structuredContent": {
-                "id": existing_id,
-                "deduplicated": True,
-                "dedup_status": "deduplicated",
-                "similarity": dup["similarity"],
-            },
-        }
-
-    ent_id = db.upsert_entity(subject, category)
-    now_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-
-    conflict = detect_contradiction(
-        db=db, subject=subject, predicate=predicate, object_value=object_value, statement_type="FACT", entity_category=category
-    )
-    conflict_json = json.dumps(conflict, ensure_ascii=False) if conflict.get("has_conflict") else None
-    supersedes_id = conflict.get("conflicting_id") if conflict.get("conflict_type") == "SUPERSEDES" else None
-    if supersedes_id:
-        db.invalidate_statement(supersedes_id, valid_until=now_iso)
-
-    stmt = StatementRecord(
-        id=str(uuid.uuid4()),
-        entity_id=ent_id,
-        statement_type="FACT",
-        subject=subject,
-        predicate=predicate,
-        object=object_value,
-        author="agent",
-        confidence=1.0,
-        valid_from=now_iso,
-        is_current=1,
-        supersedes_id=supersedes_id,
-        notes=notes,
-        conflict_json=conflict_json,
-    )
-    stmt_id = db.insert_statement(stmt)
-    msg = f"✅ Fatto registrato in EngramVault (`id`: `{stmt_id}`): **{subject}** (`{category}`) -> `{predicate}`: **{object_value}**"
-    if conflict.get("has_conflict"):
-        msg += f"\n\n⚠️ **Nota Rilevamento Contraddizione ({conflict['conflict_type']})**: {conflict['explanation']}"
-    return {"content": [{"type": "text", "text": msg}], "structuredContent": {"id": stmt_id, "conflict": conflict}}
-
-
-def _handle_remember_decision(arguments: Dict[str, Any], db: Database) -> Dict[str, Any]:
-    topic = str(arguments.get("topic", "")).strip()
-    decision_text = str(arguments.get("decision_text", "")).strip()
-    status = str(arguments.get("status", "ADOPTED")).upper()
-
-    dup = find_duplicate_decision(db=db, topic=topic, decision_text=decision_text, status=status)
-    if dup["is_duplicate"]:
-        existing_id = dup["existing_id"]
-        return {
-            "content": [
-                {
-                    "type": "text",
-                    "text": (
-                        f"ℹ️ Decisione già presente in EngramVault (deduplicata, `id`: `{existing_id}`, "
-                        f"similarità `{dup['similarity']}`): **[{status}] {topic}** — {decision_text}"
-                    ),
-                }
-            ],
-            "structuredContent": {
-                "id": existing_id,
-                "deduplicated": True,
-                "dedup_status": "deduplicated",
-                "similarity": dup["similarity"],
-            },
-        }
-
-    now_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-    dec = DecisionRecord(id=str(uuid.uuid4()), topic=topic, decision_text=decision_text, status=status, decided_at=now_iso)
-    dec_id = db.insert_decision(dec)
-    return {
-        "content": [{"type": "text", "text": f"✅ Decisione registrata in EngramVault (`id`: `{dec_id}`): **[{status}] {topic}** — {decision_text}"}]
-    }
+def _handle_remember(arguments: Dict[str, Any], db: Database, kind: str, trusted: bool) -> Dict[str, Any]:
+    payload = RememberRequest.model_validate({**arguments, "record_type": kind})
+    result = remember(db, payload, trusted=trusted)
+    title = "Decisione" if kind == "decision" else "Fatto"
+    state = result["verification_status"]
+    message = (f"{title} già presente (deduplicata/o)" if result["deduplicated"] else f"{title} registrato/a")
+    if kind == "decision" and not result["deduplicated"]:
+        message = "Decisione registrata"
+    message += f" in EngramVault (`id`: `{result['id']}`, verification: `{state}`)."
+    return {"content": [{"type": "text", "text": message}], "structuredContent": result}
 
 
 def _handle_get_entity_graph(arguments: Dict[str, Any], db: Database) -> Dict[str, Any]:
@@ -197,7 +129,7 @@ def _handle_get_entity_graph(arguments: Dict[str, Any], db: Database) -> Dict[st
     if graph_data["statements"]:
         md_lines.append(f"### Fatti & Claims sui nodi del grafo ({len(graph_data['statements'])}):")
         for s in graph_data["statements"][:15]:
-            md_lines.append(f"- **[{s['statement_type']}] {s['subject']}** $\\rightarrow$ `{s['predicate']}`: **{s['object']}**")
+            md_lines.append(f"- **[{statement_label(s)}] {s['subject']}** $\\rightarrow$ `{s['predicate']}`: **{s['object']}**")
         md_lines.append("")
 
     return {"content": [{"type": "text", "text": "\n".join(md_lines)}], "structuredContent": graph_data}

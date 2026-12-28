@@ -7,6 +7,7 @@ from engramvault.knowledge.query_router import QueryRouter, detect_query_lang as
 from engramvault.llm.client import LLMClient
 from engramvault.llm.jev import JevSystemOneEngine
 from engramvault.search.hybrid import HybridSearcher
+from engramvault.knowledge.predicates import positive_ownership
 
 
 class QueryPlanner:
@@ -73,7 +74,7 @@ class QueryPlanner:
             summary_lines = [header]
             for d in decisions:
                 summary_lines.append(
-                    f"- **{d['topic']}** ({d['decided_at'][:10]}): {d['decision_text']} `[Status: {d['status']}]`"
+                    f"- **{d['topic']}** ({d['decided_at'][:10]}): {d['decision_text']} `[Status: {d['status']} / {d.get('verification_status', 'PENDING')}]`"
                 )
             answer = "\n".join(summary_lines)
 
@@ -88,11 +89,11 @@ class QueryPlanner:
                     if is_it
                     else (" (Current)" if ev.get("is_current") else " (Past/Superseded)")
                 )
-                summary_lines.append(f"- `[{dt}]` **{ev['subject']}** -> {ev['predicate']}: *{ev['object']}*{curr}")
+                summary_lines.append(f"- `[{dt}]` **{ev['subject']}** -> {ev['predicate']}: *{ev['object']}*{curr} [{ev.get('verification_status', 'PENDING')}]")
             answer = "\n".join(summary_lines)
 
         else:
-            facts = self.db.get_statements(predicate="owned_by_user", is_current=1)
+            facts = [row for row in self.db.get_statements(predicate="owned_by_user", trusted_only=True) if positive_ownership(row["object"])]
             header = (
                 "### Oggetti e Componenti Attualmente Posseduti (FACT):"
                 if is_it
@@ -257,14 +258,14 @@ class QueryPlanner:
         is_it = lang == "it"
         decision = route_decision or self.jev.route_query_decision(query)
 
-        owned_stmts = self.db.get_statements(predicate="owned_by_user", is_current=1)
+        owned_stmts = [row for row in self.db.get_statements(predicate="owned_by_user", trusted_only=True) if positive_ownership(row["object"])]
         target_cat = decision.get("category", "all")
         if target_cat and target_cat != "all":
             cat_filtered = [s for s in owned_stmts if s.get("entity_category") == target_cat]
             if cat_filtered:
                 owned_stmts = cat_filtered
 
-        all_claims = self.db.get_statements(statement_type="CLAIM")
+        all_claims = [row for row in self.db.get_statements(statement_type="CLAIM", is_current=1) if row.get("verification_status") != "REJECTED"]
         raw_hits = self.searcher.hybrid_search(query, limit=12)
         hits = self.jev.rerank_chunks(query, raw_hits, top_k=8)
 

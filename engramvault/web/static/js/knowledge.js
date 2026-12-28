@@ -75,7 +75,7 @@
                 let stmtsHtml = '';
 
                 (e.statements || []).forEach(s => {
-                    const badgeClass = s.statement_type === 'FACT' ? 'badge-fact hover:bg-emerald-500/30' : 'badge-claim hover:bg-indigo-500/30';
+                    const badgeClass = s.statement_type === 'FACT' && ['USER_CONFIRMED','SOURCE_VERIFIED','AUTHORIZED_AGENT'].includes(s.verification_status) ? 'badge-fact hover:bg-emerald-500/30' : 'badge-claim hover:bg-indigo-500/30';
                     const currColor = s.is_current ? 'text-emerald-400' : 'text-slate-500';
                     const currText = s.is_current ? `● ${tr('stmt_current', 'CURRENT')}` : `○ ${tr('stmt_past', 'PAST')}`;
 
@@ -100,7 +100,7 @@
                         <div class="flex items-center justify-between mb-1.5">
                             <button onclick="toggleStatementType('${s.id}', '${s.statement_type}')" title="Click to toggle FACT/CLAIM"
                                     class="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase transition cursor-pointer ${badgeClass}">
-                                ${s.statement_type} ⇄
+                                ${escapeHtml(s.statement_type)} · ${escapeHtml(s.verification_status || "PENDING")} ⇄
                             </button>
                             <div class="flex items-center gap-2">
                                 <button onclick="toggleStatementStatus('${s.id}', ${s.is_current})" title="Click to toggle active/past status"
@@ -183,6 +183,7 @@
         }
 
         function openNewStatementModal() {
+            resetReviewEdit("statement-modal");
             loadCategories();
             document.getElementById('statement-modal').classList.remove('hidden');
         }
@@ -194,6 +195,11 @@
             const object = document.getElementById('new-stmt-object').value.trim();
             const statement_type = document.getElementById('new-stmt-type').value;
             const entity_category = document.getElementById('new-stmt-cat').value;
+            const reviewIndex = document.getElementById('statement-form').dataset.reviewIndex;
+            if (reviewIndex !== undefined) {
+                if (await submitReview('edit', Number(reviewIndex), object)) closeModal('statement-modal');
+                return;
+            }
 
             const res = await fetch('/api/statements', {
                 method: 'POST',
@@ -252,122 +258,136 @@
             }
         }
 
-        async function loadReviewQueue(filterType = 'all') {
+        let reviewItems = [];
+        let reviewOffset = 0;
+        let reviewRequest = 0;
+
+        async function loadReviewQueue(filterType = 'all', offset = 0) {
             activeReviewFilter = filterType || 'all';
+            reviewOffset = Math.max(0, offset);
+            const request = ++reviewRequest;
             const c = document.getElementById('review-queue-container');
             if (!c) return;
             try {
-                const url = activeReviewFilter === 'all'
-                    ? '/api/curation/review-queue?limit=50'
-                    : `/api/curation/review-queue?item_type=${encodeURIComponent(activeReviewFilter)}&limit=50`;
-                const res = await fetch(url);
-                if (!res.ok) {
-                    c.innerHTML = `<div class="glass-panel p-4 rounded-xl text-xs text-rose-400">Impossibile caricare la Review Queue (HTTP ${res.status}).</div>`;
-                    return;
-                }
+                const params = new URLSearchParams({item_type: activeReviewFilter, limit: 50, offset: reviewOffset});
+                const res = await fetch(`/api/curation/review-queue?${params}`);
+                if (!res.ok) throw new Error(String(res.status));
                 const data = await res.json();
-                const counts = data.counts || { conflicts: 0, stale_decisions: 0, low_confidence: 0, total: 0 };
+                if (request !== reviewRequest) return;
+                const counts = data.counts || {};
                 const badge = document.getElementById('review-queue-badge');
+                const pending = counts.pending_verification || 0;
                 if (badge) {
-                    badge.textContent = String(counts.total || 0);
-                    badge.classList.toggle('hidden', !counts.total);
+                    badge.textContent = String(pending);
+                    badge.classList.toggle('hidden', !pending);
                 }
-
-                const filterBar = `
-                    <div class="flex flex-wrap items-center gap-2">
-                        <button onclick="loadReviewQueue('all')" class="px-2.5 py-1 rounded-lg text-xs font-medium border transition ${activeReviewFilter === 'all' ? 'bg-amber-500/20 text-amber-300 border-amber-500/40' : 'bg-[#10141d] text-slate-400 border-cardborder hover:text-white'}">Tutti (${counts.total})</button>
-                        <button onclick="loadReviewQueue('conflict')" class="px-2.5 py-1 rounded-lg text-xs font-medium border transition ${activeReviewFilter === 'conflict' ? 'bg-rose-500/20 text-rose-300 border-rose-500/40' : 'bg-[#10141d] text-slate-400 border-cardborder hover:text-white'}">Conflitti (${counts.conflicts})</button>
-                        <button onclick="loadReviewQueue('stale_decision')" class="px-2.5 py-1 rounded-lg text-xs font-medium border transition ${activeReviewFilter === 'stale_decision' ? 'bg-amber-500/20 text-amber-300 border-amber-500/40' : 'bg-[#10141d] text-slate-400 border-cardborder hover:text-white'}">Decisioni Stale (${counts.stale_decisions})</button>
-                        <button onclick="loadReviewQueue('low_confidence')" class="px-2.5 py-1 rounded-lg text-xs font-medium border transition ${activeReviewFilter === 'low_confidence' ? 'bg-indigo-500/20 text-indigo-300 border-indigo-500/40' : 'bg-[#10141d] text-slate-400 border-cardborder hover:text-white'}">Bassa Confidenza (${counts.low_confidence})</button>
-                    </div>
-                `;
-
-                const items = data.items || [];
-                if (items.length === 0) {
-                    c.innerHTML = `${filterBar}<div class="glass-panel p-8 rounded-xl text-center text-xs text-slate-400">Nessun elemento da revisionare in questa coda.</div>`;
-                    return;
-                }
-
-                const cards = items.map(item => {
-                    const safeId = escapeHtml(item.id);
-                    const typeMap = {
-                        conflict: { label: 'CONFLITTO', cls: 'bg-rose-500/15 text-rose-300 border-rose-500/30' },
-                        stale_decision: { label: 'DECISIONE STALE', cls: 'bg-amber-500/15 text-amber-300 border-amber-500/30' },
-                        low_confidence: { label: 'BASSA CONFIDENZA', cls: 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30' }
-                    };
-                    const meta = typeMap[item.item_type] || { label: escapeHtml(item.item_type), cls: 'bg-slate-700 text-slate-200 border-slate-600' };
-                    let actions = '';
-                    if (item.item_type === 'conflict') {
-                        actions = `
-                            <button onclick="resolveReviewConflict('${safeId}')" class="px-2.5 py-1 rounded-lg text-[11px] font-medium bg-emerald-600/20 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-600/30 transition">Risolvi conflitto</button>
-                            <button onclick="archiveReviewStatement('${safeId}')" class="px-2.5 py-1 rounded-lg text-[11px] font-medium bg-slate-800 text-slate-300 border border-cardborder hover:text-white transition">Archivia (PAST)</button>
-                        `;
-                    } else if (item.item_type === 'stale_decision') {
-                        actions = `
-                            <button onclick="updateReviewDecision('${safeId}', 'ADOPTED')" class="px-2.5 py-1 rounded-lg text-[11px] font-medium bg-emerald-600/20 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-600/30 transition">Adotta</button>
-                            <button onclick="updateReviewDecision('${safeId}', 'ABANDONED')" class="px-2.5 py-1 rounded-lg text-[11px] font-medium bg-rose-600/20 text-rose-300 border border-rose-500/30 hover:bg-rose-600/30 transition">Abbandona</button>
-                        `;
-                    } else {
-                        actions = `
-                            <button onclick="promoteReviewStatement('${safeId}')" class="px-2.5 py-1 rounded-lg text-[11px] font-medium bg-emerald-600/20 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-600/30 transition">Promuovi a FACT</button>
-                            <button onclick="archiveReviewStatement('${safeId}')" class="px-2.5 py-1 rounded-lg text-[11px] font-medium bg-slate-800 text-slate-300 border border-cardborder hover:text-white transition">Archivia (PAST)</button>
-                        `;
-                    }
-                    return `
-                        <div class="glass-panel p-4 rounded-xl border border-cardborder flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                            <div class="space-y-1 min-w-0">
-                                <div class="flex items-center gap-2">
-                                    <span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase border ${meta.cls}">${meta.label}</span>
-                                    <span class="text-xs font-semibold text-white truncate">${escapeHtml(item.title || '')}</span>
-                                    <span class="text-[10px] text-slate-500 font-mono">${escapeHtml((item.created_at || '').slice(0, 10))}</span>
-                                </div>
-                                <p class="text-xs text-slate-300">${escapeHtml(item.detail || '')}</p>
-                            </div>
-                            <div class="flex items-center gap-2 shrink-0">${actions}</div>
-                        </div>
-                    `;
-                }).join('');
-
-                c.innerHTML = `${filterBar}<div class="space-y-2.5">${cards}</div>`;
-            } catch (err) {
-                console.error('Review queue error:', err);
+                const filters = [
+                    ['all', 'review_all', counts.total],
+                    ['pending_verification', 'review_pending', pending],
+                    ['conflict', 'review_conflicts', counts.conflicts],
+                    ['low_confidence', 'review_low', counts.low_confidence],
+                    ['stale_decision', 'review_decisions', counts.stale_decisions]
+                ];
+                reviewItems = data.items || [];
+                const filterBar = filters.map(([key, label, count]) => `<button class="btn ${activeReviewFilter === key ? 'btn-primary' : 'btn-outlined'}" onclick="loadReviewQueue('${key}')">${escapeHtml(tr(label, label))} (${Number(count || 0)})</button>`).join('');
+                const cards = reviewItems.map((item, index) => renderReviewCard(item, index)).join('');
+                const paging = `<div class="flex flex-wrap gap-2 items-center"><button class="btn btn-outlined" onclick="loadReviewQueue(activeReviewFilter, reviewOffset - 50)" ${reviewOffset === 0 ? 'disabled' : ''}>${escapeHtml(tr('review_prev', 'Previous'))}</button><span>${reviewOffset + (reviewItems.length ? 1 : 0)}–${reviewOffset + reviewItems.length} / ${Number(data.filtered_total)}</span><button class="btn btn-outlined" onclick="loadReviewQueue(activeReviewFilter, reviewOffset + 50)" ${reviewOffset + 50 >= data.filtered_total ? 'disabled' : ''}>${escapeHtml(tr('review_next', 'Next'))}</button></div>`;
+                c.innerHTML = `<div class="flex flex-wrap gap-2">${filterBar}</div><div class="flex flex-wrap gap-2 items-center"><span id="review-selected">0</span><button class="btn btn-primary" onclick="submitReview('confirm')">${escapeHtml(tr('review_confirm_selected', 'Confirm selected'))}</button><button class="btn btn-outlined" onclick="submitReview('reject')">${escapeHtml(tr('review_reject_selected', 'Reject selected'))}</button></div>${cards || `<p>${escapeHtml(tr('review_empty', 'No items to review'))}</p>`}${paging}<p role="status" id="review-feedback"></p>`;
+            } catch (error) {
+                if (request === reviewRequest) c.textContent = tr('review_error', 'Could not load Review Queue');
             }
         }
 
-        async function resolveReviewConflict(stmtId) {
-            const res = await fetch(`/api/statements/${encodeURIComponent(stmtId)}`, {
-                method: 'PATCH',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ conflict_json: '' })
-            });
-            if (res.ok) loadReviewQueue(activeReviewFilter);
+        function renderReviewCard(item, index) {
+            const meta = item.metadata || {};
+            let conflict = '';
+            if (meta.conflict_json) {
+                try {
+                    const parsed = JSON.parse(meta.conflict_json);
+                    conflict = parsed.conflicting_summary || parsed.explanation || parsed.reason || '';
+                } catch (error) { conflict = String(meta.conflict_json); }
+            }
+            const source = meta.source_conversation_id ? `<button class="btn btn-outlined" onclick="openReviewSource(${index})">${escapeHtml(tr('review_source', 'Original evidence'))}</button>` : '';
+            const verified = ['USER_CONFIRMED','SOURCE_VERIFIED','AUTHORIZED_AGENT'].includes(meta.verification_status);
+            const archive = item.record_kind === 'statement' ? `<button class="btn btn-outlined" onclick="submitReview('archive', ${index})">${escapeHtml(tr('review_archive', 'Archive'))}</button>` : '';
+            const actions = item.item_type === 'stale_decision' && ['USER_CONFIRMED','SOURCE_VERIFIED','AUTHORIZED_AGENT'].includes(meta.verification_status)
+                ? `<button class="btn btn-primary" onclick="updateReviewDecisionAt(${index}, 'ADOPTED')">${escapeHtml(tr('review_adopt', 'Adopt'))}</button><button class="btn btn-outlined" onclick="updateReviewDecisionAt(${index}, 'ABANDONED')">${escapeHtml(tr('review_abandon', 'Abandon'))}</button>`
+                : `<button class="btn btn-primary" onclick="submitReview('confirm', ${index})">${escapeHtml(tr('review_confirm', 'Confirm'))}</button>${verified ? '' : `<button class="btn btn-outlined" onclick="editReview(${index})">${escapeHtml(tr('review_edit', 'Edit'))}</button>`}<button class="btn btn-outlined" onclick="submitReview('reject', ${index})">${escapeHtml(tr('review_reject', 'Reject'))}</button>`;
+            return `<article class="glass-panel p-4 rounded-xl border border-cardborder flex flex-col gap-2" style="background:var(--md-surface-container);color:var(--md-on-surface)"><label class="flex gap-2 items-center"><input type="checkbox" class="review-checkbox" value="${index}" onchange="updateReviewSelection()" aria-label="${escapeHtml(tr('review_select', 'Select item'))}"><strong>${escapeHtml(item.title || '')}</strong></label><p>${escapeHtml(item.detail || '')}</p><p class="text-xs" style="color:var(--md-on-surface-variant)">${escapeHtml(meta.author || tr('review_unknown_author','Unknown author'))} · ${escapeHtml(meta.verification_status || 'PENDING')}${meta.confidence == null ? '' : ` · ${escapeHtml(String(meta.confidence))}`}</p>${conflict ? `<p class="text-xs" style="color:var(--md-error)">${escapeHtml(conflict)}</p>` : ''}<div class="flex flex-wrap gap-2">${source}${actions}${archive}</div></article>`;
         }
 
-        async function archiveReviewStatement(stmtId) {
-            const res = await fetch(`/api/statements/${encodeURIComponent(stmtId)}`, {
-                method: 'PATCH',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ is_current: 0 })
-            });
-            if (res.ok) loadReviewQueue(activeReviewFilter);
+        function updateReviewSelection() {
+            document.getElementById('review-selected').textContent = String(document.querySelectorAll('.review-checkbox:checked').length);
         }
 
-        async function promoteReviewStatement(stmtId) {
-            const res = await fetch(`/api/statements/${encodeURIComponent(stmtId)}`, {
-                method: 'PATCH',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ statement_type: 'FACT' })
-            });
-            if (res.ok) loadReviewQueue(activeReviewFilter);
+        function openReviewSource(index) {
+            openModal(reviewItems[index].metadata.source_conversation_id);
         }
 
-        async function updateReviewDecision(decId, newStatus) {
-            const res = await fetch(`/api/decisions/${encodeURIComponent(decId)}`, {
-                method: 'PATCH',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ status: newStatus })
-            });
-            if (res.ok) loadReviewQueue(activeReviewFilter);
+        function resetReviewEdit(modalId) {
+            const modal = document.getElementById(modalId);
+            if (!modal) return;
+            const form = modal.querySelector('form');
+            if (form.dataset.reviewIndex === undefined) return;
+            delete form.dataset.reviewIndex;
+            form.reset();
+            form.querySelectorAll('input, select, textarea').forEach(el => { el.disabled = false; });
+            modal.querySelector('h3').textContent = tr(modalId === 'statement-modal' ? 'modal_stmt_title' : 'modal_dec_title', 'New record');
+            form.querySelector('button[type="submit"]').textContent = tr(modalId === 'statement-modal' ? 'btn_save_fact' : 'btn_save_decision', 'Save');
+        }
+
+        function editReview(index) {
+            const item = reviewItems[index];
+            const meta = item.metadata || {};
+            const isStatement = item.record_kind === 'statement';
+            const modalId = isStatement ? 'statement-modal' : 'decision-modal';
+            resetReviewEdit(modalId);
+            const modal = document.getElementById(modalId);
+            const form = modal.querySelector('form');
+            form.dataset.reviewIndex = String(index);
+            const valueId = isStatement ? 'new-stmt-object' : 'new-dec-text';
+            if (isStatement) {
+                document.getElementById('new-stmt-subject').value = meta.subject || '';
+                document.getElementById('new-stmt-predicate').value = meta.predicate || '';
+                document.getElementById('new-stmt-type').value = meta.statement_type || 'CLAIM';
+            } else {
+                document.getElementById('new-dec-topic').value = meta.topic || '';
+                document.getElementById('new-dec-status').value = meta.status || 'EVALUATING';
+            }
+            form.querySelectorAll('input, select, textarea').forEach(el => { el.disabled = el.id !== valueId; });
+            document.getElementById(valueId).value = item.detail || '';
+            modal.querySelector('h3').textContent = tr('review_edit', 'Edit');
+            form.querySelector('button[type="submit"]').textContent = tr('review_save_pending', 'Save for review');
+            modal.classList.remove('hidden');
+            document.getElementById(valueId).focus();
+        }
+
+        async function submitReview(action, index = null, value = null) {
+            const indexes = index === null ? Array.from(document.querySelectorAll('.review-checkbox:checked'), el => Number(el.value)) : [index];
+            const items = indexes.map(i => ({id: reviewItems[i].id, kind: reviewItems[i].record_kind, value}));
+            if (!items.length) return false;
+            try {
+                const res = await fetch('/api/curation/review', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({action, items})});
+                if (!res.ok) throw new Error(String(res.status));
+                const data = await res.json();
+                await loadReviewQueue(activeReviewFilter, reviewOffset);
+                const failures = (data.items || []).filter(item => !item.success);
+                const failed = failures.length;
+                const feedback = document.getElementById('review-feedback');
+                if (feedback) feedback.textContent = failed ? `${tr('review_partial', 'Some items failed')}: ${failed}. ${failures.map(item => item.error || '').filter(Boolean).join(' · ')}` : tr('review_saved', 'Review saved');
+                fetchStats();
+                return failed === 0;
+            } catch (error) {
+                const feedback = document.getElementById('review-feedback');
+                if (feedback) feedback.textContent = tr('review_error', 'Review request failed');
+                return false;
+            }
+        }
+
+        async function updateReviewDecisionAt(index, status) {
+            const item = reviewItems[index];
+            const res = await fetch(`/api/decisions/${encodeURIComponent(item.id)}`, {method:'PATCH', headers:{'Content-Type':'application/json'}, body:JSON.stringify({status})});
+            if (res.ok) await loadReviewQueue(activeReviewFilter, reviewOffset);
         }
 
         async function loadRelations() {

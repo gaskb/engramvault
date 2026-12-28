@@ -91,7 +91,7 @@ class KnowledgeSearchRepository:
                 JOIN statements s ON s.id = f.id
                 LEFT JOIN entities e ON s.entity_id = e.id
                 LEFT JOIN conversations c ON s.source_conversation_id = c.id
-                WHERE statements_fts MATCH ? AND s.is_current = 1
+                WHERE statements_fts MATCH ? AND s.is_current = 1 AND s.verification_status <> 'REJECTED'
             """
             params: List[Any] = [fts_expr]
             if category:
@@ -100,7 +100,7 @@ class KnowledgeSearchRepository:
             if provider:
                 sql += " AND LOWER(c.provider) = LOWER(?)"
                 params.append(provider)
-            sql += " ORDER BY CASE WHEN s.statement_type = 'FACT' THEN 0 ELSE 1 END, bm25(statements_fts) ASC LIMIT ?"
+            sql += " ORDER BY CASE WHEN s.statement_type = 'FACT' AND s.verification_status IN ('USER_CONFIRMED','SOURCE_VERIFIED','AUTHORIZED_AGENT') THEN 0 ELSE 1 END, bm25(statements_fts) ASC LIMIT ?"
             params.append(limit)
             return [dict(r) for r in conn.execute(sql, params).fetchall()]
         except Exception as exc:
@@ -120,7 +120,7 @@ class KnowledgeSearchRepository:
                 FROM decisions_fts f
                 JOIN decisions d ON d.id = f.id
                 LEFT JOIN conversations c ON d.source_conversation_id = c.id
-                WHERE decisions_fts MATCH ?
+                WHERE decisions_fts MATCH ? AND d.verification_status <> 'REJECTED'
             """
             params: List[Any] = [fts_expr]
             if provider:
@@ -147,7 +147,7 @@ class KnowledgeSearchRepository:
             FROM statements s
             LEFT JOIN entities e ON s.entity_id = e.id
             LEFT JOIN conversations c ON s.source_conversation_id = c.id
-            WHERE s.is_current = 1
+            WHERE s.is_current = 1 AND s.verification_status <> 'REJECTED'
         """
         params: List[Any] = []
         if category:
@@ -166,7 +166,7 @@ class KnowledgeSearchRepository:
                 )
                 params.extend([like_val, like_val, like_val, like_val, like_val])
             sql += " AND (" + " OR ".join(clauses) + ")"
-        sql += " ORDER BY CASE WHEN s.statement_type = 'FACT' THEN 0 ELSE 1 END, s.confidence DESC, s.valid_from DESC LIMIT ?"
+        sql += " ORDER BY CASE WHEN s.statement_type = 'FACT' AND s.verification_status IN ('USER_CONFIRMED','SOURCE_VERIFIED','AUTHORIZED_AGENT') THEN 0 ELSE 1 END, s.confidence DESC, s.valid_from DESC LIMIT ?"
         params.append(limit)
         return [dict(r) for r in conn.execute(sql, params).fetchall()]
 
@@ -181,7 +181,7 @@ class KnowledgeSearchRepository:
             SELECT d.*, c.title AS conversation_title, c.provider AS conversation_provider
             FROM decisions d
             LEFT JOIN conversations c ON d.source_conversation_id = c.id
-            WHERE 1=1
+            WHERE d.verification_status <> 'REJECTED'
         """
         params: List[Any] = []
         if provider:

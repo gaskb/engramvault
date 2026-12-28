@@ -47,6 +47,7 @@ from engramvault.security.auth import (
 from engramvault.seed.seed_data import seed_database
 from engramvault.settings.manager import SettingsManager
 from engramvault.themes import ThemeManager
+from engramvault.web.routes.curation import require_curator
 from engramvault.web.routes import (
     build_agent_router,
     build_curation_router,
@@ -375,7 +376,8 @@ def create_app(db_path: Path | str = DEFAULT_DB_PATH) -> FastAPI:  # noqa: C901 
         return c
 
     @app.delete("/api/conversations/{conv_id}", dependencies=[Depends(require_mutation_auth)])
-    def delete_conversation(conv_id: str):
+    def delete_conversation(conv_id: str, request: Request):
+        require_curator(request)
         ok = db.delete_conversation(conv_id)
         if not ok:
             raise HTTPException(status_code=404, detail="Conversazione non trovata")

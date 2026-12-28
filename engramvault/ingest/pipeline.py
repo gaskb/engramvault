@@ -14,6 +14,7 @@ def ingest_source(
     provider: str = "auto",
     embedder: Optional[EmbeddingEngine] = None,
     extractor: Optional[KnowledgeExtractor] = None,
+    append_only: bool = False,
 ) -> Dict[str, Any]:
     """
     Unified ingestion pipeline for archives, single files, or folders.
@@ -62,7 +63,7 @@ def ingest_source(
 
         if existing:
             conv_id = existing["id"]
-            upd_info = db.update_conversation_with_chunks(conv_id, conv, chunk_payloads)
+            upd_info = db.update_conversation_with_chunks(conv_id, conv, chunk_payloads, append_only=append_only)
             prev_msg_count = upd_info.get("previous_message_count", 0)
             conv_record = db.get_conversation(conv_id)
             if conv_record:

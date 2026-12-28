@@ -5,6 +5,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from engramvault.db.repositories.knowledge import KnowledgeRepository
 from engramvault.db.repositories.search import KnowledgeSearchRepository
+from engramvault.verification import is_trusted_fact, is_verified
 
 
 def _utc_now_iso() -> str:
@@ -107,8 +108,7 @@ class ContextRepository:
         if len(raw_facts) >= max_facts:
             return raw_facts[:max_facts]
         all_facts = self._knowledge.get_statements(
-            statement_type="FACT",
-            is_current=1,
+            trusted_only=True,
             categories=list(clean_cats) if clean_cats else None,
             limit=max_facts * 2,
         )
@@ -125,8 +125,7 @@ class ContextRepository:
         clean_cats: Optional[set[str]],
         max_decisions: int,
     ) -> List[Dict[str, Any]]:
-        all_decs = self._knowledge.get_decisions(limit=max_decisions * 2)
-        active = [d for d in all_decs if d.get("status") in ("ADOPTED", "EVALUATING")]
+        active = self._knowledge.get_decisions(limit=max_decisions * 2, active_verified_only=True)
         return _filter_decisions_by_categories(active, clean_cats)[:max_decisions]
 
     def _collect_query_context(
@@ -139,7 +138,7 @@ class ContextRepository:
         k_res = self._search.search(query=clean_query, limit=max_facts * 2)
         raw_facts = [
             s for s in k_res.get("statements", [])
-            if s.get("statement_type") == "FACT" and s.get("is_current") == 1
+            if is_trusted_fact(s)
         ]
         if clean_cats:
             raw_facts = [f for f in raw_facts if (f.get("entity_category") or "general").lower() in clean_cats]
@@ -147,7 +146,7 @@ class ContextRepository:
 
         raw_decisions = [
             d for d in k_res.get("decisions", [])
-            if d.get("status") in ("ADOPTED", "EVALUATING")
+            if is_verified(d) and d.get("status") in ("ADOPTED", "EVALUATING")
         ]
         active_decisions = (
             raw_decisions[:max_decisions]
@@ -174,8 +173,7 @@ class ContextRepository:
             )
         else:
             facts = self._knowledge.get_statements(
-                statement_type="FACT",
-                is_current=1,
+                trusted_only=True,
                 categories=list(clean_cats) if clean_cats else None,
                 limit=max_facts,
             )
