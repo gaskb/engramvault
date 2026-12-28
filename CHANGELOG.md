@@ -4,6 +4,20 @@ All notable changes to **EngramVault** from `v2.0.0` onwards are documented in t
 
 ---
 
+## [v2.22.0] — 2026-12-28
+### Added
+- Independent knowledge verification with SQLite migration, review history, pending agent writes and optional delegated trust (#39, #40).
+- Existing Review Queue supports pending filters, evidence, edit, confirm/reject and bulk actions (#41).
+### Fixed
+- Predicate-aware conflict detection and atomic supersession of accepted singleton/boolean facts (#42, #43).
+- Verified inventory and agent context exclude unverified ownership and label historical or negative information appropriately (#44).
+
+### Italiano
+- Stato di verifica indipendente con migrazione SQLite, cronologia delle revisioni, proposte degli agenti e delega opzionale (#39, #40).
+- Review Queue esistente estesa con filtri, fonti, modifica, conferma/rifiuto e azioni multiple (#41).
+- Conflitti basati sulla semantica dei predicati e sostituzione atomica dei fatti confermati (#42, #43).
+- Inventario e contesto filtrano le conoscenze non verificate e rappresentano gli stati storici o negativi correttamente (#44).
+
 ## [v2.21.0] — 2026-12-18
 ### Added
 - **Native OpenRouter Provider**: Full multi-model gateway support (`OpenRouterProvider`, `https://openrouter.ai/api/v1`) in Settings UI, live model fetcher, and LLM factory.

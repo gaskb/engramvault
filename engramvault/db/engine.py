@@ -1,6 +1,6 @@
 """SQLite Database facade delegating domain persistence to focused repositories."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 import logging
 import sqlite3
 import threading
@@ -18,6 +18,7 @@ from engramvault.db.repositories import (
     KnowledgeRepository,
     KnowledgeSearchRepository,
 )
+from engramvault.db.repositories.verification import VerificationRepository
 from engramvault.security.crypto import (
     SecretCipher,
     SecretDecryptionError,
@@ -52,6 +53,7 @@ class Database:
         self._graph = GraphRepository(self.get_connection)
         self._search = KnowledgeSearchRepository(self.get_connection)
         self._context = ContextRepository(self._knowledge, self._search)
+        self.verification = VerificationRepository(self.get_connection)
 
     @property
     def vector_epoch(self) -> int:
@@ -143,8 +145,9 @@ class Database:
         conv_id: str,
         conv: NormalizedConversation,
         chunk_texts_with_vectors: List[Tuple[int, str, Optional[bytes]]],
+        append_only: bool = False,
     ) -> Dict[str, Any]:
-        res = self._conversations.update_with_chunks(conv_id, conv, chunk_texts_with_vectors)
+        res = self._conversations.update_with_chunks(conv_id, conv, chunk_texts_with_vectors, append_only=append_only)
         self.bump_vector_epoch()
         return res
 
@@ -186,14 +189,14 @@ class Database:
     def upsert_entity(self, name: str, category: str = "general") -> str:
         return self._knowledge.upsert_entity(name, category)
 
-    def insert_statement(self, stmt: StatementRecord) -> str:
-        return self._knowledge.insert_statement(stmt)
+    def insert_statement(self, stmt: StatementRecord, deduplicate: bool = False) -> str:
+        return self._knowledge.insert_statement(stmt, deduplicate=deduplicate)
 
     def invalidate_statement(self, stmt_id: str, valid_until: str, supersedes_id: Optional[str] = None):
         self._knowledge.invalidate_statement(stmt_id, valid_until, supersedes_id)
 
-    def insert_decision(self, dec: DecisionRecord) -> str:
-        return self._knowledge.insert_decision(dec)
+    def insert_decision(self, dec: DecisionRecord, deduplicate: bool = False) -> str:
+        return self._knowledge.insert_decision(dec, deduplicate=deduplicate)
 
     def get_entities(self, category: Optional[str] = None) -> List[Dict[str, Any]]:
         return self._knowledge.get_entities(category=category)
@@ -211,6 +214,7 @@ class Database:
         categories: Optional[Any] = None,
         limit: Optional[int] = None,
         offset: int = 0,
+        trusted_only: bool = False,
     ) -> List[Dict[str, Any]]:
         return self._knowledge.get_statements(
             entity_id=entity_id,
@@ -221,6 +225,7 @@ class Database:
             categories=categories,
             limit=limit,
             offset=offset,
+            trusted_only=trusted_only,
         )
 
     def get_entities_with_statements(self, category: Optional[str] = None) -> List[Dict[str, Any]]:
@@ -336,117 +341,7 @@ class Database:
         limit: int = 50,
         offset: int = 0,
     ) -> Dict[str, Any]:
-        """
-        Aggregates actionable curation items for periodic review (Issue #26):
-        - `conflict`: current statements with unresolved `conflict_json`
-        - `stale_decision`: decisions still in `EVALUATING` older than `stale_days`
-        - `low_confidence`: current statements with `confidence < confidence_threshold`
-        """
-        cutoff_iso = (datetime.now(timezone.utc) - timedelta(days=max(0, int(stale_days)))).strftime(
-            "%Y-%m-%dT%H:%M:%SZ"
-        )
-        items: List[Dict[str, Any]] = []
-
-        with self.get_connection() as conn:
-            conflicts_rows = conn.execute(
-                """
-                SELECT id, statement_type, subject, predicate, object, confidence, valid_from, conflict_json, source_conversation_id
-                FROM statements
-                WHERE is_current = 1 AND conflict_json IS NOT NULL AND TRIM(conflict_json) != ''
-                ORDER BY valid_from DESC
-                """
-            ).fetchall()
-
-            stale_rows = conn.execute(
-                """
-                SELECT id, topic, decision_text, status, decided_at, source_conversation_id
-                FROM decisions
-                WHERE status = 'EVALUATING' AND decided_at <= ?
-                ORDER BY decided_at ASC
-                """,
-                (cutoff_iso,),
-            ).fetchall()
-
-            low_conf_rows = conn.execute(
-                """
-                SELECT id, statement_type, subject, predicate, object, confidence, valid_from, source_conversation_id
-                FROM statements
-                WHERE is_current = 1 AND confidence < ?
-                ORDER BY confidence ASC, valid_from DESC
-                """,
-                (float(confidence_threshold),),
-            ).fetchall()
-
-        if item_type in (None, "", "all", "conflict"):
-            for r in conflicts_rows:
-                items.append(
-                    {
-                        "item_type": "conflict",
-                        "id": r["id"],
-                        "title": f"{r['subject']} · {r['predicate']}",
-                        "detail": r["object"],
-                        "created_at": r["valid_from"],
-                        "metadata": {
-                            "statement_type": r["statement_type"],
-                            "confidence": r["confidence"],
-                            "conflict_json": r["conflict_json"],
-                            "source_conversation_id": r["source_conversation_id"],
-                        },
-                    }
-                )
-
-        if item_type in (None, "", "all", "stale_decision"):
-            for r in stale_rows:
-                items.append(
-                    {
-                        "item_type": "stale_decision",
-                        "id": r["id"],
-                        "title": r["topic"],
-                        "detail": r["decision_text"],
-                        "created_at": r["decided_at"],
-                        "metadata": {
-                            "status": r["status"],
-                            "source_conversation_id": r["source_conversation_id"],
-                        },
-                    }
-                )
-
-        if item_type in (None, "", "all", "low_confidence"):
-            for r in low_conf_rows:
-                items.append(
-                    {
-                        "item_type": "low_confidence",
-                        "id": r["id"],
-                        "title": f"{r['subject']} · {r['predicate']}",
-                        "detail": r["object"],
-                        "created_at": r["valid_from"],
-                        "metadata": {
-                            "statement_type": r["statement_type"],
-                            "confidence": r["confidence"],
-                            "source_conversation_id": r["source_conversation_id"],
-                        },
-                    }
-                )
-
-        safe_offset = max(0, int(offset))
-        safe_limit = max(1, min(200, int(limit)))
-        page = items[safe_offset : safe_offset + safe_limit]
-
-        return {
-            "status": "success",
-            "counts": {
-                "conflicts": len(conflicts_rows),
-                "stale_decisions": len(stale_rows),
-                "low_confidence": len(low_conf_rows),
-                "total": len(conflicts_rows) + len(stale_rows) + len(low_conf_rows),
-            },
-            "filtered_total": len(items),
-            "limit": safe_limit,
-            "offset": safe_offset,
-            "stale_days": stale_days,
-            "confidence_threshold": confidence_threshold,
-            "items": page,
-        }
+        return self.verification.queue(item_type, stale_days, confidence_threshold, limit, offset)
 
     # --- Backup & Maintenance (Issue #16) ---
 
@@ -579,6 +474,8 @@ class Database:
                 stats[table] = conn.execute(f"SELECT COUNT(*) AS c FROM {table}").fetchone()["c"]
             stats["facts"] = conn.execute("SELECT COUNT(*) AS c FROM statements WHERE statement_type = 'FACT'").fetchone()["c"]
             stats["claims"] = conn.execute("SELECT COUNT(*) AS c FROM statements WHERE statement_type = 'CLAIM'").fetchone()["c"]
+            stats["pending_verification"] = self.verification.pending_count()
+            stats["verified_facts"] = conn.execute("SELECT COUNT(*) FROM statements WHERE statement_type='FACT' AND is_current=1 AND verification_status IN ('USER_CONFIRMED','SOURCE_VERIFIED','AUTHORIZED_AGENT')").fetchone()[0]
             return stats
 
     def get_setting(self, key: str, default: Optional[str] = None) -> Optional[str]:

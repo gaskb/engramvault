@@ -34,6 +34,7 @@ def handle_mcp_jsonrpc(
     db: Database,
     planner: QueryPlanner,
     base_url: str = DEFAULT_REMOTE_URL,
+    trusted_write: bool = False,
 ) -> Optional[Dict[str, Any]]:
     """Processes a single MCP JSON-RPC 2.0 request and returns the JSON-RPC 2.0 response dict."""
     method = payload.get("method", "")
@@ -69,6 +70,7 @@ def handle_mcp_jsonrpc(
             db=db,
             planner=planner,
             base_url=base_url,
+            trusted_write=trusted_write,
         )
         return {"jsonrpc": "2.0", "id": req_id, "result": call_result}
 
@@ -85,6 +87,10 @@ def _forward_to_remote_mcp(
     token = api_token or os.environ.get("ENGRAMVAULT_API_TOKEN") or os.environ.get("MEMORIA_API_TOKEN")
     if token:
         headers["Authorization"] = f"Bearer {token}"
+
+    trusted_token = os.environ.get("ENGRAMVAULT_TRUSTED_WRITE_TOKEN")
+    if trusted_token:
+        headers["X-EngramVault-Trusted-Write-Token"] = trusted_token
 
     resp = httpx.post(
         f"{remote_url}/mcp",

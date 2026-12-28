@@ -148,10 +148,10 @@ def chunk_text(text: str, chunk_size: int = CHUNK_SIZE, overlap: int = CHUNK_OVE
     return chunks
 
 
-def seed_database(db: Database) -> int:
+def seed_database(db: Database, trusted_source: bool = True) -> int:
     """Populates database with sample conversations, embeddings, and knowledge items."""
     embedder = EmbeddingEngine()
-    extractor = KnowledgeExtractor(db)
+    extractor = KnowledgeExtractor(db, trusted_source=trusted_source)
     conversations = get_sample_conversations()
     count = 0
 

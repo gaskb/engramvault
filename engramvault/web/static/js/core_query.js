@@ -25,7 +25,12 @@
                 const elDecs = document.getElementById('stat-decisions');
                 const elChunks = document.getElementById('stat-chunks');
                 if (elConvs) elConvs.innerText = data.conversations || 0;
-                if (elFacts) elFacts.innerText = data.facts || 0;
+                if (elFacts) elFacts.innerText = data.verified_facts ?? data.facts ?? 0;
+                const reviewBadge = document.getElementById('review-queue-badge');
+                if (reviewBadge) {
+                    reviewBadge.textContent = String(data.pending_verification || 0);
+                    reviewBadge.classList.toggle('hidden', !data.pending_verification);
+                }
                 if (elDecs) elDecs.innerText = data.decisions || 0;
                 if (elChunks) elChunks.innerText = data.chunks || data.embeddings || 0;
             } catch (e) {

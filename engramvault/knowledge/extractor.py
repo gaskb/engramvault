@@ -189,9 +189,10 @@ def split_items(item_list_str: str) -> List[str]:
 
 
 class KnowledgeExtractor:
-    def __init__(self, db: Database, jev: Optional[Any] = None):
+    def __init__(self, db: Database, jev: Optional[Any] = None, trusted_source: bool = True):
         self.db = db
         self.jev = jev
+        self.trusted_source = trusted_source
 
     def extract_from_conversation(
         self,
@@ -253,7 +254,9 @@ class KnowledgeExtractor:
                     id=str(uuid.uuid4()),
                     topic=cand["topic"],
                     decision_text=cand["decision_text"],
-                    status="ADOPTED",
+                    status=cand.get("status", "ADOPTED"),
+                    verification_status="SOURCE_VERIFIED" if self.trusted_source else "PENDING",
+                    verified_by="explicit_user_message" if self.trusted_source else None,
                     decided_at=cand["ts"],
                     source_message_id=cand["msg_id"],
                     source_conversation_id=cand["conv_id"],
@@ -267,6 +270,7 @@ class KnowledgeExtractor:
                         msg_id=cand["msg_id"],
                         conv_id=cand["conv_id"],
                         notes="Scelto come principale",
+                        explicit_ownership=False,
                     )
             elif kind == "CLAIM":
                 cat = guess_category(cand["subject"], db=self.db)
@@ -296,22 +300,18 @@ class KnowledgeExtractor:
         msg_id: str,
         conv_id: str,
         notes: str = "Dichiarato dall'utente",
+        explicit_ownership: bool = True,
     ):
         if not is_valid_entity_candidate(item):
             return
         category = guess_category(item, db=self.db)
         entity_id = self.db.upsert_entity(item, category)
 
-        # Invalidate previous ownership states if selling or changing
-        prev_stmts = self.db.get_statements(entity_id=entity_id, predicate="owned_by_user", is_current=1)
-        supersedes_id = None
-        if prev_stmts:
-            target_val = "true" if owned else "false"
-            if any(p.get("object") == target_val for p in prev_stmts):
-                return
-            for prev in prev_stmts:
-                self.db.invalidate_statement(prev["id"], valid_until=ts)
-                supersedes_id = prev["id"]
+        # Exact trusted repeats are idempotent and do not restart validity intervals.
+        prev_stmts = self.db.get_statements(entity_id=entity_id, predicate="owned_by_user", trusted_only=True)
+        target_val = "true" if owned else "false"
+        if any(p.get("object") == target_val for p in prev_stmts):
+            return
 
         stmt = StatementRecord(
             id=str(uuid.uuid4()),
@@ -321,19 +321,20 @@ class KnowledgeExtractor:
             predicate="owned_by_user",
             object="true" if owned else "false",
             author="user",
+            verification_status="SOURCE_VERIFIED" if self.trusted_source and explicit_ownership else "PENDING",
+            verified_by="explicit_user_message" if self.trusted_source and explicit_ownership else None,
             confidence=1.0,
             source_message_id=msg_id,
             source_conversation_id=conv_id,
             valid_from=ts,
             valid_until=None,
-            is_current=1 if owned else 0,
-            supersedes_id=supersedes_id,
+            is_current=1,
             notes=notes,
         )
-        self.db.insert_statement(stmt)
+        self.db.insert_statement(stmt, deduplicate=True)
 
+    @staticmethod
     def _collect_user_facts_and_decisions(
-        self,
         text: str,
         ts: str,
         msg_id: str,
@@ -346,7 +347,7 @@ class KnowledgeExtractor:
             text,
             re.IGNORECASE,
         )
-        if match_lists:
+        if match_lists and not re.search(r"\bnon\s+$", text[:match_lists.start()], re.IGNORECASE):
             items_str = match_lists.group(1)
             for item in split_items(items_str):
                 out.append(
@@ -370,6 +371,8 @@ class KnowledgeExtractor:
             re.IGNORECASE,
         )
         for m in pos_singles:
+            if re.search(r"\bnon\s+$", text[:m.start()], re.IGNORECASE):
+                continue
             raw_item = m.group(1).strip()
             for item in split_items(raw_item):
                 out.append(
@@ -416,8 +419,9 @@ class KnowledgeExtractor:
             re.compile(r"\b(?:alla fine non compro|ho scartato)\s+([^.\n]+)", re.IGNORECASE),
         ]
 
-        for pattern in decision_patterns:
+        for index, pattern in enumerate(decision_patterns):
             for match in pattern.finditer(text):
+                status = "ABANDONED" if index == 2 else "ADOPTED"
                 groups = [g.strip() for g in match.groups() if g]
                 if not groups:
                     continue
@@ -433,7 +437,7 @@ class KnowledgeExtractor:
 
                 promoted_item = None
                 opt_match = re.search(r"usare\s+(?:la|il|l')?\s*([A-Za-z0-9\-\s]{2,20})\s+come", dec_text, re.IGNORECASE)
-                if opt_match:
+                if opt_match and status == "ADOPTED":
                     cand_item = opt_match.group(1).strip()
                     if is_valid_entity_candidate(cand_item):
                         promoted_item = cand_item
@@ -441,6 +445,7 @@ class KnowledgeExtractor:
                 out.append(
                     {
                         "kind": "DECISION",
+                        "status": status,
                         "subject": topic,
                         "predicate": "decided",
                         "object": dec_text,

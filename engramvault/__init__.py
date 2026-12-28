@@ -2,4 +2,4 @@
 EngramVault - Personal AI Conversation Vault & Knowledge Layer.
 """
 
-__version__ = "2.12.3"
+from engramvault.config import APP_VERSION as __version__
