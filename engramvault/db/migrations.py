@@ -113,12 +113,15 @@ def _backfill_identifiable_source_evidence(conn: sqlite3.Connection) -> None:
                 (rid,),
             )
     # Legacy decisions had no author column; only an exact re-extraction of the user's chosen text qualifies.
-    decisions = conn.execute("""SELECT d.id,d.topic,d.decision_text,d.source_message_id,d.source_conversation_id,m.content
+    decisions = conn.execute("""SELECT d.id,d.topic,d.decision_text,d.source_message_id,d.source_conversation_id,m.content,d.status
         FROM decisions d JOIN messages m ON m.id=d.source_message_id AND m.conversation_id=d.source_conversation_id
-        WHERE d.status='ADOPTED' AND m.role='user' AND d.verification_status='PENDING'""").fetchall()
-    for rid, topic, text, mid, cid, message in decisions:
+        WHERE d.status IN ('ADOPTED','ABANDONED') AND m.role='user' AND d.verification_status='PENDING'""").fetchall()
+    for rid, topic, text, mid, cid, message, status in decisions:
+        if text.strip().casefold() not in message.casefold():
+            continue
         if any(
             c["kind"] == "DECISION"
+            and c.get("status", "ADOPTED") == status
             and c["topic"].strip().casefold() == topic.strip().casefold()
             and c["decision_text"].strip().casefold() == text.strip().casefold()
             for c in candidates(mid, cid, message)

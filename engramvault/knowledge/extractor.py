@@ -254,7 +254,7 @@ class KnowledgeExtractor:
                     id=str(uuid.uuid4()),
                     topic=cand["topic"],
                     decision_text=cand["decision_text"],
-                    status="ADOPTED",
+                    status=cand.get("status", "ADOPTED"),
                     verification_status="SOURCE_VERIFIED" if self.trusted_source else "PENDING",
                     verified_by="explicit_user_message" if self.trusted_source else None,
                     decided_at=cand["ts"],
@@ -419,8 +419,9 @@ class KnowledgeExtractor:
             re.compile(r"\b(?:alla fine non compro|ho scartato)\s+([^.\n]+)", re.IGNORECASE),
         ]
 
-        for pattern in decision_patterns:
+        for index, pattern in enumerate(decision_patterns):
             for match in pattern.finditer(text):
+                status = "ABANDONED" if index == 2 else "ADOPTED"
                 groups = [g.strip() for g in match.groups() if g]
                 if not groups:
                     continue
@@ -436,7 +437,7 @@ class KnowledgeExtractor:
 
                 promoted_item = None
                 opt_match = re.search(r"usare\s+(?:la|il|l')?\s*([A-Za-z0-9\-\s]{2,20})\s+come", dec_text, re.IGNORECASE)
-                if opt_match:
+                if opt_match and status == "ADOPTED":
                     cand_item = opt_match.group(1).strip()
                     if is_valid_entity_candidate(cand_item):
                         promoted_item = cand_item
@@ -444,6 +445,7 @@ class KnowledgeExtractor:
                 out.append(
                     {
                         "kind": "DECISION",
+                        "status": status,
                         "subject": topic,
                         "predicate": "decided",
                         "object": dec_text,

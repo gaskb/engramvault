@@ -376,3 +376,22 @@ def test_legacy_backfill_requires_matching_evidence_and_flags_conflicts(tmp_path
     assert rows["match"]["verification_status"] == "SOURCE_VERIFIED"
     assert rows["mismatch"]["verification_status"] == rows["agent"]["verification_status"] == "PENDING"
     assert rows["one"]["verification_status"] == rows["two"]["verification_status"] == "DISPUTED"
+
+
+def test_abandoned_decision_is_not_verified_as_adopted(tmp_path):
+    from engramvault.adapters.base import NormalizedConversation, NormalizedMessage
+    from engramvault.knowledge.extractor import KnowledgeExtractor
+
+    db = Database(tmp_path / "abandoned.db")
+    conv = NormalizedConversation(
+        assistant="chatgpt",
+        title="Decision",
+        date="2026-01-01T00:00:00Z",
+        external_ref="abandoned",
+        messages=[NormalizedMessage(role="user", text="Ho scartato PostgreSQL per il progetto.")],
+    )
+    cid = db.insert_conversation_with_chunks(conv, [(0, conv.messages[0].text, None)])
+    KnowledgeExtractor(db).extract_from_conversation(conv, cid, db.get_conversation(cid)["messages"])
+    decisions = db.get_decisions()
+    assert decisions and all(d["status"] == "ABANDONED" for d in decisions)
+    assert db.build_agent_context()["decisions_count"] == 0
