@@ -247,3 +247,132 @@ def test_edited_conflict_is_recomputed_before_confirmation(tmp_path):
     corrected = db.verification.review("statement", change, "edit", value="SQLite")
     assert corrected["verification_status"] == "PENDING"
     assert db.verification.queue("conflict", 30, 0.7, 10, 0)["counts"]["conflicts"] == 0
+
+
+def test_active_decisions_are_filtered_before_context_limit(tmp_path):
+    from engramvault.db.models import DecisionRecord
+
+    db = Database(tmp_path / "context-limit.db")
+    db.insert_decision(
+        DecisionRecord(
+            "verified-old", "Adopt stable DB", "Use SQLite", "ADOPTED", "2025-01-01T00:00:00Z"
+        )
+    )
+    for i in range(5):
+        db.insert_decision(
+            DecisionRecord(
+                f"pending-{i}",
+                f"Proposal {i}",
+                "Potential change",
+                "ADOPTED",
+                "2026-01-01T00:00:00Z",
+                author="agent",
+            )
+        )
+    result = db.build_agent_context(max_decisions=1)
+    assert [row["id"] for row in result["decisions"]] == ["verified-old"]
+
+
+def test_verified_evidence_cannot_be_overwritten_by_agent_sync(tmp_path):
+    from engramvault.adapters.base import NormalizedConversation, NormalizedMessage
+    from engramvault.db.models import DecisionRecord
+
+    db = Database(tmp_path / "evidence.db")
+
+    def transcript(*texts):
+        return NormalizedConversation(
+            assistant="chatgpt",
+            title="Test",
+            date="2026-01-01T00:00:00Z",
+            external_ref="evidence",
+            messages=[NormalizedMessage(role="user", text=t) for t in texts],
+        )
+
+    original = transcript("I use SQLite.")
+    cid = db.insert_conversation_with_chunks(original, [(0, "I use SQLite.", None)])
+    mid = db.get_conversation(cid)["messages"][0]["id"]
+    db.insert_statement(
+        StatementRecord(
+            "fact",
+            None,
+            "FACT",
+            "Server",
+            "primary_db",
+            "SQLite",
+            "user",
+            source_message_id=mid,
+            source_conversation_id=cid,
+            verification_status="SOURCE_VERIFIED",
+        )
+    )
+    db.insert_decision(
+        DecisionRecord(
+            "decision",
+            "Database",
+            "SQLite",
+            "ADOPTED",
+            "2026-01-01T00:00:00Z",
+            source_message_id=mid,
+            source_conversation_id=cid,
+            verification_status="SOURCE_VERIFIED",
+        )
+    )
+    with pytest.raises(ValueError, match="cannot modify"):
+        db.update_conversation_with_chunks(
+            cid, transcript("I use PostgreSQL."), [(0, "I use PostgreSQL.", None)], append_only=True
+        )
+    assert db.get_conversation(cid)["messages"][0]["content"] == "I use SQLite."
+    assert db.get_statements(trusted_only=True)[0]["id"] == "fact"
+    db.update_conversation_with_chunks(
+        cid,
+        transcript("I use SQLite.", "A new message."),
+        [(0, "I use SQLite.", None), (1, "A new message.", None)],
+        append_only=True,
+    )
+    assert len(db.get_conversation(cid)["messages"]) == 2
+    db.update_conversation_with_chunks(
+        cid, transcript("I use PostgreSQL."), [(0, "I use PostgreSQL.", None)]
+    )
+    assert db.get_statements(trusted_only=True) == []
+    assert db.get_statements()[0]["verification_status"] == "DISPUTED"
+    assert db.get_decisions()[0]["verification_status"] == "DISPUTED"
+    assert db.get_curation_review_queue("conflict")["counts"]["conflicts"] == 2
+    with db.get_connection() as conn:
+        assert (
+            conn.execute(
+                "SELECT COUNT(*) FROM verification_events WHERE action='source_changed'"
+            ).fetchone()[0]
+            == 2
+        )
+
+
+def test_legacy_backfill_requires_matching_evidence_and_flags_conflicts(tmp_path):
+    path = tmp_path / "legacy-evidence.db"
+    with sqlite3.connect(path) as conn:
+        conn.executescript(SCHEMA_PATH.read_text())
+        conn.execute(
+            "INSERT INTO conversations (id,provider,title,created_at,content_hash) VALUES ('c','chatgpt','Example','2026-01-01','hash')"
+        )
+        conn.execute(
+            "INSERT INTO messages (id,conversation_id,role,content,ts,sequence_order) VALUES ('m','c','user','Nel mio setup ho Audient iD22. Non possiedo RME Fireface.','2026-01-01',0)"
+        )
+        for rid, subject, author in [
+            ("match", "Audient iD22", "user"),
+            ("mismatch", "RME Fireface", "user"),
+            ("agent", "Audient iD22", "agent"),
+        ]:
+            conn.execute(
+                "INSERT INTO statements (id,statement_type,subject,predicate,object,author,source_message_id,source_conversation_id,notes) VALUES (?, 'FACT', ?, 'owned_by_user', 'true', ?, 'm', 'c', ?)",
+                (rid, subject, author, "Dichiarato dall'utente"),
+            )
+        for rid, val in [("one", "8"), ("two", "9")]:
+            conn.execute(
+                "INSERT INTO statements (id,statement_type,subject,predicate,object,author) VALUES (?, 'FACT','Server','version',?,'user')",
+                (rid, val),
+            )
+        conn.execute("PRAGMA user_version=1")
+    db = Database(path)
+    rows = {r["id"]: r for r in db.get_statements()}
+    assert rows["match"]["verification_status"] == "SOURCE_VERIFIED"
+    assert rows["mismatch"]["verification_status"] == rows["agent"]["verification_status"] == "PENDING"
+    assert rows["one"]["verification_status"] == rows["two"]["verification_status"] == "DISPUTED"

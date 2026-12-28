@@ -206,6 +206,8 @@ class VerificationRepository:
                 SELECT id, 'statement' kind, 'conflict' item_type, valid_from created_at, 1 priority
                 FROM statements WHERE is_current=1 AND verification_status<>'REJECTED'
                     AND (verification_status='DISPUTED' OR COALESCE(conflict_json,'')<>'')
+                UNION ALL SELECT id, 'decision', 'conflict', decided_at, 1
+                FROM decisions WHERE verification_status='DISPUTED'
                 UNION ALL SELECT id, 'decision', 'stale_decision', decided_at, 2
                 FROM decisions WHERE status='EVALUATING' AND verification_status<>'REJECTED' AND decided_at<=?
                 UNION ALL SELECT id, 'statement', 'low_confidence', valid_from, 3

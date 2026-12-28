@@ -145,8 +145,9 @@ class Database:
         conv_id: str,
         conv: NormalizedConversation,
         chunk_texts_with_vectors: List[Tuple[int, str, Optional[bytes]]],
+        append_only: bool = False,
     ) -> Dict[str, Any]:
-        res = self._conversations.update_with_chunks(conv_id, conv, chunk_texts_with_vectors)
+        res = self._conversations.update_with_chunks(conv_id, conv, chunk_texts_with_vectors, append_only=append_only)
         self.bump_vector_epoch()
         return res
 

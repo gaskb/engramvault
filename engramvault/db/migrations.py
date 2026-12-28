@@ -55,10 +55,15 @@ def _m002_knowledge_verification(conn: sqlite3.Connection) -> None:
         id INTEGER PRIMARY KEY, record_kind TEXT NOT NULL, record_id TEXT NOT NULL, action TEXT NOT NULL,
         reviewer TEXT NOT NULL, reviewed_at TEXT NOT NULL, previous_status TEXT NOT NULL, resulting_status TEXT NOT NULL
     )""")
-    if all("verification_status" in {column[1] for column in conn.execute(f"PRAGMA table_info({table})")} for table in ("statements", "decisions")):
+    if all(
+        "verification_status" in {column[1] for column in conn.execute(f"PRAGMA table_info({table})")}
+        for table in ("statements", "decisions")
+    ):
         return  # A restored database may already have the migration schema.
     for table in ("statements", "decisions"):
-        conn.execute(f"ALTER TABLE {table} ADD COLUMN verification_status TEXT NOT NULL DEFAULT 'PENDING' CHECK (verification_status IN ('PENDING','DISPUTED','REJECTED','USER_CONFIRMED','SOURCE_VERIFIED','AUTHORIZED_AGENT'))")
+        conn.execute(
+            f"ALTER TABLE {table} ADD COLUMN verification_status TEXT NOT NULL DEFAULT 'PENDING' CHECK (verification_status IN ('PENDING','DISPUTED','REJECTED','USER_CONFIRMED','SOURCE_VERIFIED','AUTHORIZED_AGENT'))"
+        )
         conn.execute(f"ALTER TABLE {table} ADD COLUMN verified_at TEXT")
         conn.execute(f"ALTER TABLE {table} ADD COLUMN verified_by TEXT")
         conn.execute(f"CREATE INDEX idx_{table}_verification ON {table}(verification_status)")
@@ -71,6 +76,83 @@ def _m002_knowledge_verification(conn: sqlite3.Connection) -> None:
         AND COALESCE(conflict_json, '') = ''""")
     conn.execute("""UPDATE statements SET verification_status='DISPUTED'
         WHERE COALESCE(conflict_json, '') <> ''""")
+    _backfill_identifiable_source_evidence(conn)
+
+
+def _backfill_identifiable_source_evidence(conn: sqlite3.Connection) -> None:
+    """Revalidate legacy explicit user messages with the local deterministic parser only."""
+    from engramvault.knowledge.extractor import KnowledgeExtractor, _strip_code_and_quotes
+    from engramvault.knowledge.predicates import normalize_predicate, normalized_value, predicate_policy
+    import json
+
+    candidates_by_message = {}
+
+    def candidates(message_id, conversation_id, text):
+        if message_id not in candidates_by_message:
+            items = []
+            KnowledgeExtractor._collect_user_facts_and_decisions(
+                _strip_code_and_quotes(text), "", message_id, conversation_id, items
+            )
+            candidates_by_message[message_id] = items
+        return candidates_by_message[message_id]
+
+    records = conn.execute("""SELECT s.id,s.subject,s.predicate,s.object,s.source_message_id,s.source_conversation_id,m.content
+        FROM statements s JOIN messages m ON m.id=s.source_message_id AND m.conversation_id=s.source_conversation_id
+        WHERE s.statement_type='FACT' AND s.author='user' AND s.verification_status='PENDING' AND m.role='user'
+        AND s.notes IN ('Dichiarato dall''utente','Oggetto venduto/dismesso')""").fetchall()
+    for rid, subject, predicate, value, mid, cid, text in records:
+        if any(
+            c["kind"] == "FACT"
+            and c["subject"].casefold().strip() == subject.casefold().strip()
+            and normalize_predicate(c["predicate"]) == normalize_predicate(predicate)
+            and normalized_value(c["object"], predicate) == normalized_value(value, predicate)
+            for c in candidates(mid, cid, text)
+        ):
+            conn.execute(
+                "UPDATE statements SET verification_status='SOURCE_VERIFIED', verified_at=COALESCE(valid_from,strftime('%Y-%m-%dT%H:%M:%SZ','now')), verified_by='legacy_explicit_user_message' WHERE id=?",
+                (rid,),
+            )
+    # Legacy decisions had no author column; only an exact re-extraction of the user's chosen text qualifies.
+    decisions = conn.execute("""SELECT d.id,d.topic,d.decision_text,d.source_message_id,d.source_conversation_id,m.content
+        FROM decisions d JOIN messages m ON m.id=d.source_message_id AND m.conversation_id=d.source_conversation_id
+        WHERE d.status='ADOPTED' AND m.role='user' AND d.verification_status='PENDING'""").fetchall()
+    for rid, topic, text, mid, cid, message in decisions:
+        if any(
+            c["kind"] == "DECISION"
+            and c["topic"].strip().casefold() == topic.strip().casefold()
+            and c["decision_text"].strip().casefold() == text.strip().casefold()
+            for c in candidates(mid, cid, message)
+        ):
+            conn.execute(
+                "UPDATE decisions SET author='user',verification_status='SOURCE_VERIFIED', verified_at=COALESCE(decided_at,strftime('%Y-%m-%dT%H:%M:%SZ','now')), verified_by='legacy_explicit_user_message' WHERE id=?",
+                (rid,),
+            )
+    # Conflicting current legacy singleton/boolean groups are ambiguous, even if both values have evidence.
+    groups = {}
+    for (
+        rid,
+        subject,
+        predicate,
+        value,
+    ) in conn.execute("""SELECT id,subject,predicate,object FROM statements
+            WHERE statement_type='FACT' AND is_current=1 AND verification_status IN ('USER_CONFIRMED','SOURCE_VERIFIED')"""):
+        canonical = normalize_predicate(predicate)
+        if predicate_policy(canonical) in ("singleton", "boolean"):
+            group = groups.setdefault((subject.strip().casefold(), canonical), {})
+            group.setdefault(normalized_value(value, canonical), []).append(rid)
+    for values in groups.values():
+        if len(values) > 1:
+            conflict = json.dumps(
+                {
+                    "has_conflict": True,
+                    "conflict_type": "LEGACY_CONTRADICTION",
+                    "explanation": "Conflicting current values in the legacy vault require review",
+                }
+            )
+            conn.executemany(
+                "UPDATE statements SET verification_status='DISPUTED', verified_at=NULL, verified_by=NULL, conflict_json=? WHERE id=?",
+                [(conflict, rid) for ids in values.values() for rid in ids],
+            )
 
 
 MIGRATIONS: List[Migration] = [
@@ -127,7 +209,9 @@ def run_migrations(
                 conn.execute("ROLLBACK")
             except sqlite3.Error:
                 pass
-            logger.error("SQLite migration v%d (%s) failed and was rolled back", migration.version, migration.name)
+            logger.error(
+                "SQLite migration v%d (%s) failed and was rolled back", migration.version, migration.name
+            )
             raise
         finally:
             conn.isolation_level = prev_isolation

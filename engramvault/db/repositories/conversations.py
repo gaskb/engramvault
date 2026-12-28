@@ -45,11 +45,55 @@ class ConversationRepository:
             row = cur.fetchone()
             return dict(row) if row else None
 
+    @staticmethod
+    def _mark_changed_evidence_disputed(
+        conn: sqlite3.Connection, conv_id: str, message_ids: List[str]
+    ) -> None:
+        """Never leave a verified assertion linked to silently changed source text."""
+        timestamp = _utc_now_iso()
+        for kind, table in (("statement", "statements"), ("decision", "decisions")):
+            # Chunk the IN lists to stay within SQLite parameter limits on older installations.
+            for start in range(0, max(1, len(message_ids)), 500):
+                ids = message_ids[start : start + 500]
+                placeholders = ",".join("?" for _ in ids) or "NULL"
+                rows = conn.execute(
+                    f"""SELECT id, verification_status FROM {table}
+                    WHERE verification_status IN ('USER_CONFIRMED','SOURCE_VERIFIED','AUTHORIZED_AGENT')
+                    AND (source_message_id IN ({placeholders}) OR (source_conversation_id=? AND source_message_id IS NULL))""",
+                    (*ids, conv_id),
+                ).fetchall()
+                for row in rows:
+                    if kind == "statement":
+                        conn.execute(
+                            "UPDATE statements SET verification_status='DISPUTED', verified_at=NULL, verified_by=NULL, conflict_json=? WHERE id=?",
+                            (
+                                json.dumps(
+                                    {
+                                        "has_conflict": True,
+                                        "conflict_type": "SOURCE_CHANGED",
+                                        "explanation": "Original source message changed or was removed; review the evidence",
+                                    }
+                                ),
+                                row["id"],
+                            ),
+                        )
+                    else:
+                        conn.execute(
+                            "UPDATE decisions SET verification_status='DISPUTED', verified_at=NULL, verified_by=NULL WHERE id=?",
+                            (row["id"],),
+                        )
+                    conn.execute(
+                        """INSERT INTO verification_events(record_kind,record_id,action,reviewer,reviewed_at,previous_status,resulting_status)
+                        VALUES(?,?,'source_changed','sync',?,?,'DISPUTED')""",
+                        (kind, row["id"], timestamp, row["verification_status"]),
+                    )
+
     def update_with_chunks(
         self,
         conv_id: str,
         conv: NormalizedConversation,
         chunk_texts_with_vectors: List[Tuple[int, str, Optional[bytes]]],
+        append_only: bool = False,
     ) -> Dict[str, Any]:
         """
         Atomically updates an existing conversation in-place when new messages arrive.
@@ -57,6 +101,7 @@ class ConversationRepository:
         """
         content_hash = conv.compute_hash()
         with self._get_connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
             cur = conn.execute("SELECT metadata_json FROM conversations WHERE id = ?", (conv_id,))
             c_row = cur.fetchone()
             merged_meta: Dict[str, Any] = {}
@@ -69,11 +114,24 @@ class ConversationRepository:
                 merged_meta.update(conv.metadata)
 
             existing_msgs = conn.execute(
-                "SELECT id, sequence_order FROM messages WHERE conversation_id = ? ORDER BY sequence_order ASC",
+                "SELECT id, sequence_order, role, content FROM messages WHERE conversation_id = ? ORDER BY sequence_order ASC",
                 (conv_id,),
             ).fetchall()
             prev_count = len(existing_msgs)
             existing_by_seq = {int(r["sequence_order"]): r["id"] for r in existing_msgs}
+            changed_ids = [
+                r["id"]
+                for r in existing_msgs
+                if int(r["sequence_order"]) >= len(conv.messages)
+                or r["role"] != conv.messages[int(r["sequence_order"])].role
+                or r["content"] != conv.messages[int(r["sequence_order"])].text
+            ]
+            if changed_ids and append_only:
+                raise ValueError(
+                    "Agent uploads may append to existing conversations but cannot modify or remove evidence"
+                )
+            if changed_ids:
+                self._mark_changed_evidence_disputed(conn, conv_id, changed_ids)
 
             conn.execute(
                 "UPDATE conversations SET title = ?, content_hash = ?, metadata_json = ? WHERE id = ?",
@@ -89,16 +147,31 @@ class ConversationRepository:
             for idx, msg in enumerate(conv.messages):
                 if idx in existing_by_seq:
                     msg_id = existing_by_seq[idx]
-                    conn.execute(
-                        "UPDATE messages SET role = ?, content = ?, ts = ?, metadata_json = ? WHERE id = ?",
-                        (msg.role, msg.text, msg.ts, json.dumps(msg.metadata, ensure_ascii=False), msg_id),
-                    )
+                    if not append_only:
+                        conn.execute(
+                            "UPDATE messages SET role = ?, content = ?, ts = ?, metadata_json = ? WHERE id = ?",
+                            (
+                                msg.role,
+                                msg.text,
+                                msg.ts,
+                                json.dumps(msg.metadata, ensure_ascii=False),
+                                msg_id,
+                            ),
+                        )
                 else:
                     msg_id = str(uuid.uuid4())
                     conn.execute(
                         "INSERT INTO messages (id, conversation_id, role, content, ts, sequence_order, metadata_json) "
                         "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                        (msg_id, conv_id, msg.role, msg.text, msg.ts, idx, json.dumps(msg.metadata, ensure_ascii=False)),
+                        (
+                            msg_id,
+                            conv_id,
+                            msg.role,
+                            msg.text,
+                            msg.ts,
+                            idx,
+                            json.dumps(msg.metadata, ensure_ascii=False),
+                        ),
                     )
                 msg_id_map[idx] = msg_id
 
@@ -231,7 +304,15 @@ class ConversationRepository:
                 conn.execute(
                     "INSERT INTO messages (id, conversation_id, role, content, ts, sequence_order, metadata_json) "
                     "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                    (msg_id, conv_id, msg.role, msg.text, msg.ts, idx, json.dumps(msg.metadata, ensure_ascii=False)),
+                    (
+                        msg_id,
+                        conv_id,
+                        msg.role,
+                        msg.text,
+                        msg.ts,
+                        idx,
+                        json.dumps(msg.metadata, ensure_ascii=False),
+                    ),
                 )
 
             for chunk_idx, (seq_order, chunk_text, vec_blob) in enumerate(chunk_texts_with_vectors):
@@ -340,6 +421,9 @@ class ConversationRepository:
         """Deletes a conversation by ID, with cascading cleanup of messages, chunks, and FTS."""
         with self._get_connection() as conn:
             conn.execute("PRAGMA foreign_keys = ON;")
+            conn.execute("BEGIN IMMEDIATE")
+            message_ids = [row[0] for row in conn.execute("SELECT id FROM messages WHERE conversation_id=?", (conv_id,))]
+            self._mark_changed_evidence_disputed(conn, conv_id, message_ids)
             cur = conn.execute("DELETE FROM conversations WHERE id = ?", (conv_id,))
             conn.commit()
             return cur.rowcount > 0

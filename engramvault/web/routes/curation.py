@@ -198,7 +198,8 @@ def build_curation_router(db: Database, enricher: KnowledgeEnricher) -> APIRoute
 
         try:
             summary = await asyncio.to_thread(ingest_source, tmp_path, db, provider=provider,
-                                              extractor=KnowledgeExtractor(db, trusted_source=is_curator(request)))
+                                              extractor=KnowledgeExtractor(db, trusted_source=is_curator(request)),
+                                              append_only=not is_curator(request))
         except ValueError as ve:
             raise HTTPException(status_code=400, detail=str(ve))
         finally:
@@ -275,10 +276,19 @@ def build_curation_router(db: Database, enricher: KnowledgeEnricher) -> APIRoute
                 row = conn.execute("SELECT verification_status FROM statements WHERE id=?", (stmt_id,)).fetchone()
                 reactivate_verified = bool(row and row[0] in ("USER_CONFIRMED", "SOURCE_VERIFIED", "AUTHORIZED_AGENT"))
         if payload.statement_type == "FACT" or reactivate_verified:
+            if payload.is_current == 0 or payload.statement_type == "CLAIM":
+                raise HTTPException(status_code=400, detail="Confirm and archive/demote are separate actions")
             try:
                 db.verification.review("statement", stmt_id, "confirm")
             except LookupError as exc:
                 raise HTTPException(status_code=404, detail="Statement not found") from exc
+            except ValueError as exc:
+                raise HTTPException(status_code=409, detail=str(exc)) from exc
+            if payload.notes is None and payload.conflict_json is None:
+                return {"status": "success", "statement_id": stmt_id}
+            # The confirmation already applied the type/current transition atomically.
+            payload.statement_type = None
+            payload.is_current = None
         ok = db.update_statement(
             stmt_id=stmt_id,
             statement_type=payload.statement_type.upper() if payload.statement_type else None,
@@ -337,7 +347,8 @@ def build_curation_router(db: Database, enricher: KnowledgeEnricher) -> APIRoute
         return {"status": "success", "deleted_id": dec_id, "stats": db.get_stats()}
 
     @router.patch("/api/entities/{entity_id}", dependencies=[Depends(require_mutation_auth)])
-    def update_entity(entity_id: str, payload: UpdateEntityRequest):
+    def update_entity(entity_id: str, payload: UpdateEntityRequest, request: Request):
+        require_curator(request)
         ok = db.update_entity(
             entity_id=entity_id,
             name=payload.name,
@@ -401,7 +412,9 @@ def build_curation_router(db: Database, enricher: KnowledgeEnricher) -> APIRoute
         return enricher.get_status()
 
     @router.post("/api/enrich/start", dependencies=[Depends(require_mutation_auth)])
-    def start_enrichment(payload: EnrichStartRequest):
+    def start_enrichment(payload: EnrichStartRequest, request: Request):
+        if payload.rebuild:
+            require_curator(request)
         if enricher.is_running:
             return {"status": "already_running", "enrich_status": enricher.get_status()}
         enricher.start_background(limit=payload.limit, rebuild=payload.rebuild, delay=payload.delay)
@@ -419,7 +432,7 @@ def build_curation_router(db: Database, enricher: KnowledgeEnricher) -> APIRoute
         dups = await asyncio.to_thread(db.find_duplicate_entities, category=category, limit=limit)
         return {"status": "success", "count": len(dups), "duplicates": dups}
 
-    @router.post("/api/curation/entities/merge", dependencies=[Depends(require_mutation_auth)])
+    @router.post("/api/curation/entities/merge", dependencies=[Depends(require_curator)])
     async def merge_entities_endpoint(payload: MergeEntitiesRequest):
         try:
             res = await asyncio.to_thread(db.merge_entities, payload.source_id, payload.target_id)

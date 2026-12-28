@@ -270,6 +270,7 @@ class KnowledgeExtractor:
                         msg_id=cand["msg_id"],
                         conv_id=cand["conv_id"],
                         notes="Scelto come principale",
+                        explicit_ownership=False,
                     )
             elif kind == "CLAIM":
                 cat = guess_category(cand["subject"], db=self.db)
@@ -299,6 +300,7 @@ class KnowledgeExtractor:
         msg_id: str,
         conv_id: str,
         notes: str = "Dichiarato dall'utente",
+        explicit_ownership: bool = True,
     ):
         if not is_valid_entity_candidate(item):
             return
@@ -319,8 +321,8 @@ class KnowledgeExtractor:
             predicate="owned_by_user",
             object="true" if owned else "false",
             author="user",
-            verification_status="SOURCE_VERIFIED" if self.trusted_source else "PENDING",
-            verified_by="explicit_user_message" if self.trusted_source else None,
+            verification_status="SOURCE_VERIFIED" if self.trusted_source and explicit_ownership else "PENDING",
+            verified_by="explicit_user_message" if self.trusted_source and explicit_ownership else None,
             confidence=1.0,
             source_message_id=msg_id,
             source_conversation_id=conv_id,
@@ -331,8 +333,8 @@ class KnowledgeExtractor:
         )
         self.db.insert_statement(stmt, deduplicate=True)
 
+    @staticmethod
     def _collect_user_facts_and_decisions(
-        self,
         text: str,
         ts: str,
         msg_id: str,
@@ -345,7 +347,7 @@ class KnowledgeExtractor:
             text,
             re.IGNORECASE,
         )
-        if match_lists:
+        if match_lists and not re.search(r"\bnon\s+$", text[:match_lists.start()], re.IGNORECASE):
             items_str = match_lists.group(1)
             for item in split_items(items_str):
                 out.append(
@@ -369,6 +371,8 @@ class KnowledgeExtractor:
             re.IGNORECASE,
         )
         for m in pos_singles:
+            if re.search(r"\bnon\s+$", text[:m.start()], re.IGNORECASE):
+                continue
             raw_item = m.group(1).strip()
             for item in split_items(raw_item):
                 out.append(

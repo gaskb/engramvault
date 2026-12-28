@@ -239,6 +239,7 @@ class KnowledgeRepository:
         query: Optional[str] = None,
         limit: Optional[int] = None,
         offset: int = 0,
+        active_verified_only: bool = False,
     ) -> List[Dict[str, Any]]:
         with self._get_connection() as conn:
             sql = """
@@ -248,6 +249,8 @@ class KnowledgeRepository:
                 WHERE 1=1
             """
             params: List[Any] = []
+            if active_verified_only:
+                sql += " AND d.status IN ('ADOPTED', 'EVALUATING') AND d.verification_status IN ('USER_CONFIRMED', 'SOURCE_VERIFIED', 'AUTHORIZED_AGENT')"
             if status:
                 sql += " AND d.status = ?"
                 params.append(status.upper())

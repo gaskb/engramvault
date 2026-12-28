@@ -125,8 +125,7 @@ class ContextRepository:
         clean_cats: Optional[set[str]],
         max_decisions: int,
     ) -> List[Dict[str, Any]]:
-        all_decs = self._knowledge.get_decisions(limit=max_decisions * 2)
-        active = [d for d in all_decs if is_verified(d) and d.get("status") in ("ADOPTED", "EVALUATING")]
+        active = self._knowledge.get_decisions(limit=max_decisions * 2, active_verified_only=True)
         return _filter_decisions_by_categories(active, clean_cats)[:max_decisions]
 
     def _collect_query_context(
