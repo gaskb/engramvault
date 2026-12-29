@@ -1,4 +1,5 @@
 import asyncio
+import threading
 import logging
 import shutil
 import tempfile
@@ -38,6 +39,7 @@ from engramvault.ingest.watcher import DropFolderWatcher
 from engramvault.knowledge.enricher import KnowledgeEnricher
 from engramvault.knowledge.query_planner import QueryPlanner
 from engramvault.search.embeddings import reindex_database_embeddings
+from engramvault.search.reindex import index_status
 from engramvault.security.auth import (
     COOKIE_NAME,
     SESSION_MAX_AGE_SECONDS,
@@ -297,16 +299,30 @@ def create_app(db_path: Path | str = DEFAULT_DB_PATH) -> FastAPI:  # noqa: C901 
         db.set_setting("ui_language", new_lang)
         return {"status": "success", "lang": new_lang, "bundle": get_locale_bundle(new_lang)}
 
+    reindex_thread: Optional[threading.Thread] = None
+    reindex_lock = threading.Lock()
+
     @app.get("/api/embeddings/status")
-    async def get_embeddings_status():
-        return planner.searcher.embedder.get_status()
+    def get_embeddings_status():
+        data = index_status(db, planner.searcher.embedder)
+        data["worker_starting"] = bool(reindex_thread and reindex_thread.is_alive() and (not data["reindex"] or data["reindex"]["state"] != "running"))
+        return data
 
     @app.post("/api/embeddings/reindex", dependencies=[Depends(require_mutation_auth)])
-    async def reindex_embeddings():
-        res = await asyncio.to_thread(reindex_database_embeddings, db, planner.searcher.embedder)
-        planner.searcher._cached_matrix = None
-        planner.searcher._cached_count = 0
-        return res
+    def reindex_embeddings(background: bool = False):
+        nonlocal reindex_thread
+        if not background:
+            return reindex_database_embeddings(db, planner.searcher.embedder)
+        with reindex_lock:
+            if reindex_thread and reindex_thread.is_alive():
+                return {"status": "running", "index_status": get_embeddings_status()}
+            current = index_status(db, planner.searcher.embedder)
+            if current["reindex"] and current["reindex"]["state"] == "running":
+                return {"status": "running", "index_status": current}
+            reindex_thread = threading.Thread(target=reindex_database_embeddings,
+                args=(db, planner.searcher.embedder), daemon=True, name="embedding-reindex")
+            reindex_thread.start()
+        return {"status": "started", "index_status": get_embeddings_status()}
 
     @app.get("/api/jev/status")
     def get_jev_status():

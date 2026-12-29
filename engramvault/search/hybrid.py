@@ -1,10 +1,12 @@
 import logging
+import math
 import re
 import threading
 from typing import List, Dict, Any, Optional
 from engramvault.db.engine import Database
 from engramvault.search.embeddings import EmbeddingEngine, EMBEDDING_DIM
 from engramvault.config import RRF_K, BM25_WEIGHT, VEC_WEIGHT
+from engramvault.search.reindex import vector_search_allowed
 
 logger = logging.getLogger("engramvault.search.hybrid")
 
@@ -32,7 +34,9 @@ class HybridSearcher:
     def __init__(self, db: Database, embedder: Optional[EmbeddingEngine] = None):
         self.db = db
         self.embedder = embedder or EmbeddingEngine()
-        self._cache_lock = threading.Lock()
+        self._cache_lock = threading.RLock()
+        self._cached_space_id: Optional[str] = None
+        self._retrieval_local = threading.local()
         self._cached_chunk_ids: Optional[List[str]] = None
         self._cached_chunk_id_to_idx: Dict[str, int] = {}
         self._cached_provider_indices: Dict[str, Any] = {}
@@ -57,9 +61,14 @@ class HybridSearcher:
         except OSError:
             return None
 
-    def _ensure_vector_cache(self):
+    def _ensure_vector_cache(self, space_id: Optional[str] = None):
         """Loads and caches normalized vector matrix in RAM with cross-process invalidation."""
         if not HAS_NUMPY:
+            return
+        if space_id is None:
+            space = self.embedder.current_space()
+            space_id = space.identity if space else None
+        if space_id is None:
             return
 
         with self._cache_lock:
@@ -75,6 +84,7 @@ class HybridSearcher:
                 if (
                     self._cached_matrix is not None
                     and self._cached_epoch == current_epoch
+                    and self._cached_space_id == space_id
                     and not external_write
                     and current_file_sig == self._cached_file_sig
                 ):
@@ -86,14 +96,15 @@ class HybridSearcher:
                     SELECT c.id, c.embedding, conv.provider
                     FROM chunks c
                     JOIN conversations conv ON c.conversation_id = conv.id
-                    WHERE c.embedding IS NOT NULL
-                    """
+                    WHERE c.embedding IS NOT NULL AND c.embedding_space_id = ?
+                    """, (space_id,)
                 )
                 rows = cur.fetchall()
                 total = len(rows)
                 self._conn_data_versions = {conn_id: data_version}
                 self._cached_file_sig = current_file_sig
                 self._cached_epoch = current_epoch
+                self._cached_space_id = space_id
 
                 if not rows:
                     self._cached_chunk_ids = []
@@ -107,7 +118,7 @@ class HybridSearcher:
                 valid_rows = []
                 for r in rows:
                     blob = r[1]
-                    if blob and len(blob) == expected_blob_size:
+                    if blob and len(blob) == expected_blob_size and np.isfinite(np.frombuffer(blob, dtype="<f4")).all():
                         valid_rows.append(r)
                     else:
                         logger.warning(
@@ -140,7 +151,7 @@ class HybridSearcher:
                     for prov, idxs in provider_buckets.items()
                 }
                 raw_blobs = b"".join(r[1] for r in valid_rows)
-                self._cached_matrix = np.frombuffer(raw_blobs, dtype=np.float32).reshape((len(valid_rows), EMBEDDING_DIM))
+                self._cached_matrix = np.frombuffer(raw_blobs, dtype="<f4").reshape((len(valid_rows), EMBEDDING_DIM))
                 self._cached_count = total
 
     def search_bm25(
@@ -245,6 +256,7 @@ class HybridSearcher:
         selected_ids: List[str],
         scores_map: Dict[str, float],
         provider: Optional[str],
+        space_id: str,
     ) -> List[Dict[str, Any]]:
         placeholders = ",".join("?" for _ in selected_ids)
         sql = f"""
@@ -254,9 +266,9 @@ class HybridSearcher:
             FROM chunks c
             JOIN conversations conv ON c.conversation_id = conv.id
             JOIN messages m ON c.message_id = m.id
-            WHERE c.id IN ({placeholders})
+            WHERE c.id IN ({placeholders}) AND c.embedding_space_id=?
         """
-        params: List[Any] = list(selected_ids)
+        params: List[Any] = [*selected_ids, space_id]
         if provider:
             sql += " AND conv.provider = ?"
             params.append(provider)
@@ -278,22 +290,25 @@ class HybridSearcher:
         limit: int,
         candidate_ids: Optional[set[str]],
         provider: Optional[str],
+        space_id: str,
     ) -> Optional[List[Dict[str, Any]]]:
-        self._ensure_vector_cache()
-        if self._cached_matrix is None or not self._cached_chunk_ids:
-            return None
+        with self._cache_lock:
+            self._ensure_vector_cache(space_id)
+            if self._cached_matrix is None or not self._cached_chunk_ids:
+                return None
 
-        has_matches, eligible_indices = self._resolve_eligible_indices(provider, candidate_ids)
-        if not has_matches:
-            return []
+            has_matches, eligible_indices = self._resolve_eligible_indices(provider, candidate_ids)
+            if not has_matches:
+                return []
 
-        q_arr = np.array(q_vec, dtype=np.float32)
-        matrix = self._cached_matrix[eligible_indices] if eligible_indices is not None else self._cached_matrix
-        scores = matrix.dot(q_arr)
-        selected_ids, scores_map = self._select_top_scored_ids(scores, limit, eligible_indices)
-        if not selected_ids:
-            return []
-        return self._fetch_vector_chunk_details(selected_ids, scores_map, provider)
+            q_arr = np.array(q_vec, dtype=np.float32)
+            matrix = self._cached_matrix[eligible_indices] if eligible_indices is not None else self._cached_matrix
+            scores = matrix.dot(q_arr)
+            selected_ids, scores_map = self._select_top_scored_ids(scores, limit, eligible_indices)
+            if not selected_ids:
+                return []
+            return self._fetch_vector_chunk_details(selected_ids, scores_map, provider, space_id)
+
 
     def search_vector(
         self,
@@ -303,9 +318,24 @@ class HybridSearcher:
         provider: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
         q_vec = self.embedder.embed_text(query)
+        space = q_vec.space
+        if not space or q_vec.degraded and self.embedder.active_backend != "native":
+            self._set_retrieval_status("embedding_unavailable", space.identity if space else None)
+            return []
+        space_id = space.identity
+        with self.db.get_connection() as conn:
+            if not vector_search_allowed(conn, space_id):
+                self._set_retrieval_status("reindex_incomplete", space_id)
+                return []
+            if not conn.execute("SELECT 1 FROM chunks WHERE embedding_space_id=? AND length(embedding)=? LIMIT 1", (space_id, EMBEDDING_DIM*4)).fetchone():
+                self._set_retrieval_status("compatible_index_missing", space_id)
+                return []
+        self._set_retrieval_status("native_fallback" if q_vec.degraded else None, space_id, vector_available=True)
+        if limit <= 0 or candidate_ids == set():
+            return []
 
         if HAS_NUMPY:
-            numpy_res = self._search_vector_numpy(q_vec, limit, candidate_ids, provider)
+            numpy_res = self._search_vector_numpy(q_vec, limit, candidate_ids, provider, space_id)
             if numpy_res is not None:
                 return numpy_res
 
@@ -317,10 +347,11 @@ class HybridSearcher:
             FROM chunks c
             JOIN conversations conv ON c.conversation_id = conv.id
             JOIN messages m ON c.message_id = m.id
+            WHERE c.embedding_space_id=? AND length(c.embedding)=?
         """
-        params: List[Any] = []
+        params: List[Any] = [space_id, EMBEDDING_DIM*4]
         if provider:
-            sql += " WHERE conv.provider = ?"
+            sql += " AND conv.provider = ?"
             params.append(provider)
 
         scored_items = []
@@ -328,7 +359,7 @@ class HybridSearcher:
             cur = conn.execute(sql, params)
             for row in cur:
                 cid = row["id"]
-                if candidate_ids and cid not in candidate_ids:
+                if candidate_ids is not None and cid not in candidate_ids:
                     continue
 
                 blob = row["embedding"]
@@ -336,6 +367,8 @@ class HybridSearcher:
                     continue
 
                 doc_vec = self.embedder.blob_to_vector(blob)
+                if len(doc_vec) != EMBEDDING_DIM or not all(math.isfinite(value) for value in doc_vec):
+                    continue
                 sim = self.embedder.cosine_similarity(q_vec, doc_vec)
                 if sim > 0.05:
                     item = dict(row)
@@ -349,6 +382,13 @@ class HybridSearcher:
             item["vector_rank"] = idx + 1
             results.append(item)
         return results
+
+    def _set_retrieval_status(self, reason: Optional[str], space_id: Optional[str], vector_available: bool = False) -> None:
+        self._retrieval_local.status = {"mode": "hybrid" if vector_available else "bm25", "degraded": bool(reason),
+                                        "reason": reason, "space_id": space_id}
+
+    def retrieval_status(self) -> dict:
+        return getattr(self._retrieval_local, "status", {"mode": "bm25", "degraded": False, "reason": None})
 
     def hybrid_search(
         self,

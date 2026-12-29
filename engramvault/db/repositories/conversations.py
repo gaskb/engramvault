@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from engramvault.adapters.base import NormalizedConversation
+from engramvault.embedding_space import register_embedding
 
 logger = logging.getLogger("engramvault.db.conversations")
 
@@ -186,9 +187,9 @@ class ConversationRepository:
                 chunk_id = str(uuid.uuid4())
                 target_msg_id = msg_id_map.get(seq_order, msg_id_map.get(0, conv_id))
                 conn.execute(
-                    "INSERT INTO chunks (id, message_id, conversation_id, chunk_index, chunk_text, embedding) "
-                    "VALUES (?, ?, ?, ?, ?, ?)",
-                    (chunk_id, target_msg_id, conv_id, chunk_idx, chunk_text, vec_blob),
+                    "INSERT INTO chunks (id, message_id, conversation_id, chunk_index, chunk_text, embedding, embedding_space_id) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (chunk_id, target_msg_id, conv_id, chunk_idx, chunk_text, vec_blob, register_embedding(conn, vec_blob)),
                 )
 
             conn.commit()
@@ -319,9 +320,9 @@ class ConversationRepository:
                 chunk_id = str(uuid.uuid4())
                 target_msg_id = msg_id_map.get(seq_order, msg_id_map.get(0, conv_id))
                 conn.execute(
-                    "INSERT INTO chunks (id, message_id, conversation_id, chunk_index, chunk_text, embedding) "
-                    "VALUES (?, ?, ?, ?, ?, ?)",
-                    (chunk_id, target_msg_id, conv_id, chunk_idx, chunk_text, vec_blob),
+                    "INSERT INTO chunks (id, message_id, conversation_id, chunk_index, chunk_text, embedding, embedding_space_id) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (chunk_id, target_msg_id, conv_id, chunk_idx, chunk_text, vec_blob, register_embedding(conn, vec_blob)),
                 )
 
             conn.commit()
