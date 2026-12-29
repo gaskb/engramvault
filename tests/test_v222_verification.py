@@ -202,7 +202,7 @@ def test_provider_synthesis_only_receives_trusted_positive_inventory(tmp_path):
         def is_configured(self):
             return True
 
-        def synthesize_answer(self, query, facts, chunks, lang):
+        def synthesize_answer(self, query, facts, chunks, lang, evidence=None, context_omitted=0):
             assert [item["subject"] for item in facts] == ["Desktop"]
             return "Desktop"
 

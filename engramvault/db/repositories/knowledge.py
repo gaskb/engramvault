@@ -166,6 +166,7 @@ class KnowledgeRepository:
         limit: Optional[int] = None,
         offset: int = 0,
         trusted_only: bool = False,
+        subject: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
         with self._get_connection() as conn:
             query = """
@@ -179,6 +180,9 @@ class KnowledgeRepository:
             params: List[Any] = []
             if trusted_only:
                 query += " AND " + trusted_fact_sql()
+            if subject is not None:
+                query += " AND LOWER(TRIM(s.subject)) = LOWER(TRIM(?))"
+                params.append(subject)
             if entity_id:
                 query += " AND s.entity_id = ?"
                 params.append(entity_id)

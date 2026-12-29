@@ -19,6 +19,8 @@ from engramvault.web.app import create_app
 
 def test_query_planner_exposes_llm_error_on_fallback(tmp_path):
     db = Database(tmp_path / "llm_err_query.db")
+    conv = NormalizedConversation(assistant="claude", external_ref="audio", title="Scheda audio", date="2026-01-01", messages=[NormalizedMessage(role="user", text="Uso una scheda audio")])
+    db.insert_conversation_with_chunks(conv, [(0, "Uso una scheda audio", None)])
     fake_llm = MagicMock()
     fake_llm.provider_name = "deepseek"
     fake_llm.is_configured.return_value = True

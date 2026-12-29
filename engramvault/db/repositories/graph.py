@@ -77,12 +77,13 @@ class GraphRepository:
             return []
         placeholders = ",".join("?" for _ in entity_ids)
         sql = f"""
-            SELECT r.id, r.relation_type,
+            SELECT r.id, r.relation_type, r.source_message_id, m.conversation_id AS source_conversation_id,
                    r.from_entity_id, e1.name AS from_name, e1.category AS from_category,
                    r.to_entity_id, e2.name AS to_name, e2.category AS to_category
             FROM relations r
             JOIN entities e1 ON r.from_entity_id = e1.id
             JOIN entities e2 ON r.to_entity_id = e2.id
+            LEFT JOIN messages m ON m.id = r.source_message_id
             WHERE r.from_entity_id IN ({placeholders}) OR r.to_entity_id IN ({placeholders})
             ORDER BY r.rowid DESC
             LIMIT ?

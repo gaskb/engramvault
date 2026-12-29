@@ -1,33 +1,71 @@
-"""Local retrieval evaluation benchmark (Recall@K, MRR, p50/p95 latency) (Issue #26)."""
+"""Retrieval evaluation with explicit relevance sets and deduplicated ranks."""
 
 import time
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, Optional, Sequence, Tuple
 
 from engramvault.db.engine import Database
 from engramvault.search.hybrid import HybridSearcher
 
 
-def _is_hit(result: Dict[str, Any], case: Dict[str, Any]) -> bool:
-    expected_conv_ids = set(case.get("expected_conversation_ids") or [])
-    if expected_conv_ids and result.get("conversation_id") in expected_conv_ids:
-        return True
-
-    expected_subs = [s.lower() for s in (case.get("expected_substrings") or []) if s]
-    if expected_subs:
-        haystack = f"{result.get('conv_title') or ''} {result.get('chunk_text') or ''}".lower()
-        if any(sub in haystack for sub in expected_subs):
-            return True
-
-    return False
-
-
-def _percentile(values: List[float], pct: float) -> float:
+def _percentile(values: list[float], pct: float) -> float:
     if not values:
         return 0.0
     ordered = sorted(values)
-    idx = int(round((pct / 100.0) * (len(ordered) - 1)))
-    idx = max(0, min(idx, len(ordered) - 1))
-    return round(ordered[idx], 2)
+    index = round((pct / 100) * (len(ordered) - 1))
+    return round(ordered[index], 2)
+
+
+def _case_relevance(case: dict) -> tuple[str, set, list[str], bool]:
+    """Explicit IDs take precedence over the legacy substring heuristic."""
+    conv_ids = case.get("expected_conversation_ids")
+    chunk_ids = case.get("expected_chunk_ids")
+    if conv_ids is not None and chunk_ids is not None:
+        raise ValueError("Choose either conversation or chunk relevance IDs for each query")
+    unit = case.get("unit") or ("conversation" if conv_ids is not None else "chunk")
+    if unit not in ("conversation", "chunk"):
+        raise ValueError("Retrieval unit must be conversation or chunk")
+    if (conv_ids is not None and unit != "conversation") or (chunk_ids is not None and unit != "chunk"):
+        raise ValueError("Relevance ID type must agree with retrieval unit")
+    ids = conv_ids if conv_ids is not None else chunk_ids
+    substrings = case.get("expected_substrings") or []
+    for field in (ids, substrings):
+        if field is not None and (
+            not isinstance(field, list) or not all(isinstance(value, str) for value in field)
+        ):
+            raise ValueError("Relevance labels must be arrays of strings")
+    return unit, set(ids or []), [value.casefold() for value in substrings if value], ids is not None
+
+
+def score_results(results: Sequence[dict], case: dict, k_values: Tuple[int, ...]) -> dict:
+    unit, relevant, substrings, explicit = _case_relevance(case)
+    field = "conversation_id" if unit == "conversation" else "id"
+    seen = set()
+    ranked = []
+    for row in results:
+        identifier = row.get(field)
+        if not identifier or identifier in seen:
+            continue
+        seen.add(identifier)
+        if explicit:
+            hit = identifier in relevant
+        else:
+            text = f"{row.get('conv_title') or ''} {row.get('chunk_text') or ''}".casefold()
+            hit = any(value in text for value in substrings)
+        ranked.append(hit)
+    first = next((rank for rank, hit in enumerate(ranked, 1) if hit), None)
+    return {
+        "unit": unit,
+        "relevance": "explicit_ids" if explicit else "legacy_substrings",
+        "relevant_count": len(relevant) if explicit else None,
+        "first_hit_rank": first,
+        "reciprocal_rank": 1 / first if first else 0.0,
+        "results_count": len(ranked),
+        **{f"hit_rate@{k}": float(any(ranked[:k])) for k in k_values},
+        **{
+            f"recall@{k}": sum(ranked[:k]) / len(relevant) if explicit and relevant else None
+            for k in k_values
+        },
+    }
 
 
 def evaluate_retrieval(
@@ -35,72 +73,88 @@ def evaluate_retrieval(
     golden_cases: Sequence[Dict[str, Any]],
     k_values: Tuple[int, ...] = (5, 10),
     searcher: Optional[HybridSearcher] = None,
+    modes: tuple[str, ...] = ("bm25", "vector", "hybrid"),
+    repeats: int = 1,
+    cold_cache: bool = False,
 ) -> Dict[str, Any]:
-    """
-    Evaluates BM25, Vector, and Hybrid RRF retrieval against a golden set of queries.
-    Returns Recall@K, MRR, latency (avg/p50/p95), and per-query diagnostics for each mode.
-    """
+    """Macro-averaged recall excludes cases with unknown or empty relevance sets."""
+    if not k_values or any(type(k) is not int or not 1 <= k <= 50 for k in k_values):
+        raise ValueError("K values must be integers between 1 and 50")
+    if not 1 <= repeats <= 20:
+        raise ValueError("Repeats must be between 1 and 20")
     srch = searcher or HybridSearcher(db)
-    max_k = max(k_values) if k_values else 10
-    modes = {
-        "bm25": lambda q, prov: srch.search_bm25(q, limit=max_k, provider=prov),
-        "vector": lambda q, prov: srch.search_vector(q, limit=max_k, provider=prov),
-        "hybrid": lambda q, prov: srch.hybrid_search(q, limit=max_k, provider=prov),
+    searches = {
+        "bm25": srch.search_bm25,
+        "vector": srch.search_vector,
+        "hybrid": srch.hybrid_search,
     }
-
-    summary: Dict[str, Any] = {
+    for case in golden_cases:
+        _case_relevance(case)
+    summary = {
         "total_queries": len(golden_cases),
         "k_values": list(k_values),
+        "repeats": repeats,
         "modes": {},
     }
 
-    for mode_name, fn in modes.items():
-        latencies_ms: List[float] = []
-        reciprocal_ranks: List[float] = []
-        recall_hits: Dict[int, int] = {k: 0 for k in k_values}
-        per_query: List[Dict[str, Any]] = []
-
-        for case in golden_cases:
+    for name in modes:
+        search = searches[name]
+        diagnostics = []
+        degraded_queries = 0
+        cold = []
+        warm = []
+        for index, case in enumerate(golden_cases):
             query = (case.get("query") or "").strip()
-            provider = case.get("provider")
-            t0 = time.perf_counter()
-            results = fn(query, provider) if query else []
-            elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
-            latencies_ms.append(elapsed_ms)
-
-            first_hit_rank: Optional[int] = None
-            for rank, item in enumerate(results, start=1):
-                if _is_hit(item, case):
-                    first_hit_rank = rank
-                    break
-
-            rr = (1.0 / first_hit_rank) if first_hit_rank else 0.0
-            reciprocal_ranks.append(rr)
-
-            for k in k_values:
-                if first_hit_rank is not None and first_hit_rank <= k:
-                    recall_hits[k] += 1
-
-            per_query.append(
-                {
-                    "query": query,
-                    "first_hit_rank": first_hit_rank,
-                    "reciprocal_rank": round(rr, 4),
-                    "latency_ms": elapsed_ms,
-                    "results_count": len(results),
-                }
-            )
-
-        n = len(golden_cases) or 1
-        metrics: Dict[str, Any] = {
-            f"recall@{k}": round(recall_hits[k] / n, 4) for k in k_values
-        }
-        metrics["mrr"] = round(sum(reciprocal_ranks) / n, 4)
-        metrics["latency_avg_ms"] = round(sum(latencies_ms) / n, 2) if latencies_ms else 0.0
-        metrics["latency_p50_ms"] = _percentile(latencies_ms, 50)
-        metrics["latency_p95_ms"] = _percentile(latencies_ms, 95)
-        metrics["per_query"] = per_query
-
-        summary["modes"][mode_name] = metrics
-
+            limit = 50 if _case_relevance(case)[0] == "conversation" else max(k_values)
+            current = HybridSearcher(db, srch.embedder) if cold_cache else srch
+            if cold_cache:
+                search = {
+                    "bm25": current.search_bm25,
+                    "vector": current.search_vector,
+                    "hybrid": current.hybrid_search,
+                }[name]
+            for repeat in range(repeats):
+                started = time.perf_counter()
+                results = search(query, limit=limit, provider=case.get("provider")) if query else []
+                elapsed = (time.perf_counter() - started) * 1000
+                retrieval = current.retrieval_status() if query and name != "bm25" else None
+                if retrieval and retrieval.get("degraded"):
+                    degraded_queries += 1
+                (cold if repeat == 0 and (cold_cache or index == 0) else warm).append(elapsed)
+                if repeat == 0:
+                    diagnostics.append(
+                        {
+                            "query": query,
+                            "latency_ms": round(elapsed, 2),
+                            "retrieval": retrieval,
+                            **score_results(results, case, k_values),
+                        }
+                    )
+        metrics = {}
+        for k in k_values:
+            for metric in (f"hit_rate@{k}", f"recall@{k}"):
+                values = [row[metric] for row in diagnostics if row[metric] is not None]
+                metrics[metric] = round(sum(values) / len(values), 4) if values else None
+        latencies = cold + warm
+        n = len(diagnostics)
+        metrics.update(
+            {
+                "degraded_queries": degraded_queries,
+                "recall_queries": sum(
+                    row["relevant_count"] is not None and row["relevant_count"] > 0
+                    for row in diagnostics
+                ),
+                "mrr": round(sum(row["reciprocal_rank"] for row in diagnostics) / n, 4) if n else None,
+                "latency_avg_ms": round(sum(latencies) / len(latencies), 2) if latencies else 0.0,
+                "latency_p50_ms": _percentile(latencies, 50),
+                "latency_p95_ms": _percentile(latencies, 95),
+                "first_query_ms": round(cold[0], 2) if cold else None,
+                "cold_p50_ms": _percentile(cold, 50),
+                "cold_p95_ms": _percentile(cold, 95),
+                "subsequent_p50_ms": _percentile(warm, 50),
+                "subsequent_p95_ms": _percentile(warm, 95),
+                "per_query": diagnostics,
+            }
+        )
+        summary["modes"][name] = metrics
     return summary

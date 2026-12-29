@@ -29,6 +29,7 @@ class KnowledgeSearchRepository:
         limit: int = 15,
         category: Optional[str] = None,
         provider: Optional[str] = None,
+        include_historical: bool = False,
     ) -> Dict[str, Any]:
         raw_tokens = re.findall(r"\b[\w\-\.]{2,}\b", (query or "").lower())
         tokens = [t for t in raw_tokens if t not in _STOPWORDS]
@@ -44,11 +45,11 @@ class KnowledgeSearchRepository:
             decisions: List[Dict[str, Any]] = []
 
             if fts_expr:
-                statements = self._search_statements_fts(conn, fts_expr, limit, category, provider)
+                statements = self._search_statements_fts(conn, fts_expr, limit, category, provider, include_historical)
                 decisions = self._search_decisions_fts(conn, fts_expr, limit, provider)
 
             if not statements:
-                statements = self._search_statements_like(conn, tokens, limit, category, provider)
+                statements = self._search_statements_like(conn, tokens, limit, category, provider, include_historical)
 
             if not decisions:
                 decisions = self._search_decisions_like(conn, tokens, limit, provider)
@@ -82,6 +83,7 @@ class KnowledgeSearchRepository:
         limit: int,
         category: Optional[str],
         provider: Optional[str],
+        include_historical: bool = False,
     ) -> List[Dict[str, Any]]:
         try:
             sql = """
@@ -91,9 +93,11 @@ class KnowledgeSearchRepository:
                 JOIN statements s ON s.id = f.id
                 LEFT JOIN entities e ON s.entity_id = e.id
                 LEFT JOIN conversations c ON s.source_conversation_id = c.id
-                WHERE statements_fts MATCH ? AND s.is_current = 1 AND s.verification_status <> 'REJECTED'
+                WHERE statements_fts MATCH ? AND s.verification_status <> 'REJECTED'
             """
             params: List[Any] = [fts_expr]
+            if not include_historical:
+                sql += " AND s.is_current = 1"
             if category:
                 sql += " AND LOWER(e.category) = LOWER(?)"
                 params.append(category)
@@ -140,6 +144,7 @@ class KnowledgeSearchRepository:
         limit: int,
         category: Optional[str],
         provider: Optional[str],
+        include_historical: bool = False,
     ) -> List[Dict[str, Any]]:
         sql = """
             SELECT s.*, e.name AS entity_name, e.category AS entity_category,
@@ -147,9 +152,11 @@ class KnowledgeSearchRepository:
             FROM statements s
             LEFT JOIN entities e ON s.entity_id = e.id
             LEFT JOIN conversations c ON s.source_conversation_id = c.id
-            WHERE s.is_current = 1 AND s.verification_status <> 'REJECTED'
+            WHERE s.verification_status <> 'REJECTED'
         """
         params: List[Any] = []
+        if not include_historical:
+            sql += " AND s.is_current = 1"
         if category:
             sql += " AND LOWER(e.category) = LOWER(?)"
             params.append(category)
