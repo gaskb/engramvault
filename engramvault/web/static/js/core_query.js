@@ -127,14 +127,16 @@
             return String(val || '').replace(/[^A-Za-z0-9_-]/g, '');
         }
 
-        function renderMarkdown(mdText, sources = [], facts = []) {
+        function renderMarkdown(mdText, sources = [], facts = [], evidence = []) {
             if (!mdText) return '';
 
             // Build map of conversation titles to conversation IDs
-            const convMap = {};
+            const convMap = Object.create(null);
+            const allowedIds = new Set((evidence || []).map(row => row.conversation_id).filter(Boolean));
             (sources || []).forEach(s => {
                 if (s.conv_title && s.conversation_id) {
                     convMap[s.conv_title.toLowerCase().trim()] = s.conversation_id;
+                    allowedIds.add(s.conversation_id);
                 }
             });
             (facts || []).forEach(f => {
@@ -142,6 +144,7 @@
                 const cid = f.source_conversation_id;
                 if (title && cid) {
                     convMap[title.toLowerCase().trim()] = cid;
+                    allowedIds.add(cid);
                 }
             });
 
@@ -175,27 +178,28 @@
                     }
 
                     if (convId) {
+                        if (!allowedIds.has(convId) || safeDomId(convId) !== convId) return escapeHtml(text);
                         const cleanId = safeDomId(convId);
-                        return `<a href="javascript:void(0)" onclick="openModal('${cleanId}')" class="citation-link" title="Fai clic per aprire la chat originale">${svgIcon('file-text', 'w-3 h-3 text-slate-400')} <span>${escapeHtml(text)}</span> <span class="opacity-70">${svgIcon('arrow-right', 'w-2.5 h-2.5')}</span></a>`;
+                        return `<a href="#conv-${cleanId}" class="citation-link" title="Fai clic per aprire la chat originale">${svgIcon('file-text', 'w-3 h-3 text-slate-400')} <span>${escapeHtml(text)}</span> <span class="opacity-70">${svgIcon('arrow-right', 'w-2.5 h-2.5')}</span></a>`;
                     }
                     return `<a href="${safeHref(href)}" target="_blank" rel="noopener noreferrer">${escapeHtml(text)}</a>`;
                 };
 
                 try {
                     const rawHtml = marked.parse(processed, { renderer: renderer, gfm: true, breaks: true });
-                    return DOMPurify.sanitize(rawHtml, { ADD_ATTR: ['target', 'onclick'] });
+                    return DOMPurify.sanitize(rawHtml, { ADD_ATTR: ['target'], FORBID_TAGS: ['img', 'iframe', 'object', 'embed', 'audio', 'video', 'source', 'track', 'style'], FORBID_ATTR: ['style'] });
                 } catch (err) {
                     console.warn('Marked parse error, using fallback:', err);
                 }
             }
 
             // Fallback parser if CDN is unreachable
-            return fallbackParseMarkdown(processed, convMap);
+            return fallbackParseMarkdown(processed, allowedIds);
         }
 
-        function fallbackParseMarkdown(text, convMap = {}) {
+        function fallbackParseMarkdown(text, allowedIds = new Set()) {
             let html = text
-                .replace(/&/g, '&amp;')
+                .replace(/&(?!#(?:[0-9]+|x[0-9a-f]+);)/gi, '&amp;')
                 .replace(/</g, '&lt;')
                 .replace(/>/g, '&gt;');
 
@@ -212,8 +216,8 @@
             html = html.replace(/\*(.*?)\*/gim, '<em>$1</em>');
 
             // Links with #conv- (strictly sanitize ID characters)
-            html = html.replace(/\[(.*?)\]\(#conv-([A-Za-z0-9_-]+)\)/gim, '<a href="javascript:void(0)" onclick="openModal(\'$2\')" class="citation-link" title="Apri conversazione">' + svgIcon('file-text', 'w-3 h-3 text-slate-400') + ' <span>$1</span> <span class="opacity-70">' + svgIcon('arrow-right', 'w-2.5 h-2.5') + '</span></a>');
-            html = html.replace(/\[(.*?)\]\((https?:\/\/.*?)\)/gim, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+            html = html.replace(/\[(.*?)\]\(#conv-([A-Za-z0-9_-]+)\)/gim, (match, label, id) => allowedIds.has(id) ? `<a href="#conv-${id}" class="citation-link">${label}</a>` : label);
+            html = html.replace(/\[(.*?)\]\((https?:\/\/.*?)\)/gim, (match, label, href) => `<a href="${escapeHtml(safeHref(href))}" target="_blank" rel="noopener noreferrer">${label}</a>`);
 
             // Unordered list items
             html = html.replace(/^\s*[-•]\s+(.*$)/gim, '<li>$1</li>');
@@ -267,7 +271,7 @@
                 const retrievalWarning = data.retrieval?.degraded ? `<div class="mb-3 p-3 rounded-xl text-xs" style="background:var(--md-surface-container);color:var(--md-on-surface)">${escapeHtml(tr('retrieval_degraded', 'Semantic search degraded'))}: ${escapeHtml(tr('embedding_reason_' + data.retrieval.reason, data.retrieval.reason || ''))}</div>` : '';
                 llmWarningBanner += retrievalWarning;
                 if (data.answer) {
-                    document.getElementById('query-answer-content').innerHTML = llmWarningBanner + renderMarkdown(data.answer, data.sources, data.facts);
+                    document.getElementById('query-answer-content').innerHTML = llmWarningBanner + renderMarkdown(data.answer, data.sources, data.facts, data.evidence);
                 } else if (data.results) {
                     let html = `### Trovati ${data.results.length} passaggi pertinenti:\n\n`;
                     data.results.forEach((h, idx) => {
@@ -276,6 +280,20 @@
                     });
                     document.getElementById('query-answer-content').innerHTML = llmWarningBanner + renderMarkdown(html, data.results, []);
                 }
+
+                const allowedCitations = new Set([
+                    ...(data.evidence || []).map(row => row.conversation_id),
+                    ...(data.sources || data.results || []).map(row => row.conversation_id),
+                    ...(data.facts || []).map(row => row.source_conversation_id)
+                ].filter(Boolean));
+                const answerContent = document.getElementById('query-answer-content');
+                answerContent.onclick = event => {
+                    const link = event.target.closest('a[href^="#conv-"]');
+                    if (!link) return;
+                    event.preventDefault();
+                    const id = link.getAttribute('href').slice(6);
+                    if (allowedCitations.has(id)) openModal(id);
+                };
 
                 const sources = data.sources || data.results || [];
                 const srcContainer = document.getElementById('query-sources-container');

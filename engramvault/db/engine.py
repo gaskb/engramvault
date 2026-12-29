@@ -215,6 +215,7 @@ class Database:
         limit: Optional[int] = None,
         offset: int = 0,
         trusted_only: bool = False,
+        subject: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
         return self._knowledge.get_statements(
             entity_id=entity_id,
@@ -226,6 +227,7 @@ class Database:
             limit=limit,
             offset=offset,
             trusted_only=trusted_only,
+            subject=subject,
         )
 
     def get_entities_with_statements(self, category: Optional[str] = None) -> List[Dict[str, Any]]:
@@ -448,8 +450,9 @@ class Database:
         limit: int = 15,
         category: Optional[str] = None,
         provider: Optional[str] = None,
+        include_historical: bool = False,
     ) -> Dict[str, Any]:
-        return self._search.search(query=query, limit=limit, category=category, provider=provider)
+        return self._search.search(query=query, limit=limit, category=category, provider=provider, include_historical=include_historical)
 
     def build_agent_context(
         self,

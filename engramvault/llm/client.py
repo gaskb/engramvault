@@ -82,6 +82,7 @@ class LLMClient:
         chunks: List[Dict[str, Any]],
         lang: str = "en",
         evidence: Optional[List[Dict[str, Any]]] = None,
+        context_omitted: int = 0,
     ) -> Optional[str]:
         """
         Synthesizes an answer using the configured AI provider given retrieved facts and chunks.
@@ -120,7 +121,7 @@ class LLMClient:
                 "conflicts, pending claims and absent evidence. Cite the supplied citation IDs and "
                 "only use #conv links for supplied conversation IDs. Do not invent citations."
             )
-            user_content = f"USER QUESTION:\n{query}\n\nARCHIVED EVIDENCE (JSON DATA):\n{serialize_evidence(evidence)}"
+            user_content = f"USER QUESTION:\n{query}\n\nARCHIVED EVIDENCE (JSON DATA; omitted records: {context_omitted}):\n{serialize_evidence(evidence)}"
         messages = [
             {"role": "user", "content": user_content}
         ]
