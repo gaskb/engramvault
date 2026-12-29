@@ -1,21 +1,22 @@
-# EngramVault — AI Memory Vault (`engramvault.net` · `engramvault.dev`) — v2.23.0
+# EngramVault — AI Memory Vault (`engramvault.net` · `engramvault.dev`) — v2.24.0
 
 > **Vault personale e self-hosted per conversazioni AI, Knowledge Graph epistemico (`FACT` / `CLAIM` / `DECISION`), Motore di ricerca ibrida e Server MCP nativo per Agenti AI.**
 >
 > *Un punto centralizzato, leggero e intelligente per memorizzare, indicizzare e distillare conoscenza da migliaia di conversazioni con diverse AI (ChatGPT, Claude, Claude Code, Google Antigravity, Gemini, OpenWebUI/Ollama, Markdown).*
 
-[![Versione](https://img.shields.io/badge/EngramVault-v2.23.0-emerald.svg)](https://engramvault.net)
+[![Versione](https://img.shields.io/badge/EngramVault-v2.24.0-emerald.svg)](https://engramvault.net)
 [![REST API](https://img.shields.io/badge/REST_API-v1-teal.svg)](#agent-api--server-mcp-nativo)
 [![MCP Ready](https://img.shields.io/badge/MCP-2.0-indigo.svg)](#agent-api--server-mcp-nativo)
 [![Licenza: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![CI](https://github.com/gaskb/engramvault/actions/workflows/ci.yml/badge.svg)](https://github.com/gaskb/engramvault/actions)
 
-[🇬🇧 English](README.md) · **Italiano** · [📜 Changelog Completo (v2.0.0 → v2.23.0)](CHANGELOG.md)
+[🇬🇧 English](README.md) · **Italiano** · [📜 Changelog Completo (v2.0.0 → v2.24.0)](CHANGELOG.md)
 
 ---
 
-## ✨ Novità Recenti (`v2.16` → `v2.23`)
+## ✨ Novità Recenti (`v2.16` → `v2.24`)
 
+- **Sintesi basata sulle evidenze e valutazione retrieval (v2.24, #48–#50)**: Contesto condiviso e limitato con fatti verificati, dati storici/in attesa/conflittuali, decisioni, relazioni con provenienza ed estratti. Le risposte espongono ID delle evidenze e conversazioni sorgente; citazioni non valide del provider attivano la sintesi locale. Configurare `ENGRAMVAULT_SYNTHESIS_CONTEXT_TOKENS` (default 8192, 1024–32768; budget conservativo in byte UTF-8). [Benchmark bilingue riproducibile e risultati misurati](benchmarks/README.md).
 - **Integrità degli embedding (v2.23, #45–#47)**: Provenienza per modello, ricerca lessicale durante i guasti del backend denso e reindicizzazione riprendibile nei Settings. Dopo la migrazione i vettori esistenti hanno provenienza sconosciuta; avviare Reindex per ricostruirli. API in background: `POST /api/embeddings/reindex?background=true`, progresso: `GET /api/embeddings/status`. Impostare `ENGRAMVAULT_EMBEDDING_REVISION` se un modello remoto cambia senza cambiare nome.
 - **Conoscenza verificata (`v2.22`, #39–#44)**: Stato di verifica indipendente, revisione tracciabile nella Review Queue esistente, proposte degli agenti, conflitti secondo la semantica dei predicati e sostituzione atomica dei fatti.
 
