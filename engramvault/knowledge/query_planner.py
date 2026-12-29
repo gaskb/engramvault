@@ -7,7 +7,13 @@ from engramvault.llm.client import LLMClient
 from engramvault.llm.jev import JevSystemOneEngine
 from engramvault.search.hybrid import HybridSearcher
 from engramvault.knowledge.predicates import positive_ownership
-from engramvault.knowledge.synthesis_context import assemble_context, render_local_context
+from engramvault.knowledge.synthesis_context import (
+    MAX_QUERY_LENGTH,
+    assemble_context,
+    has_search_terms,
+    render_local_context,
+    valid_citations,
+)
 
 
 class QueryPlanner:
@@ -71,7 +77,9 @@ class QueryPlanner:
 
         if any(w in q_lower for w in ("decision", "deciso", "scelt", "choice")):
             decisions = self.db.get_decisions()
-            header = "### Registro delle Decisioni Personali:" if is_it else "### Personal Decision Registry:"
+            header = (
+                "### Registro delle Decisioni Personali:" if is_it else "### Personal Decision Registry:"
+            )
             summary_lines = [header]
             for d in decisions:
                 summary_lines.append(
@@ -81,7 +89,11 @@ class QueryPlanner:
 
         elif any(w in q_lower for w in ("timeline", "cambiato", "setup", "evolution", "cronologia")):
             timeline = self.db.get_timeline()
-            header = "### Cronologia e Cambiamenti di Stato:" if is_it else "### Chronological Timeline & State Changes:"
+            header = (
+                "### Cronologia e Cambiamenti di Stato:"
+                if is_it
+                else "### Chronological Timeline & State Changes:"
+            )
             summary_lines = [header]
             for ev in timeline:
                 dt = (ev.get("event_date") or "")[:10] or "N/A"
@@ -90,11 +102,17 @@ class QueryPlanner:
                     if is_it
                     else (" (Current)" if ev.get("is_current") else " (Past/Superseded)")
                 )
-                summary_lines.append(f"- `[{dt}]` **{ev['subject']}** -> {ev['predicate']}: *{ev['object']}*{curr} [{ev.get('verification_status', 'PENDING')}]")
+                summary_lines.append(
+                    f"- `[{dt}]` **{ev['subject']}** -> {ev['predicate']}: *{ev['object']}*{curr} [{ev.get('verification_status', 'PENDING')}]"
+                )
             answer = "\n".join(summary_lines)
 
         else:
-            facts = [row for row in self.db.get_statements(predicate="owned_by_user", trusted_only=True) if positive_ownership(row["object"])]
+            facts = [
+                row
+                for row in self.db.get_statements(predicate="owned_by_user", trusted_only=True)
+                if positive_ownership(row["object"])
+            ]
             header = (
                 "### Oggetti e Componenti Attualmente Posseduti (FACT):"
                 if is_it
@@ -107,7 +125,9 @@ class QueryPlanner:
                 prov = f.get("conversation_provider", "chat")
                 dt = (f.get("valid_from") or "")[:10]
                 src_label = "Fonte" if is_it else "Source"
-                summary_lines.append(f"- **{f['subject']}** ({cat}) — *{src_label}: {prov} in '{src}' ({dt})*")
+                summary_lines.append(
+                    f"- **{f['subject']}** ({cat}) — *{src_label}: {prov} in '{src}' ({dt})*"
+                )
             answer = "\n".join(summary_lines)
 
         return {
@@ -127,13 +147,20 @@ class QueryPlanner:
         route_decision: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """Synthesize the same bounded evidence locally or through the configured provider."""
+        if len(query) > MAX_QUERY_LENGTH:
+            raise ValueError("Query exceeds maximum length")
         decision = route_decision or self.jev.route_query_decision(query)
-        raw_hits = self.searcher.hybrid_search(query, limit=12)
-        hits = self.jev.rerank_chunks(query, raw_hits, top_k=8)
+        raw_hits = self.searcher.hybrid_search(query, limit=12) if has_search_terms(query) else []
+        hits = self.jev.rerank_chunks(query, raw_hits, top_k=8) if raw_hits else []
         context = assemble_context(self.db, query, hits, decision.get("category", "all"))
         result = {
-            "query": query, "lang": lang, "sources": context["sources"],
-            "facts": context["facts"], "retrieval": self.searcher.retrieval_status(),
+            "query": query,
+            "lang": lang,
+            "sources": context["sources"],
+            "facts": context["facts"],
+            "retrieval": self.searcher.retrieval_status()
+            if has_search_terms(query)
+            else {"mode": "bm25", "degraded": False, "reason": None},
             "evidence": context["records"],
             "context": {"token_budget": context["token_budget"], "omitted": context["omitted"]},
             "mode": "synthetic (Local Rule-based Engine)",
@@ -142,12 +169,23 @@ class QueryPlanner:
         active_llm = self.llm
         if active_llm.is_configured() and context["records"]:
             response = active_llm.synthesize_answer(
-                query, context["facts"], context["sources"], lang=lang, evidence=context["records"]
+                query,
+                context["facts"],
+                context["sources"],
+                lang=lang,
+                evidence=context["records"],
+                context_omitted=context["omitted"],
             )
-            if response:
+            if response and valid_citations(response, context["records"]):
                 result["mode"] = f"synthetic ({active_llm.provider_name.capitalize()}-powered)"
                 result["answer"] = response
             else:
-                result["llm_error"] = getattr(getattr(active_llm, "provider_instance", None), "last_error", None) or "Provider synthesis unavailable"
+                result["llm_error"] = getattr(
+                    getattr(active_llm, "provider_instance", None), "last_error", None
+                ) or (
+                    "Provider returned an invalid citation"
+                    if response
+                    else "Provider synthesis unavailable"
+                )
                 result["llm_provider"] = active_llm.provider_name
         return result
