@@ -21,7 +21,23 @@ def test_recall_hit_rate_duplicates_and_units():
 
 def test_empty_report(tmp_path):
     from engramvault.db.engine import Database
+
     report = evaluate_retrieval(Database(tmp_path / "empty.db"), [])
     assert report["modes"]["bm25"]["recall@5"] is None
     assert report["modes"]["bm25"]["hit_rate@5"] is None
     assert report["modes"]["bm25"]["mrr"] is None
+
+
+def test_legacy_null_and_explicit_precedence():
+    import pytest
+
+    rows = [{"id": "a", "chunk_text": "needle"}]
+    assert score_results(rows, {"expected_substrings": None}, (1,))["recall@1"] is None
+    assert (
+        score_results(rows, {"expected_chunk_ids": ["b"], "expected_substrings": ["needle"]}, (1,))[
+            "hit_rate@1"
+        ]
+        == 0
+    )
+    with pytest.raises(ValueError):
+        score_results(rows, {"expected_chunk_ids": "a"}, (1,))
