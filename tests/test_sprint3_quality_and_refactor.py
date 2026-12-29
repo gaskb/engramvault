@@ -163,7 +163,7 @@ def test_evaluate_retrieval_computes_recall_mrr_and_latency(tmp_path):
     assert report["total_queries"] == 3
     for mode in ("bm25", "vector", "hybrid"):
         m = report["modes"][mode]
-        assert 0.6 <= m["recall@5"] <= 0.7  # 2 of 3 queries hit
+        assert 0.6 <= m["hit_rate@5"] <= 0.7  # 2 of 3 queries hit
         assert 0.6 <= m["mrr"] <= 0.7
         assert m["latency_p50_ms"] >= 0.0
         assert m["latency_p95_ms"] >= m["latency_p50_ms"]
