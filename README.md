@@ -1,21 +1,22 @@
-# EngramVault — AI Memory Vault (`engramvault.net` · `engramvault.dev`) — v2.22.0
+# EngramVault — AI Memory Vault (`engramvault.net` · `engramvault.dev`) — v2.23.0
 
 > **Self-hosted, local-first AI Conversation Vault, Epistemic Knowledge Graph (`FACT` / `CLAIM` / `DECISION`), Hybrid Search Engine, and Native MCP Server for AI Agents.**
 >
 > *Un punto centralizzato, leggero e intelligente per memorizzare, indicizzare e distillare conoscenza da migliaia di conversazioni con diverse AI (ChatGPT, Claude, Claude Code, Google Antigravity, Gemini, OpenWebUI/Ollama, Markdown).*
 
-[![Version](https://img.shields.io/badge/EngramVault-v2.22.0-emerald.svg)](https://engramvault.net)
+[![Version](https://img.shields.io/badge/EngramVault-v2.23.0-emerald.svg)](https://engramvault.net)
 [![REST API](https://img.shields.io/badge/REST_API-v1-teal.svg)](#agent-api--mcp-server)
 [![MCP Ready](https://img.shields.io/badge/MCP-2.0-indigo.svg)](#agent-api--mcp-server)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![CI](https://github.com/gaskb/engramvault/actions/workflows/ci.yml/badge.svg)](https://github.com/gaskb/engramvault/actions)
 
-**English** · [🇮🇹 Italiano](README.it.md) · [📜 Full Changelog (v2.0.0 → v2.22.0)](CHANGELOG.md)
+**English** · [🇮🇹 Italiano](README.it.md) · [📜 Full Changelog (v2.0.0 → v2.23.0)](CHANGELOG.md)
 
 ---
 
-## ✨ What's New (`v2.16` → `v2.22`)
+## ✨ What's New (`v2.16` → `v2.23`)
 
+- **Embedding integrity (v2.23, #45–#47)**: Model-specific provenance, lexical search during dense backend failures, and resumable reindexing in Settings. Existing vectors have unknown provenance after migration; run Reindex to rebuild them. Background API: `POST /api/embeddings/reindex?background=true`, progress: `GET /api/embeddings/status`. Set `ENGRAMVAULT_EMBEDDING_REVISION` when a remote model changes without a new name.
 - **Verified Knowledge (`v2.22`, #39–#44)**: Independent verification state, auditable human review in the existing Review Queue, pending agent writes, predicate-aware conflicts and atomic fact replacement.
 
 - **Local CPU ONNX Dense Embeddings by Default (`v2.20`)**: Bundles `fastembed` (`paraphrase-multilingual-MiniLM-L12-v2`, 384-dim) with persistent cache (`FASTEMBED_CACHE_PATH=/app/data/fastembed_cache`) and batched ingestion/reindexing (`embed_batch`).
