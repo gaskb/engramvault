@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "documents": [
+    {"id":"relay-en","provider":"chatgpt","title":"Relay installation","text":"The imaginary relay QX-4817 operates on port 7443. Use the blue connector."},
+    {"id":"relay-it","provider":"claude","title":"Collaudo del relè","text":"Il relè immaginario QX-4817 usa la porta 7443 e il connettore blu."},
+    {"id":"relay-other","provider":"gemini","title":"Different relay","text":"A different model QX-4818 operates on port 7444."},
+    {"id":"backup-en","provider":"claude","title":"Synthetic snapshot policy","text":"Every evening a copy of the archive is stored on a separate disk for recovery."},
+    {"id":"backup-it","provider":"chatgpt","title":"Politica di salvataggio","text":"Ogni sera si crea una copia dell'archivio su un disco separato per recuperare i dati."},
+    {"id":"ownership-no","provider":"chatgpt","title":"Returned equipment","text":"The fictional Nimbus oscilloscope was returned. I no longer own it."},
+    {"id":"ownership-yes","provider":"gemini","title":"Current equipment","text":"I own the fictional Nimbus signal generator, not the oscilloscope."},
+    {"id":"history-old","provider":"claude","title":"Former database","date":"2024-01-01","text":"In 2024 the Lumen experiment used MariaDB as its main database."},
+    {"id":"history-current","provider":"chatgpt","title":"Current database decision","date":"2026-01-01","text":"In 2026 Lumen migrated to SQLite; MariaDB was retired. SQLite is the current database."},
+    {"id":"signal-en","provider":"gemini","title":"Optical link","text":"Borealis sends pulses of light through an optical fiber to the receiver."},
+    {"id":"signal-it","provider":"claude","title":"Collegamento ottico","text":"Borealis trasmette impulsi luminosi attraverso una fibra ottica verso il ricevitore."},
+    {"id":"unrelated","provider":"chatgpt","title":"Fictional herb garden","text":"The imaginary moon basil plant grows in a small ceramic pot."}
+  ],
+  "queries": [
+    {"query":"QX-4817 port","expected_chunk_ids":["relay-en","relay-it"]},
+    {"query":"su quale porta funziona QX-4817?","expected_chunk_ids":["relay-en","relay-it"]},
+    {"query":"How do we protect files from accidental loss?","expected_chunk_ids":["backup-en","backup-it"]},
+    {"query":"come recuperare i dati dopo un guasto al disco?","expected_chunk_ids":["backup-en","backup-it"]},
+    {"query":"Which Nimbus device is no longer owned?","expected_chunk_ids":["ownership-no","ownership-yes"]},
+    {"query":"Quale database usa Lumen attualmente nel 2026?","expected_chunk_ids":["history-current"]},
+    {"query":"Lumen former database 2024","expected_chunk_ids":["history-old"]},
+    {"query":"Borealis optical fiber","provider":"claude","expected_chunk_ids":["signal-it"]},
+    {"query":"Borealis impulsi luminosi","expected_conversation_ids":["conv-signal-en","conv-signal-it"]}
+  ]
+}

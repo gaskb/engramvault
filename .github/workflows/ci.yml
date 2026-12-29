@@ -41,3 +41,8 @@ jobs:
         ENGRAMVAULT_EMBEDDING_BACKEND: native
       run: |
         pytest -v
+
+    - name: Synthetic retrieval benchmark smoke
+      env:
+        ENGRAMVAULT_EMBEDDING_BACKEND: native
+      run: python scripts/benchmark_retrieval.py --backend native --size 128 --repeats 1 > /tmp/engramvault-benchmark.json
