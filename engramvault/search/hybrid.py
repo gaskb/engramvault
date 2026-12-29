@@ -428,7 +428,7 @@ class HybridSearcher:
             item_copy["bm25_rank"] = b_hit["bm25_rank"] if b_hit else None
             item_copy["vector_rank"] = v_hit["vector_rank"] if v_hit else None
             item_copy["vector_similarity"] = v_hit["vector_similarity"] if v_hit else None
-            fused_scores[cid] = item_copy
+            fused_scores[cid] = (score, item_copy)
 
-        sorted_results = sorted(fused_scores.values(), key=lambda x: x["rrf_score"], reverse=True)
-        return sorted_results[:limit]
+        sorted_results = sorted(fused_scores.values(), key=lambda pair: (-pair[0], pair[1]["id"]))
+        return [item for _, item in sorted_results[:limit]]

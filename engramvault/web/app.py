@@ -11,7 +11,7 @@ from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, Upload
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from engramvault.config import (
     API_VERSION,
@@ -38,6 +38,7 @@ from engramvault.ingest.pipeline import ingest_source
 from engramvault.ingest.watcher import DropFolderWatcher
 from engramvault.knowledge.enricher import KnowledgeEnricher
 from engramvault.knowledge.query_planner import QueryPlanner
+from engramvault.knowledge.synthesis_context import MAX_QUERY_LENGTH
 from engramvault.search.embeddings import reindex_database_embeddings
 from engramvault.search.reindex import index_status
 from engramvault.security.auth import (
@@ -63,7 +64,7 @@ STATIC_DIR = Path(__file__).parent / "static"
 
 
 class QueryRequest(BaseModel):
-    query: str
+    query: str = Field(max_length=MAX_QUERY_LENGTH)
     mode: str = "auto"
     lang: str = DEFAULT_LANG
 

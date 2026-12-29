@@ -4,6 +4,22 @@ All notable changes to **EngramVault** from `v2.0.0` onwards are documented in t
 
 ---
 
+## [v2.24.0] — 2026-12-29
+### Added
+- Shared bounded synthesis evidence, including verification status, historical records, decisions, graph provenance, archived excerpts and stable citations (#48).
+- Synthetic bilingual retrieval and SQLite scaling benchmark with reproducible commands and measured results (#50).
+### Fixed
+- Retrieval evaluation distinguishes true Recall@K from Hit Rate@K, with deduplicated units and explicit legacy semantics (#49).
+- Citation validation and safe rendering of archived content (#48).
+- Update cryptography to a supported patched range following the release image scan.
+
+### Italiano
+- Evidenze condivise e limitate per la sintesi, con verifica, storico, decisioni, provenienza delle relazioni, estratti e citazioni stabili (#48).
+- Benchmark sintetico bilingue di retrieval e scalabilità SQLite con comandi riproducibili e risultati misurati (#50).
+- Recall@K distinta da Hit Rate@K, deduplicazione delle unità e semantica legacy esplicita (#49).
+- Validazione delle citazioni e rendering sicuro dei contenuti archiviati (#48).
+- Aggiornamento di cryptography a un intervallo corretto dopo la scansione dell’immagine di rilascio.
+
 ## [v2.23.0] — 2026-12-29
 ### Added
 - Persisted embedding-space identity and compatible-only vector retrieval; legacy vectors remain unclassified (#45).
