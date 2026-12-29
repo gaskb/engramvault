@@ -58,6 +58,7 @@ class QueryPlanner:
             "lang": lang,
             "count": len(hits),
             "results": hits,
+            "retrieval": self.searcher.retrieval_status(),
             "answer": None,
         }
 
@@ -282,6 +283,7 @@ class QueryPlanner:
                     "lang": lang,
                     "answer": llm_response,
                     "sources": hits,
+                    "retrieval": self.searcher.retrieval_status(),
                     "facts": owned_stmts,
                 }
             llm_error = getattr(getattr(active_llm, "provider_instance", None), "last_error", None)
@@ -300,6 +302,7 @@ class QueryPlanner:
             "lang": lang,
             "answer": "\n".join(lines),
             "sources": hits,
+            "retrieval": self.searcher.retrieval_status(),
             "facts": target_owned or owned_stmts,
         }
         if llm_error:

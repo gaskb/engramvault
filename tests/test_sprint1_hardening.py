@@ -127,9 +127,10 @@ def test_search_vector_invalidates_cache_on_cross_process_in_place_update(tmp_pa
     ext_conn = sqlite3.connect(str(db_path))
     try:
         ext_conn.execute(
-            "UPDATE chunks SET chunk_text = ?, embedding = ? WHERE conversation_id = ?",
+            "UPDATE chunks SET chunk_text = ?, embedding = ?, embedding_space_id=NULL WHERE conversation_id = ?",
             (new_text, new_blob, conv_id),
         )
+        ext_conn.execute("UPDATE chunks SET embedding_space_id=? WHERE conversation_id=?", (new_blob.space.identity, conv_id))
         ext_conn.commit()
     finally:
         ext_conn.close()

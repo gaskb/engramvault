@@ -1,4 +1,14 @@
         <section id="tab-settings" class="tab-content hidden space-y-6">
+            <div class="glass-panel p-5 rounded-2xl space-y-3" data-embedding-panel>
+                <div class="flex flex-wrap justify-between gap-2 items-center">
+                    <h2 class="font-semibold" data-i18n="embedding_title">{{ i18n.get('embedding_title', 'Semantic Dense Embeddings Engine') }}</h2>
+                    <button class="btn btn-primary" type="button" data-embedding-reindex onclick="reindexEmbeddings()">{{ i18n.get('btn_reindex_embeddings', 'Re-Index Vault Embeddings') }}</button>
+                </div>
+                <p class="text-xs" data-embedding-status role="status">—</p>
+                <progress data-embedding-progress max="1" value="0" class="w-full" aria-label="Embedding progress"></progress>
+                <p class="text-xs" data-embedding-counts></p>
+                <p class="text-xs" data-embedding-error style="color:var(--md-error)"></p>
+            </div>
             <!-- Card 1: Active Provider & Model Selection -->
             <div class="glass-panel p-6 rounded-2xl space-y-5">
                 <div class="border-b border-cardborder pb-4 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">

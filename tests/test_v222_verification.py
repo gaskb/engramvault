@@ -36,7 +36,8 @@ def test_legacy_verification_migration(tmp_path):
     db = Database(path)
     values = {row["id"]: row["verification_status"] for row in db.get_statements()}
     assert values == {"manual": "USER_CONFIRMED", "agent": "PENDING", "assistant": "PENDING"}
-    assert Database(path).get_schema_version() == 2
+    from engramvault.db.migrations import LATEST_SCHEMA_VERSION
+    assert Database(path).get_schema_version() == LATEST_SCHEMA_VERSION
     assert [row["id"] for row in db.get_statements(trusted_only=True)] == ["manual"]
 
 

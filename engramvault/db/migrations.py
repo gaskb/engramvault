@@ -158,6 +158,35 @@ def _backfill_identifiable_source_evidence(conn: sqlite3.Connection) -> None:
             )
 
 
+def _m003_embedding_spaces(conn: sqlite3.Connection) -> None:
+    conn.execute("CREATE TABLE IF NOT EXISTS embedding_spaces (id TEXT PRIMARY KEY, descriptor TEXT NOT NULL)")
+    if "embedding_space_id" not in {row[1] for row in conn.execute("PRAGMA table_info(chunks)")}:
+        conn.execute("ALTER TABLE chunks ADD COLUMN embedding_space_id TEXT REFERENCES embedding_spaces(id)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_chunks_embedding_space ON chunks(embedding_space_id)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_chunks_embedding_missing ON chunks(id) WHERE embedding IS NULL")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_chunks_embedding_unknown ON chunks(id) WHERE embedding_space_id IS NULL AND embedding IS NOT NULL")
+    # FTS must be updated only for textual changes; identity invalidation is a nested UPDATE.
+    conn.execute("DROP TRIGGER IF EXISTS chunks_au")
+    conn.execute("""CREATE TRIGGER chunks_au AFTER UPDATE ON chunks
+        WHEN old.chunk_text IS NOT new.chunk_text OR old.rowid IS NOT new.rowid BEGIN
+        INSERT INTO chunks_fts(chunks_fts,rowid,chunk_text) VALUES('delete',old.rowid,old.chunk_text);
+        INSERT INTO chunks_fts(rowid,chunk_text) VALUES(new.rowid,new.chunk_text); END""")
+    conn.execute("""CREATE TRIGGER IF NOT EXISTS chunks_clear_unlabelled_embedding AFTER UPDATE OF embedding,chunk_text ON chunks
+        WHEN NEW.embedding_space_id IS NOT NULL AND NEW.embedding_space_id IS OLD.embedding_space_id
+        AND (NEW.embedding IS NOT OLD.embedding OR NEW.chunk_text IS NOT OLD.chunk_text)
+        BEGIN UPDATE chunks SET embedding_space_id=NULL WHERE id=NEW.id; END""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS embedding_reindex (
+        id INTEGER PRIMARY KEY CHECK(id=1), target_space_id TEXT REFERENCES embedding_spaces(id),
+        active_space_id TEXT REFERENCES embedding_spaces(id),
+        generation TEXT NOT NULL, attempt TEXT NOT NULL, state TEXT NOT NULL,
+        lease_until REAL NOT NULL DEFAULT 0, updated_at TEXT, error TEXT
+    )""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS embedding_reindex_failures (
+        chunk_id TEXT PRIMARY KEY REFERENCES chunks(id) ON DELETE CASCADE,
+        generation TEXT NOT NULL, attempt TEXT NOT NULL, error TEXT NOT NULL
+    )""")
+
+
 MIGRATIONS: List[Migration] = [
     Migration(
         version=1,
@@ -165,6 +194,7 @@ MIGRATIONS: List[Migration] = [
         apply=_m001_initial_schema_backfill_and_indexes,
     ),
     Migration(2, "knowledge_verification", _m002_knowledge_verification),
+    Migration(3, "embedding_spaces_and_reindex", _m003_embedding_spaces),
 ]
 
 LATEST_SCHEMA_VERSION: int = MIGRATIONS[-1].version if MIGRATIONS else 0

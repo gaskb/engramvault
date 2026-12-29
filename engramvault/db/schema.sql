@@ -60,7 +60,8 @@ CREATE TRIGGER IF NOT EXISTS chunks_ad AFTER DELETE ON chunks BEGIN
     INSERT INTO chunks_fts(chunks_fts, rowid, chunk_text) VALUES('delete', old.rowid, old.chunk_text);
 END;
 
-CREATE TRIGGER IF NOT EXISTS chunks_au AFTER UPDATE ON chunks BEGIN
+CREATE TRIGGER IF NOT EXISTS chunks_au AFTER UPDATE ON chunks
+WHEN old.chunk_text IS NOT new.chunk_text OR old.rowid IS NOT new.rowid BEGIN
     INSERT INTO chunks_fts(chunks_fts, rowid, chunk_text) VALUES('delete', old.rowid, old.chunk_text);
     INSERT INTO chunks_fts(rowid, chunk_text) VALUES (new.rowid, new.chunk_text);
 END;
