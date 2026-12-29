@@ -120,7 +120,10 @@ def build_agent_search_response(
     entity_ids = _collect_search_entity_ids(db, statements, query)
     relations = db.find_related_entities(entity_ids, limit=12) if entity_ids else []
 
+    retrieval = planner.searcher.retrieval_status()
     md_lines = [f"## 🧠 EngramVault — Risultati per: `{query}`\n"]
+    if retrieval["degraded"]:
+        md_lines.append(f"Retrieval: {retrieval['mode']} ({retrieval['reason']})\n")
     md_lines.extend(_format_statements_brief(statements))
     md_lines.extend(_format_relations_brief(relations))
     md_lines.extend(_format_decisions_brief(decisions))
@@ -133,6 +136,7 @@ def build_agent_search_response(
     return {
         "query": query,
         "elapsed_ms": elapsed_ms,
+        "retrieval": retrieval,
         "counts": {
             "statements": len(statements),
             "relations": len(relations),

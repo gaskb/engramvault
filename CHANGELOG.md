@@ -4,6 +4,17 @@ All notable changes to **EngramVault** from `v2.0.0` onwards are documented in t
 
 ---
 
+## [v2.23.0] — 2026-12-29
+### Added
+- Persisted embedding-space identity and compatible-only vector retrieval; legacy vectors remain unclassified (#45).
+- Explicit degraded embedding outcomes and BM25 fallback during dense backend failures (#46).
+- Resumable, leased reindex generations with progress and retry in Settings and the API (#47).
+
+### Italiano
+- Identità persistente dello spazio degli embedding e ricerca vettoriale compatibile; vettori storici di provenienza sconosciuta (#45).
+- Stato degradato esplicito e ricerca BM25 in caso di guasto del backend denso (#46).
+- Reindicizzazione riprendibile con lease, progresso e tentativi successivi nei Settings e via API (#47).
+
 ## [v2.22.0] — 2026-12-28
 ### Added
 - Independent knowledge verification with SQLite migration, review history, pending agent writes and optional delegated trust (#39, #40).

@@ -98,8 +98,8 @@
             if (tabId === 'knowledge') loadEntities();
             if (tabId === 'decisions') { loadDecisions(); loadTimeline(); }
             if (tabId === 'vault') loadVault();
-            if (tabId === 'import') checkEnrichStatus();
-            if (tabId === 'settings') loadSettings();
+            if (tabId === 'import') { checkEnrichStatus(); loadEmbeddingStatus(); }
+            if (tabId === 'settings') { loadSettings(); loadEmbeddingStatus(); }
         }
 
         function setQueryMode(mode) {
@@ -264,6 +264,8 @@
                         </div>`;
                 }
 
+                const retrievalWarning = data.retrieval?.degraded ? `<div class="mb-3 p-3 rounded-xl text-xs" style="background:var(--md-surface-container);color:var(--md-on-surface)">${escapeHtml(tr('retrieval_degraded', 'Semantic search degraded'))}: ${escapeHtml(tr('embedding_reason_' + data.retrieval.reason, data.retrieval.reason || ''))}</div>` : '';
+                llmWarningBanner += retrievalWarning;
                 if (data.answer) {
                     document.getElementById('query-answer-content').innerHTML = llmWarningBanner + renderMarkdown(data.answer, data.sources, data.facts);
                 } else if (data.results) {

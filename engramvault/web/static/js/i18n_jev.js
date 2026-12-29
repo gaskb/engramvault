@@ -73,27 +73,59 @@
             useQuickPrompt(ui[key] || fallback);
         }
 
-        async function reindexEmbeddings() {
-            const btn = document.getElementById('btn-reindex-embeddings');
-            if (!btn) return;
-            btn.disabled = true;
-            const origText = btn.innerHTML;
-            btn.innerHTML = '<span>⏳ Re-Indexing...</span>';
+        let embeddingPoll = null;
+        let embeddingRequest = 0;
+
+        function renderEmbeddingStatus(data) {
+            const job = data.reindex;
+            const busy = data.worker_starting || job?.state === 'running';
+            const counts = job && (busy || job.target_matches_current) ? job : (data.index || {});
+            const state = data.worker_starting ? 'starting' : (job?.state || 'idle');
+            const model = `${data.active_backend || '?'} / ${data.model_name || '?'}`;
+            const configured = `${data.configured_mode || '?'} / ${data.configured_model || '?'}`;
+            const target = job?.target ? ` · ${tr('embedding_target', 'Target')}: ${job.target.backend} / ${job.target.model}` : '';
+            document.querySelectorAll('[data-embedding-panel]').forEach(panel => {
+                panel.querySelector('[data-embedding-status]').textContent = `${tr('embedding_configured', 'Configured')}: ${configured} · ${tr('embedding_active', 'Active')}: ${model}${target} · ${tr('embedding_state_' + state, state)}`;
+                const progress = panel.querySelector('[data-embedding-progress]');
+                progress.max = counts.total || 1;
+                progress.value = counts.completed || 0;
+                panel.querySelector('[data-embedding-counts]').textContent = `${tr('embedding_completed', 'Completed')}: ${counts.completed || 0}/${counts.total || 0} · ${tr('embedding_pending', 'Pending')}: ${counts.pending || 0} · ${tr('embedding_failed', 'Failed')}: ${counts.failed || 0} · ${tr('embedding_unknown', 'Unknown legacy')}: ${counts.unknown || 0}`;
+                const error = job?.error || data.error;
+                panel.querySelector('[data-embedding-error]').textContent = error ? `${tr('embedding_degraded', 'Degraded')}: ${tr('embedding_reason_' + error, error)}` : '';
+                const button = panel.querySelector('[data-embedding-reindex]');
+                button.disabled = !!busy;
+                button.textContent = busy ? tr('embedding_state_running', 'Re-indexing…') : ['paused','interrupted'].includes(state) ? tr('embedding_resume', 'Resume re-indexing') : tr('btn_reindex_embeddings', 'Re-Index Vault Embeddings');
+            });
+            return busy;
+        }
+
+        async function loadEmbeddingStatus() {
+            clearTimeout(embeddingPoll);
+            const request = ++embeddingRequest;
             try {
-                const res = await fetch('/api/embeddings/reindex', { method: 'POST' });
+                const res = await fetch('/api/embeddings/status', {cache: 'no-store'});
+                if (!res.ok) throw new Error(String(res.status));
                 const data = await res.json();
-                if (data.status === 'success') {
-                    const badge = document.getElementById('embedding-engine-badge');
-                    if (badge && data.engine) {
-                        badge.innerText = `(${data.engine.active_backend}: ${data.reindexed_chunks} chunks)`;
-                    }
-                    alert(`Re-indexed ${data.reindexed_chunks} chunks (${data.engine.active_backend})`);
+                if (request === embeddingRequest && renderEmbeddingStatus(data)) {
+                    embeddingPoll = setTimeout(loadEmbeddingStatus, 5000);
                 }
-            } catch (e) {
-                alert('Error re-indexing embeddings: ' + e);
-            } finally {
-                btn.disabled = false;
-                btn.innerHTML = origText;
+            } catch (error) {
+                if (request === embeddingRequest) {
+                    document.querySelectorAll('[data-embedding-error]').forEach(el => {el.textContent = tr('embedding_status_error', 'Could not load embedding status');});
+                    embeddingPoll = setTimeout(loadEmbeddingStatus, 5000);
+                }
+            }
+        }
+
+        async function reindexEmbeddings() {
+            document.querySelectorAll('[data-embedding-reindex]').forEach(btn => {btn.disabled = true;});
+            try {
+                const res = await fetch('/api/embeddings/reindex?background=true', {method:'POST'});
+                if (!res.ok) throw new Error(String(res.status));
+                await loadEmbeddingStatus();
+            } catch (error) {
+                document.querySelectorAll('[data-embedding-error]').forEach(el => {el.textContent = tr('embedding_status_error', 'Could not start re-indexing');});
+                document.querySelectorAll('[data-embedding-reindex]').forEach(btn => {btn.disabled = false;});
             }
         }
 
