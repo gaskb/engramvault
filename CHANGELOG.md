@@ -4,7 +4,7 @@ All notable changes to **EngramVault** from `v2.0.0` onwards are documented in t
 
 ---
 
-## [v2.23.0] — 2026-12-28
+## [v2.23.0] — 2026-12-29
 ### Added
 - Persisted embedding-space identity and compatible-only vector retrieval; legacy vectors remain unclassified (#45).
 - Explicit degraded embedding outcomes and BM25 fallback during dense backend failures (#46).

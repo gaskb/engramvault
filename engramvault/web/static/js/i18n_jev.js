@@ -79,7 +79,7 @@
         function renderEmbeddingStatus(data) {
             const job = data.reindex;
             const busy = data.worker_starting || job?.state === 'running';
-            const counts = job || data.index || {};
+            const counts = job && (busy || job.target_matches_current) ? job : (data.index || {});
             const state = data.worker_starting ? 'starting' : (job?.state || 'idle');
             const model = `${data.active_backend || '?'} / ${data.model_name || '?'}`;
             const configured = `${data.configured_mode || '?'} / ${data.configured_model || '?'}`;
@@ -110,7 +110,10 @@
                     embeddingPoll = setTimeout(loadEmbeddingStatus, 5000);
                 }
             } catch (error) {
-                if (request === embeddingRequest) document.querySelectorAll('[data-embedding-error]').forEach(el => {el.textContent = tr('embedding_status_error', 'Could not load embedding status');});
+                if (request === embeddingRequest) {
+                    document.querySelectorAll('[data-embedding-error]').forEach(el => {el.textContent = tr('embedding_status_error', 'Could not load embedding status');});
+                    embeddingPoll = setTimeout(loadEmbeddingStatus, 5000);
+                }
             }
         }
 

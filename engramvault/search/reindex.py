@@ -59,15 +59,15 @@ def index_status(db: Any, engine: EmbeddingEngine) -> dict:
                 else _counts(conn, record["target_space_id"])
             )
             failed = conn.execute(
-                "SELECT COUNT(*) FROM embedding_reindex_failures WHERE generation=?",
-                (record["generation"],),
+                f"SELECT COUNT(*) FROM embedding_reindex_failures f JOIN chunks c ON c.id=f.chunk_id WHERE f.generation=? AND {MISSING}",
+                (record["generation"], record["target_space_id"], EMBEDDING_DIM * 4),
             ).fetchone()[0]
             state = (
                 "interrupted"
                 if record["state"] == "running" and record["lease_until"] <= time.time()
                 else record["state"]
             )
-            if state == "completed" and job_counts["pending"]:
+            if state == "completed" and (job_counts["pending"] or (space and space.identity != record["target_space_id"])):
                 state = "paused"
             # Compatible chunks and failed chunks are disjoint; report outstanding work separately.
             result["reindex"] = {
@@ -78,6 +78,7 @@ def index_status(db: Any, engine: EmbeddingEngine) -> dict:
                 "generation": record["generation"],
                 "target": json.loads(target[0]) if target else None,
                 "active_space_id": record["active_space_id"],
+                "target_matches_current": space is not None and record["target_space_id"] == space.identity,
                 "updated_at": record["updated_at"],
                 "error": record["error"],
             }
