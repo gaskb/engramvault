@@ -11,7 +11,7 @@ from engramvault.knowledge.dedup import (
 from engramvault.knowledge.query_planner import QueryPlanner
 from engramvault.mcp_server import handle_mcp_jsonrpc
 from engramvault.search.embeddings import EmbeddingEngine
-from engramvault.web.app import create_app
+from legacy_app_fixture import create_legacy_app as create_app
 
 
 def _make_db(tmp_path):

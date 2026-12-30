@@ -194,7 +194,7 @@ class KnowledgeEnricher:
 
     def get_status(self) -> Dict[str, Any]:
         st = dict(self.status)
-        st["jev_gatekeeper"] = self.jev.get_status()
+        st["jev_gatekeeper"] = self.jev.get_public_status()
         try:
             total_convs = self.db.get_stats().get("conversations", 0)
             unenriched = self.db.count_unenriched_conversations()

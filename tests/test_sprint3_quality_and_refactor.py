@@ -19,7 +19,7 @@ from engramvault.knowledge.taxonomy import (
 from engramvault.search.embeddings import EmbeddingEngine
 from engramvault.search.eval import evaluate_retrieval
 from engramvault.settings.manager import SettingsManager
-from engramvault.web.app import create_app
+from legacy_app_fixture import create_legacy_app as create_app
 
 
 # --- Issue #25: Unified httpx HTTP client & no urllib.request ---

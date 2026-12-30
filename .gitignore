@@ -54,3 +54,8 @@ data/
 .pytest_cache/
 .coverage
 htmlcov/
+
+# Frontend build dependencies
+frontend/node_modules/
+
+*.bootstrap

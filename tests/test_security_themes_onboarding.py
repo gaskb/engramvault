@@ -3,7 +3,7 @@
 from pathlib import Path
 from fastapi.testclient import TestClient
 
-from engramvault.web.app import create_app
+from legacy_app_fixture import ADMIN_HEADERS, create_legacy_app as create_app
 
 
 def test_security_bearer_token_and_web_password(tmp_path: Path):
@@ -16,13 +16,13 @@ def test_security_bearer_token_and_web_password(tmp_path: Path):
     assert res.status_code == 200
 
     # 2. Check security status and generate new token
-    gen_res = client.post("/api/security/token/generate")
+    gen_res = client.post("/api/security/token/generate", headers=ADMIN_HEADERS)
     assert gen_res.status_code == 200
     token = gen_res.json()["api_token"]
     assert token.startswith("mem_")
 
     # 3. Enable Bearer token enforcement
-    cfg_res = client.post("/api/security/config", json={"api_token_required": True})
+    cfg_res = client.post("/api/security/config", json={"api_token_required": True}, headers={"Authorization": f"Bearer {token}"})
     assert cfg_res.status_code == 200
     assert cfg_res.json()["api_token_required"] is True
 
@@ -68,7 +68,7 @@ def test_security_bearer_token_and_web_password(tmp_path: Path):
         "/api/settings",
     ):
         r = unauth_client.get(protected_path)
-        assert r.status_code == 401, f"{protected_path} should be 401 Unauthorized without session or token"
+        assert r.status_code in (401, 403), f"{protected_path} should be 401 Unauthorized without session or token"
 
     # Bearer token unlocks read endpoints
     for protected_path in ("/api/conversations", "/api/entities", "/api/stats"):
@@ -136,17 +136,17 @@ def test_onboarding_mcp_config_generator(tmp_path: Path):
     client = TestClient(app)
 
     # 1. Before token is required: accessible without headers
-    res_open = client.get("/api/onboarding/mcp-config")
+    res_open = client.get("/api/onboarding/mcp-config", headers=ADMIN_HEADERS)
     assert res_open.status_code == 200
     cfg_open = res_open.json()["config"]
     assert "memoria" in cfg_open["mcpServers"]
     assert "Authorization" not in cfg_open["mcpServers"]["memoria"].get("headers", {})
 
     # 2. Generate token and enable token enforcement
-    gen_res = client.post("/api/security/token/generate")
+    gen_res = client.post("/api/security/token/generate", headers=ADMIN_HEADERS)
     assert gen_res.status_code == 200
     token = gen_res.json()["api_token"]
-    client.post("/api/security/config", json={"api_token_required": True})
+    client.post("/api/security/config", json={"api_token_required": True}, headers={"Authorization": f"Bearer {token}"})
 
     # 3. Unauthenticated request is rejected with 401 (prevents leaking token)
     res_unauth = client.get("/api/onboarding/mcp-config")
@@ -158,4 +158,4 @@ def test_onboarding_mcp_config_generator(tmp_path: Path):
     cfg = res.json()["config"]
     assert "memoria" in cfg["mcpServers"]
     assert "Authorization" in cfg["mcpServers"]["memoria"]["headers"]
-    assert token in cfg["mcpServers"]["memoria"]["headers"]["Authorization"]
+    assert cfg["mcpServers"]["memoria"]["headers"]["Authorization"] == "Bearer <agent-credential>"

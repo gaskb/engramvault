@@ -6,13 +6,14 @@ from starlette.testclient import TestClient
 
 from engramvault.db.engine import Database
 from engramvault.web.app import STATIC_DIR, create_app
+from legacy_app_fixture import create_legacy_app
 
 
 @pytest.fixture
 def test_client(tmp_path):
     db_file = tmp_path / "test_pwa_vault.db"
     Database(db_file)
-    app = create_app(db_file)
+    app = create_legacy_app(db_file)
     return TestClient(app)
 
 

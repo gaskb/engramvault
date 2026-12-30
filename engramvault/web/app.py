@@ -7,6 +7,8 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Dict, Optional
 
+from fastapi.exceptions import RequestValidationError
+from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -41,6 +43,7 @@ from engramvault.knowledge.query_planner import QueryPlanner
 from engramvault.knowledge.synthesis_context import MAX_QUERY_LENGTH
 from engramvault.search.embeddings import reindex_database_embeddings
 from engramvault.search.reindex import index_status
+from engramvault.security.policy import web_api_scope
 from engramvault.security.auth import (
     COOKIE_NAME,
     SESSION_MAX_AGE_SECONDS,
@@ -145,6 +148,15 @@ def create_app(db_path: Path | str = DEFAULT_DB_PATH) -> FastAPI:  # noqa: C901 
 
     templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 
+    @app.exception_handler(RequestValidationError)
+    async def redact_credential_validation(request: Request, exc: RequestValidationError):
+        if request.url.path.startswith(("/api/auth/", "/api/security/", "/api/settings", "/api/jev")):
+            return JSONResponse(status_code=422, content={"detail": [
+                {"loc": error["loc"], "type": error["type"], "msg": "Invalid credential or configuration input"}
+                for error in exc.errors()
+            ]})
+        return await request_validation_exception_handler(request, exc)
+
     @app.middleware("http")
     async def protect_web_and_api_security(request: Request, call_next):
         def _apply_headers(resp: Response) -> Response:
@@ -156,35 +168,30 @@ def create_app(db_path: Path | str = DEFAULT_DB_PATH) -> FastAPI:  # noqa: C901 
 
         path = request.url.path
         method = request.method.upper()
-        if path in ("/health", "/api/health"):
-            return _apply_headers(await call_next(request))
-        if path.startswith("/api/v1/agent") or path.startswith("/mcp"):
-            return _apply_headers(await call_next(request))
-        if path.startswith("/api/auth/"):
-            return _apply_headers(await call_next(request))
-
-        if security_mgr.is_web_password_enabled():
-            is_public_api = (path == "/api/i18n") or (path == "/api/themes" and method == "GET")
-            if path.startswith("/api/") and not is_public_api:
-                if not security_mgr.is_request_authorized(request):
-                    return _apply_headers(
-                        JSONResponse(
-                            status_code=401,
-                            content={"detail": "Unauthorized: valid Web Session or Bearer Token required."},
-                        )
-                    )
-        else:
-            if path.startswith("/api/security") or (
-                path.startswith("/api/") and method in ("POST", "PUT", "PATCH", "DELETE")
-            ):
-                if not security_mgr.is_request_authorized(request):
-                    return _apply_headers(
-                        JSONResponse(
-                            status_code=401,
-                            content={"detail": "Unauthorized: valid Web Session or Bearer Token required."},
-                        )
-                    )
-        return _apply_headers(await call_next(request))
+        if path in ("/health", "/api/health") or path.startswith(("/api/auth/", "/api/v1/agent", "/mcp")):
+            response = _apply_headers(await call_next(request))
+            response.headers["Cache-Control"] = "no-store"
+            return response
+        public_api = path == "/api/i18n" or (path == "/api/themes" and method == "GET")
+        if path.startswith("/api/") and not public_api:
+            principal = await asyncio.to_thread(security_mgr.web_principal, request)
+            scope = web_api_scope(path, method)
+            if principal is None:
+                return _apply_headers(JSONResponse(status_code=401, content={"detail": "Authentication required"}, headers={"Cache-Control": "no-store"}))
+            if principal.kind == "legacy_read" and path.startswith("/api/curation"):
+                return _apply_headers(JSONResponse(status_code=401, content={"detail": "Authentication required"}, headers={"Cache-Control": "no-store"}))
+            if not principal.allows(scope):
+                if principal.kind == "legacy_read" and (path.startswith("/api/curation") or scope != "memory:read"):
+                    return _apply_headers(JSONResponse(status_code=401, content={"detail": "Authentication required"}, headers={"Cache-Control": "no-store"}))
+                # Existing explicit LAN installs retain ordinary Web operations; credentials and provider configuration are protected.
+                legacy_operation = security_mgr.is_legacy_policy() and principal.kind in ("open", "legacy_session") and not path.startswith(("/api/security", "/api/settings", "/api/admin", "/api/onboarding", "/api/jev"))
+                legacy_bearer = principal.kind == "legacy" and scope == "memory:curate"
+                if not legacy_operation and not legacy_bearer:
+                    return _apply_headers(JSONResponse(status_code=403, content={"detail": "Insufficient credential scope"}, headers={"Cache-Control": "no-store"}))
+        response = _apply_headers(await call_next(request))
+        if path.startswith("/api/") or path in ("/", "/login"):
+            response.headers["Cache-Control"] = "no-store"
+        return response
 
     # Include modular APIRouters (Q-01)
     app.include_router(
@@ -245,6 +252,8 @@ def create_app(db_path: Path | str = DEFAULT_DB_PATH) -> FastAPI:  # noqa: C901 
                     "app_version": APP_VERSION,
                     "api_version": API_VERSION,
                     "mcp_version": MCP_PROTOCOL_VERSION,
+                    "bootstrap_required": security_mgr.needs_bootstrap(),
+                    "i18n": get_locale_bundle((lang or DEFAULT_LANG)[:2]).get("ui", {}),
                 },
             )
         stats = db.get_stats()
@@ -273,14 +282,16 @@ def create_app(db_path: Path | str = DEFAULT_DB_PATH) -> FastAPI:  # noqa: C901 
                 "repo_label": REPO_LABEL,
                 "design_system_url": DESIGN_SYSTEM_URL,
                 "theme_info": theme_info,
+                "bootstrap_required": security_mgr.needs_bootstrap(),
             },
         )
-        if not security_mgr.is_valid_session_cookie(request.cookies.get(COOKIE_NAME)):
+        if security_mgr.is_legacy_policy() and not security_mgr.is_web_password_enabled() and not security_mgr.is_valid_session_cookie(request.cookies.get(COOKIE_NAME), purpose="legacy_ui"):
             resp.set_cookie(
                 key=COOKIE_NAME,
-                value=security_mgr.create_session_cookie_value(),
+                value=security_mgr.create_session_cookie_value(purpose="legacy_ui"),
                 httponly=True,
                 samesite="lax",
+                secure=request.url.scheme == "https",
                 max_age=SESSION_MAX_AGE_SECONDS,
             )
         return resp
@@ -306,6 +317,7 @@ def create_app(db_path: Path | str = DEFAULT_DB_PATH) -> FastAPI:  # noqa: C901 
     @app.get("/api/embeddings/status")
     def get_embeddings_status():
         data = index_status(db, planner.searcher.embedder)
+        data.pop("api_url", None)
         data["worker_starting"] = bool(reindex_thread and reindex_thread.is_alive() and (not data["reindex"] or data["reindex"]["state"] != "running"))
         return data
 
@@ -313,11 +325,15 @@ def create_app(db_path: Path | str = DEFAULT_DB_PATH) -> FastAPI:  # noqa: C901 
     def reindex_embeddings(background: bool = False):
         nonlocal reindex_thread
         if not background:
-            return reindex_database_embeddings(db, planner.searcher.embedder)
+            result = reindex_database_embeddings(db, planner.searcher.embedder)
+            result.get("engine", {}).pop("api_url", None)
+            result.get("index_status", {}).pop("api_url", None)
+            return result
         with reindex_lock:
             if reindex_thread and reindex_thread.is_alive():
                 return {"status": "running", "index_status": get_embeddings_status()}
             current = index_status(db, planner.searcher.embedder)
+            current.pop("api_url", None)
             if current["reindex"] and current["reindex"]["state"] == "running":
                 return {"status": "running", "index_status": current}
             reindex_thread = threading.Thread(target=reindex_database_embeddings,
@@ -367,7 +383,8 @@ def create_app(db_path: Path | str = DEFAULT_DB_PATH) -> FastAPI:  # noqa: C901 
         s["ui_version"] = UI_VERSION
         s["api_version"] = API_VERSION
         s["embedding_engine"] = planner.searcher.embedder.get_status()
-        s["jev_system_one"] = planner.jev.get_status()
+        s["jev_system_one"] = planner.jev.get_public_status()
+        s["embedding_engine"].pop("api_url", None)
         return s
 
     @app.post("/api/query")

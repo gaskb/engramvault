@@ -90,6 +90,14 @@ class Database:
 
     def _init_db(self):
         with self.get_connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            fresh = get_user_version(conn) == 0 and not conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='conversations'"
+            ).fetchone()
+            conn.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL)")
+            conn.execute("INSERT OR IGNORE INTO settings(key,value,updated_at) VALUES ('security_access_policy',?,CURRENT_TIMESTAMP)",
+                         ("protected" if fresh else "legacy",))
+        with self.get_connection() as conn:
             schema_sql = SCHEMA_PATH.read_text(encoding="utf-8")
             conn.executescript(schema_sql)
             run_migrations(conn)
@@ -388,8 +396,10 @@ class Database:
                 secret_keys = [(r[0],) for r in rows if is_secret_setting_key(r[0])]
                 if secret_keys:
                     bconn.executemany("DELETE FROM settings WHERE key = ?", secret_keys)
-                    bconn.commit()
                     stripped_secrets = len(secret_keys)
+                stripped_secrets += bconn.execute("DELETE FROM agent_credentials").rowcount
+                bconn.commit()
+                bconn.execute("VACUUM")
             finally:
                 bconn.close()
 
@@ -499,15 +509,18 @@ class Database:
             return raw_val
 
     def set_setting(self, key: str, value: str):
+        self.set_settings({key: value})
+
+    def set_settings(self, values: Dict[str, str], *, insert_only: bool = False):
+        """Write related settings in one SQLite transaction, encrypting credentials."""
         now_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-        stored_val = self._cipher.encrypt(value) if (is_secret_setting_key(key) and value) else value
+        rows = [(key, self._cipher.encrypt(value) if is_secret_setting_key(key) and value else value, now_iso)
+                for key, value in values.items()]
+        conflict = "DO NOTHING" if insert_only else "DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at"
         with self.get_connection() as conn:
-            conn.execute(
-                "INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?) "
-                "ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
-                (key, stored_val, now_iso),
+            conn.executemany(
+                f"INSERT INTO settings (key,value,updated_at) VALUES (?,?,?) ON CONFLICT(key) {conflict}", rows
             )
-            conn.commit()
 
     def get_all_settings(self, decrypt_secrets: bool = True) -> Dict[str, str]:
         with self.get_connection() as conn:

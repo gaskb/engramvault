@@ -5,7 +5,7 @@ from starlette.testclient import TestClient
 from engramvault.adapters.base import NormalizedConversation, NormalizedMessage
 from engramvault.db.engine import Database
 from engramvault.db.models import StatementRecord
-from engramvault.web.app import create_app
+from legacy_app_fixture import create_legacy_app as create_app
 
 
 @pytest.fixture

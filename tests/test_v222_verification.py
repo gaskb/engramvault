@@ -10,7 +10,7 @@ from engramvault.db.engine import SCHEMA_PATH, Database
 from engramvault.db.models import StatementRecord
 from engramvault.knowledge.contradiction import detect_contradiction
 from engramvault.knowledge.query_planner import QueryPlanner
-from engramvault.web.app import create_app
+from legacy_app_fixture import create_legacy_app as create_app
 
 
 def insert(db, key, predicate, value, author="user", state=None, kind="FACT", subject="Server"):

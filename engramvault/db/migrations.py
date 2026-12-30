@@ -187,6 +187,14 @@ def _m003_embedding_spaces(conn: sqlite3.Connection) -> None:
     )""")
 
 
+def _m004_agent_credentials(conn: sqlite3.Connection) -> None:
+    conn.execute("""CREATE TABLE IF NOT EXISTS agent_credentials (
+        id TEXT PRIMARY KEY, name TEXT NOT NULL, token_digest TEXT NOT NULL UNIQUE,
+        scopes TEXT NOT NULL, created_at TEXT NOT NULL, revoked_at TEXT
+    )""")
+    conn.execute("INSERT OR IGNORE INTO settings(key,value,updated_at) VALUES ('security_access_policy','legacy',CURRENT_TIMESTAMP)")
+
+
 MIGRATIONS: List[Migration] = [
     Migration(
         version=1,
@@ -195,6 +203,7 @@ MIGRATIONS: List[Migration] = [
     ),
     Migration(2, "knowledge_verification", _m002_knowledge_verification),
     Migration(3, "embedding_spaces_and_reindex", _m003_embedding_spaces),
+    Migration(4, "scoped_agent_credentials", _m004_agent_credentials),
 ]
 
 LATEST_SCHEMA_VERSION: int = MIGRATIONS[-1].version if MIGRATIONS else 0

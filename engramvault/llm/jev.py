@@ -166,6 +166,12 @@ class JevSystemOneEngine:
             "stats": dict(self.stats),
         }
 
+    def get_public_status(self) -> Dict[str, Any]:
+        status = self.get_status()
+        status.pop("base_url", None)
+        status["stats"].pop("last_error", None)
+        return status
+
     def _call_jev_primitives(self, state_text: str, questions_schema: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         return call_jev_primitives(state_text, questions_schema, self.get_config(), self.stats)
 

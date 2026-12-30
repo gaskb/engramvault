@@ -3,7 +3,10 @@
 const CACHE_NAME = 'engramvault-shell-v2.15.2';
 
 const PRECACHE_ASSETS = [
-    '/',
+    '/static/offline.html',
+    '/static/css/tailwind.css',
+    '/static/vendor/marked.min.js',
+    '/static/vendor/purify.min.js',
     '/manifest.json',
     '/static/favicon.svg',
     '/static/icons/icon-192x192.png',
@@ -11,6 +14,7 @@ const PRECACHE_ASSETS = [
     '/static/icons/icon-maskable-512x512.png',
     '/static/icons/apple-touch-icon.png',
     '/static/css/gaskb.css',
+    '/static/css/tokens.css',
     '/static/css/app.css',
     '/static/css/components.css',
     '/static/css/components/layout_header.css',
@@ -48,8 +52,8 @@ self.addEventListener('fetch', (event) => {
     const request = event.request;
     const url = new URL(request.url);
 
-    // Only process GET requests from same origin or CDNs
-    if (request.method !== 'GET') {
+    // Only process same-origin GET requests
+    if (request.method !== 'GET' || url.origin !== self.location.origin) {
         return;
     }
 
@@ -62,25 +66,25 @@ self.addEventListener('fetch', (event) => {
     if (request.mode === 'navigate') {
         event.respondWith(
             fetch(request).catch(() => {
-                return caches.match('/');
+                return caches.match('/static/offline.html');
             })
         );
         return;
     }
 
     // Static assets: Stale-While-Revalidate
-    if (url.pathname.startsWith('/static/') || url.pathname === '/manifest.json') {
+    if (PRECACHE_ASSETS.includes(url.pathname) && !url.search) {
         event.respondWith(
             caches.open(CACHE_NAME).then((cache) => {
                 return cache.match(request).then((cachedResponse) => {
                     const fetchPromise = fetch(request).then((networkResponse) => {
-                        if (networkResponse && networkResponse.status === 200) {
+                        if (networkResponse && networkResponse.status === 200 && !networkResponse.redirected && !networkResponse.headers.get("Cache-Control")?.includes("no-store")) {
                             cache.put(request, networkResponse.clone());
                         }
                         return networkResponse;
                     }).catch(() => null);
 
-                    return cachedResponse || fetchPromise;
+                    return cachedResponse || fetchPromise.then(response => response || Response.error());
                 });
             })
         );

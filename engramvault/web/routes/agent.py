@@ -23,7 +23,9 @@ from engramvault.mcp_server import (
     build_agent_search_response,
     handle_mcp_jsonrpc,
 )
-from engramvault.security.auth import verify_agent_request, trusted_write_authorized
+from engramvault.security.auth import trusted_write_authorized
+from engramvault.security.credentials import READ, WRITE
+from engramvault.mcp_server import tool_scope
 from engramvault.knowledge.remember import RememberRequest as AgentRememberRequest, remember
 
 
@@ -67,13 +69,21 @@ class AgentRelationRequest(BaseModel):
 def build_agent_router(db: Database, planner: QueryPlanner) -> APIRouter:  # noqa: C901 (FastAPI router factory)
     router = APIRouter()
 
+    def require_scope(request: Request, scope: str | None) -> None:
+        principal = request.app.state.security_mgr.agent_principal(request)
+        if principal is None:
+            raise HTTPException(status_code=401, detail="Valid agent credential required", headers={"WWW-Authenticate": "Bearer"})
+        if not principal.allows(scope):
+            raise HTTPException(status_code=403, detail="Insufficient credential scope")
+
     def require_agent_auth(request: Request) -> None:
-        if not verify_agent_request(request, db):
-            raise HTTPException(
-                status_code=401,
-                detail="Unauthorized: valid Authorization: Bearer <ENGRAMVAULT_API_TOKEN> required.",
-                headers={"WWW-Authenticate": "Bearer"},
-            )
+        require_scope(request, READ)
+
+    def require_agent_write(request: Request) -> None:
+        require_scope(request, WRITE)
+
+    def require_mcp_auth(request: Request) -> None:
+        require_scope(request, None)
 
     @router.get("/api/v1/agent/search", dependencies=[Depends(require_agent_auth)])
     async def agent_search_get(
@@ -176,7 +186,7 @@ def build_agent_router(db: Database, planner: QueryPlanner) -> APIRouter:  # noq
         )
         return {"status": "success", "report": report}
 
-    @router.post("/api/v1/agent/remember", dependencies=[Depends(require_agent_auth)])
+    @router.post("/api/v1/agent/remember", dependencies=[Depends(require_agent_write)])
     def agent_remember(payload: AgentRememberRequest, request: Request):
         try:
             return remember(db, payload, trusted=trusted_write_authorized(request))
@@ -194,7 +204,7 @@ def build_agent_router(db: Database, planner: QueryPlanner) -> APIRouter:  # noq
             raise HTTPException(status_code=404, detail=f"Entità '{entity}' non trovata nel Knowledge Graph.")
         return res
 
-    @router.post("/api/v1/agent/relation", dependencies=[Depends(require_agent_auth)])
+    @router.post("/api/v1/agent/relation", dependencies=[Depends(require_agent_write)])
     async def agent_create_relation(payload: AgentRelationRequest):
         from_ent = payload.from_entity.strip()
         to_ent = payload.to_entity.strip()
@@ -220,8 +230,12 @@ def build_agent_router(db: Database, planner: QueryPlanner) -> APIRouter:  # noq
             "to_entity": to_ent,
         }
 
-    @router.get("/mcp", dependencies=[Depends(require_agent_auth)])
+    @router.get("/mcp", dependencies=[Depends(require_mcp_auth)])
     async def mcp_info_or_sse(request: Request):
+        principal = request.app.state.security_mgr.agent_principal(request)
+        if principal is None:
+            raise HTTPException(status_code=401, detail="Valid agent credential required")
+        tools = [tool for tool in MCP_TOOLS_SCHEMA if principal.allows(tool_scope(tool["name"]))]
         accept = request.headers.get("accept", "")
         base_url = str(request.base_url).rstrip("/")
         if "text/event-stream" in accept:
@@ -233,7 +247,7 @@ def build_agent_router(db: Database, planner: QueryPlanner) -> APIRouter:  # noq
             "protocol": "MCP (Model Context Protocol)",
             "server": MCP_SERVER_INFO,
             "serverInfo": MCP_SERVER_INFO,
-            "tools_count": len(MCP_TOOLS_SCHEMA),
+            "tools_count": len(tools),
             "transport": "Streamable HTTP (POST /mcp) & stdio (python -m engramvault.mcp_server)",
             "endpoint": f"{base_url}/mcp",
             "agent_rest_api": {
@@ -243,16 +257,16 @@ def build_agent_router(db: Database, planner: QueryPlanner) -> APIRouter:  # noq
                 "remember": f"{base_url}/api/v1/agent/remember",
                 "ask": f"{base_url}/api/v1/agent/ask",
             },
-            "tools": MCP_TOOLS_SCHEMA,
+            "tools": tools,
         }
 
-    @router.get("/mcp/sse", dependencies=[Depends(require_agent_auth)])
+    @router.get("/mcp/sse", dependencies=[Depends(require_mcp_auth)])
     async def mcp_sse_endpoint(request: Request):
         base_url = str(request.base_url).rstrip("/")
         sse_body = f"event: endpoint\ndata: {base_url}/mcp\n\n"
         return Response(content=sse_body, media_type="text/event-stream")
 
-    @router.post("/mcp", dependencies=[Depends(require_agent_auth)])
+    @router.post("/mcp", dependencies=[Depends(require_mcp_auth)])
     async def mcp_jsonrpc_endpoint(request: Request):
         base_url = str(request.base_url).rstrip("/")
         try:
@@ -260,20 +274,23 @@ def build_agent_router(db: Database, planner: QueryPlanner) -> APIRouter:  # noq
         except Exception as exc:
             return JSONResponse(
                 status_code=400,
-                content={"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": f"Parse error: {exc}"}},
+                content={"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Invalid JSON"}},
             )
 
+        principal = request.app.state.security_mgr.agent_principal(request)
+        if principal is None:
+            raise HTTPException(status_code=401, detail="Valid agent credential required")
         if isinstance(body, list):
             responses = []
             for req_item in body:
-                res = await asyncio.to_thread(handle_mcp_jsonrpc, req_item, db=db, planner=planner, base_url=base_url, trusted_write=trusted_write_authorized(request))
+                res = await asyncio.to_thread(handle_mcp_jsonrpc, req_item, db=db, planner=planner, base_url=base_url, trusted_write=trusted_write_authorized(request), scopes=principal.scopes)
                 if res is not None:
                     responses.append(res)
             if not responses:
                 return Response(status_code=202)
             resp_payload = responses
         else:
-            resp_payload = await asyncio.to_thread(handle_mcp_jsonrpc, body, db=db, planner=planner, base_url=base_url, trusted_write=trusted_write_authorized(request))
+            resp_payload = await asyncio.to_thread(handle_mcp_jsonrpc, body, db=db, planner=planner, base_url=base_url, trusted_write=trusted_write_authorized(request), scopes=principal.scopes)
             if resp_payload is None:
                 return Response(status_code=202)
 

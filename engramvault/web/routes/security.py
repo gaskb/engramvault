@@ -2,15 +2,17 @@
 Security, Authentication, Theme Studio & Onboarding Routes (Issue #26 / Q-01, S-04, S-05, A-02).
 """
 
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field
 
-from engramvault.config import API_VERSION, APP_VERSION, MCP_PROTOCOL_VERSION
+from engramvault.config import API_VERSION, APP_VERSION, MCP_PROTOCOL_VERSION, DEFAULT_LANG
+from engramvault.i18n import get_locale_bundle
 from engramvault.security.auth import COOKIE_NAME, SecurityManager
+from engramvault.security.credentials import ADMIN
 from engramvault.themes import ThemeManager
 
 
@@ -23,6 +25,17 @@ class UpdateSecurityConfigRequest(BaseModel):
     custom_api_token: Optional[str] = Field(default=None, max_length=256)
     web_password: Optional[str] = Field(default=None, max_length=256)
     clear_web_password: bool = False
+    legacy_token_enabled: Optional[bool] = None
+
+
+class BootstrapRequest(BaseModel):
+    password: str = Field(min_length=12, max_length=256)
+    agent_policy: Literal["protected", "open_lan"] = "protected"
+
+
+class CreateCredentialRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=128)
+    scopes: list[Literal["memory:read", "memory:write", "memory:curate", "admin"]] = Field(min_length=1, max_length=4)
 
 
 class SetActiveThemeRequest(BaseModel):
@@ -65,6 +78,15 @@ def require_mutation_auth(request: Request) -> None:
         )
 
 
+def require_admin(request: Request) -> None:
+    manager = get_security_mgr(request)
+    principal = manager.web_principal(request)
+    if not principal:
+        raise HTTPException(status_code=401, detail="Administrative authentication required")
+    if not principal.allows(ADMIN):
+        raise HTTPException(status_code=403, detail="Administrative scope required")
+
+
 def build_security_router(
     security_mgr: SecurityManager,
     theme_mgr: ThemeManager,
@@ -73,7 +95,7 @@ def build_security_router(
     router = APIRouter()
 
     @router.get("/login", response_class=HTMLResponse)
-    async def login_page(request: Request):
+    async def login_page(request: Request, lang: str = DEFAULT_LANG):
         return templates.TemplateResponse(
             request=request,
             name="login.html",
@@ -81,21 +103,33 @@ def build_security_router(
                 "app_version": APP_VERSION,
                 "api_version": API_VERSION,
                 "mcp_version": MCP_PROTOCOL_VERSION,
+                "bootstrap_required": security_mgr.needs_bootstrap(),
+                "i18n": get_locale_bundle(lang[:2]).get("ui", {}),
             },
         )
 
+    @router.post("/api/auth/bootstrap")
+    def bootstrap(payload: BootstrapRequest, request: Request):
+        token = security_mgr._extract_bearer_or_header_token(request)
+        if not security_mgr.complete_bootstrap(token, payload.password, payload.agent_policy == "protected"):
+            raise HTTPException(status_code=401, detail="Invalid or already-used bootstrap credential")
+        response = JSONResponse({"status": "success"})
+        response.set_cookie(COOKIE_NAME, security_mgr.create_session_cookie_value(), httponly=True, samesite="lax", secure=request.url.scheme == "https", max_age=86400 * 30)
+        return response
+
     @router.post("/api/auth/login")
-    async def auth_login(payload: AuthLoginRequest):
+    def auth_login(payload: AuthLoginRequest, request: Request):
         password = str(payload.password or "")
-        if not security_mgr.verify_web_password(password):
+        cookie_val = security_mgr.login_cookie(password)
+        if not cookie_val:
             raise HTTPException(status_code=401, detail="Invalid password")
-        cookie_val = security_mgr.create_session_cookie_value()
         resp = JSONResponse({"status": "success"})
         resp.set_cookie(
             key=COOKIE_NAME,
             value=cookie_val,
             httponly=True,
             samesite="lax",
+            secure=request.url.scheme == "https",
             max_age=86400 * 30,
         )
         return resp
@@ -106,27 +140,47 @@ def build_security_router(
         resp.delete_cookie(key=COOKIE_NAME)
         return resp
 
-    @router.get("/api/security/status", dependencies=[Depends(require_mutation_auth)])
-    async def get_security_status():
+    @router.get("/api/security/status", dependencies=[Depends(require_admin)])
+    def get_security_status():
         return security_mgr.get_status()
 
-    @router.post("/api/security/config", dependencies=[Depends(require_mutation_auth)])
-    async def update_security_config(payload: UpdateSecurityConfigRequest, request: Request):
-        if security_mgr.is_web_password_enabled() and not security_mgr.is_valid_session_cookie(request.cookies.get(COOKIE_NAME)):
-            raise HTTPException(status_code=403, detail="Authenticated Web session required to change security configuration")
-        return security_mgr.update_config(
-            api_token_required=payload.api_token_required,
-            custom_api_token=payload.custom_api_token,
-            web_password=payload.web_password,
-            clear_web_password=bool(payload.clear_web_password),
-        )
+    @router.post("/api/security/config", dependencies=[Depends(require_admin)])
+    def update_security_config(payload: UpdateSecurityConfigRequest, request: Request):
+        try:
+            return security_mgr.update_config(
+                api_token_required=payload.api_token_required,
+                custom_api_token=payload.custom_api_token,
+                web_password=payload.web_password,
+                clear_web_password=payload.clear_web_password,
+                legacy_token_enabled=payload.legacy_token_enabled,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    @router.post("/api/security/token/generate", dependencies=[Depends(require_mutation_auth)])
-    async def generate_security_token(request: Request):
-        if security_mgr.is_web_password_enabled() and not security_mgr.is_valid_session_cookie(request.cookies.get(COOKIE_NAME)):
-            raise HTTPException(status_code=403, detail="Authenticated Web session required to rotate credentials")
-        tok = security_mgr.generate_new_api_token()
+    @router.post("/api/security/token/generate", dependencies=[Depends(require_admin)])
+    def generate_security_token():
+        try:
+            tok = security_mgr.generate_new_api_token()
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
         return {"status": "success", "api_token": tok, **security_mgr.get_status()}
+
+    @router.get("/api/security/credentials", dependencies=[Depends(require_admin)])
+    def list_credentials():
+        return {"credentials": security_mgr.credentials.list()}
+
+    @router.post("/api/security/credentials", dependencies=[Depends(require_admin)], status_code=201)
+    def create_credential(payload: CreateCredentialRequest):
+        try:
+            return security_mgr.credentials.create(payload.name, payload.scopes)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @router.delete("/api/security/credentials/{credential_id}", dependencies=[Depends(require_admin)])
+    def revoke_credential(credential_id: str):
+        if not security_mgr.credentials.revoke(credential_id):
+            raise HTTPException(status_code=404, detail="Credential not found or already revoked")
+        return {"status": "revoked"}
 
     # --- Multi-Theme Engine Endpoints (Issue #20) ---
 
@@ -158,14 +212,14 @@ def build_security_router(
     async def delete_custom_theme(theme_id: str):
         return theme_mgr.delete_custom_theme(theme_id)
 
-    @router.get("/api/onboarding/mcp-config", dependencies=[Depends(require_mutation_auth)])
+    @router.get("/api/onboarding/mcp-config", dependencies=[Depends(require_admin)])
     async def get_onboarding_mcp_config(request: Request):
         base_url = str(request.base_url).rstrip("/")
         sec = security_mgr.get_status()
         mcp_url = f"{base_url}/mcp"
         headers: Dict[str, str] = {}
-        if sec.get("api_token_required") and sec.get("api_token"):
-            headers["Authorization"] = f"Bearer {sec['api_token']}"
+        if sec.get("api_token_required"):
+            headers["Authorization"] = "Bearer <agent-credential>"
         server_entry: Dict[str, Any] = {"serverUrl": mcp_url}
         if headers:
             server_entry["headers"] = headers

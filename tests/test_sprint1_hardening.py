@@ -12,7 +12,7 @@ from engramvault.adapters.base import NormalizedConversation, NormalizedMessage
 from engramvault.db.engine import Database
 from engramvault.search.embeddings import EMBEDDING_DIM, EmbeddingEngine, reindex_database_embeddings
 from engramvault.search.hybrid import HybridSearcher
-from engramvault.web.app import create_app
+from legacy_app_fixture import create_legacy_app as create_app
 
 
 # --- Issue #18: MCP Streamable HTTP GET /mcp ---
