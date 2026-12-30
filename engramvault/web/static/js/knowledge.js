@@ -263,6 +263,7 @@
         let reviewRequest = 0;
         let reviewSearchQuery = '';
         let reviewIncludeClaims = false;
+        let reviewAuthorFilter = '';
         let reviewSearchTimer = null;
 
         function onReviewSearchInput(value) {
@@ -274,6 +275,76 @@
         function onReviewToggleClaims(checked) {
             reviewIncludeClaims = Boolean(checked);
             loadReviewQueue(activeReviewFilter, 0);
+        }
+
+        function onReviewAuthorChange(value) {
+            reviewAuthorFilter = value || '';
+            loadReviewQueue(activeReviewFilter, 0);
+        }
+
+        function formatReadableFact(subject, predicate, obj) {
+            const s = String(subject || '').trim();
+            const p = String(predicate || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
+            const o = String(obj || '').trim();
+            const isIt = (typeof currentLang !== 'undefined' && currentLang === 'it');
+            const isUserSubj = ['utente', 'user', 'io', 'me'].includes(s.toLowerCase());
+            const oLow = o.toLowerCase();
+            if (p === 'owned_by_user' || p === 'owns') {
+                if (['true', '1', 'yes', 'si', 'sì', 'posseduto', 'presente'].includes(oLow)) {
+                    return isIt ? `Possiedi ${s}` : `You own ${s}`;
+                }
+                if (['false', '0', 'no', 'venduto', 'dismesso', 'assente'].includes(oLow)) {
+                    return isIt ? `Non possiedi più ${s}` : `You no longer own ${s}`;
+                }
+                return isUserSubj ? (isIt ? `Possiedi ${o}` : `You own ${o}`) : (isIt ? `${s} possiede ${o}` : `${s} owns ${o}`);
+            }
+            if (p === 'uses' || p === 'runs_software') {
+                return isUserSubj ? (isIt ? `Usi ${o}` : `You use ${o}`) : (isIt ? `${s} usa ${o}` : `${s} uses ${o}`);
+            }
+            if (p === 'runs_os' || p === 'os' || p === 'operating_system') {
+                return isIt ? `${s} usa come sistema operativo ${o}` : `${s} runs ${o}`;
+            }
+            if (p === 'primary_db' || p === 'main_db' || p === 'database' || p === 'default_database') {
+                return isIt ? `${s} usa come database principale ${o}` : `${s} uses ${o} as primary database`;
+            }
+            if (p === 'deployed_at' || p === 'hosted_at' || p === 'hosted_on' || p === 'runs_on') {
+                return isIt ? `${s} gira su ${o}` : `${s} is hosted on ${o}`;
+            }
+            if (p === 'points_to') {
+                return isIt ? `${s} punta a ${o}` : `${s} points to ${o}`;
+            }
+            if (p === 'assigned_ip' || p === 'ip_address') {
+                return isIt ? `${s} ha indirizzo IP ${o}` : `${s} has IP address ${o}`;
+            }
+            if (p === 'preference' || p === 'prefers') {
+                return isUserSubj ? (isIt ? `Preferisci: ${o}` : `You prefer: ${o}`) : (isIt ? `Preferenza (${s}): ${o}` : `Preference (${s}): ${o}`);
+            }
+            return `${s} · ${predicate} → ${o}`;
+        }
+
+        async function resolveConflictChoice(index, choice) {
+            const item = reviewItems[index];
+            if (!item) return;
+            const ctx = item.conflict_context || {};
+            const feedback = document.getElementById('review-feedback');
+            try {
+                const res = await fetch('/api/curation/review/resolve-conflict', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({
+                        statement_id: item.id,
+                        conflicting_id: ctx.existing ? ctx.existing.id : null,
+                        choice,
+                    }),
+                });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.detail || tr('review_error', 'Could not complete the review request'));
+                if (feedback) feedback.textContent = tr('review_saved', 'Review saved');
+                await loadReviewQueue(activeReviewFilter, reviewOffset);
+                loadStats();
+            } catch (error) {
+                if (feedback) feedback.textContent = error.message || tr('review_error', 'Could not complete the review request');
+            }
         }
 
         async function loadReviewQueue(filterType = 'all', offset = 0) {
@@ -288,6 +359,7 @@
                 const params = new URLSearchParams({item_type: activeReviewFilter, limit: 50, offset: reviewOffset});
                 if (reviewSearchQuery.trim()) params.set('q', reviewSearchQuery.trim());
                 if (reviewIncludeClaims) params.set('include_assistant_claims', 'true');
+                if (reviewAuthorFilter) params.set('author', reviewAuthorFilter);
                 const res = await fetch(`/api/curation/review-queue?${params}`);
                 if (!res.ok) throw new Error(String(res.status));
                 const data = await res.json();
@@ -295,7 +367,7 @@
                 const counts = data.counts || {};
                 const badge = document.getElementById('review-queue-badge');
                 const pending = counts.pending_verification || 0;
-                if (badge && !reviewSearchQuery.trim() && !reviewIncludeClaims) {
+                if (badge && !reviewSearchQuery.trim() && !reviewIncludeClaims && !reviewAuthorFilter) {
                     badge.textContent = String(pending);
                     badge.classList.toggle('hidden', !pending);
                 }
@@ -308,7 +380,13 @@
                 ];
                 reviewItems = data.items || [];
                 const filterBar = filters.map(([key, label, count]) => `<button class="btn ${activeReviewFilter === key ? 'btn-primary' : 'btn-outlined'}" onclick="loadReviewQueue('${key}')">${escapeHtml(tr(label, label))} (${Number(count || 0)})</button>`).join('');
-                const searchBar = `<div class="flex flex-wrap gap-3 items-center"><input id="review-search-input" type="search" value="${escapeHtml(reviewSearchQuery)}" oninput="onReviewSearchInput(this.value)" placeholder="${escapeHtml(tr('review_search_placeholder', 'Search subject, value, notes...'))}" class="bg-[#10141d] border border-cardborder rounded-xl px-3 py-1.5 text-xs text-white w-64"><label class="flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer"><input type="checkbox" ${reviewIncludeClaims ? 'checked' : ''} onchange="onReviewToggleClaims(this.checked)"><span>${escapeHtml(tr('review_include_claims', 'Include assistant claims'))}</span></label></div>`;
+                const authorOptions = [
+                    ['', tr('review_author_all', 'All authors')],
+                    ['agent', tr('review_author_agent', 'Agents only')],
+                    ['user', tr('review_author_user', 'User only')],
+                    ['assistant', tr('review_author_assistant', 'Assistant')],
+                ].map(([val, lbl]) => `<option value="${val}" ${reviewAuthorFilter === val ? 'selected' : ''}>${escapeHtml(lbl)}</option>`).join('');
+                const searchBar = `<div class="flex flex-wrap gap-3 items-center"><input id="review-search-input" type="search" value="${escapeHtml(reviewSearchQuery)}" oninput="onReviewSearchInput(this.value)" placeholder="${escapeHtml(tr('review_search_placeholder', 'Search subject, value, notes...'))}" class="bg-[#10141d] border border-cardborder rounded-xl px-3 py-1.5 text-xs text-white w-64"><select onchange="onReviewAuthorChange(this.value)" class="bg-[#10141d] border border-cardborder rounded-xl px-3 py-1.5 text-xs text-white">${authorOptions}</select><label class="flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer"><input type="checkbox" ${reviewIncludeClaims ? 'checked' : ''} onchange="onReviewToggleClaims(this.checked)"><span>${escapeHtml(tr('review_include_claims', 'Include assistant claims'))}</span></label></div>`;
                 const cards = reviewItems.map((item, index) => renderReviewCard(item, index)).join('');
                 const paging = `<div class="flex flex-wrap gap-2 items-center"><button class="btn btn-outlined" onclick="loadReviewQueue(activeReviewFilter, reviewOffset - 50)" ${reviewOffset === 0 ? 'disabled' : ''}>${escapeHtml(tr('review_prev', 'Previous'))}</button><span>${reviewOffset + (reviewItems.length ? 1 : 0)}–${reviewOffset + reviewItems.length} / ${Number(data.filtered_total)}</span><button class="btn btn-outlined" onclick="loadReviewQueue(activeReviewFilter, reviewOffset + 50)" ${reviewOffset + 50 >= data.filtered_total ? 'disabled' : ''}>${escapeHtml(tr('review_next', 'Next'))}</button></div>`;
                 c.innerHTML = `<div class="flex flex-wrap gap-2">${filterBar}</div>${searchBar}<div class="flex flex-wrap gap-2 items-center"><span id="review-selected">0</span><button class="btn btn-primary" onclick="submitReview('confirm')">${escapeHtml(tr('review_confirm_selected', 'Confirm selected'))}</button><button class="btn btn-outlined" onclick="submitReview('reject')">${escapeHtml(tr('review_reject_selected', 'Reject selected'))}</button></div>${cards || `<p>${escapeHtml(tr('review_empty', 'No items to review'))}</p>`}${paging}<p role="status" id="review-feedback"></p>`;
@@ -326,22 +404,32 @@
 
         function renderReviewCard(item, index) {
             const meta = item.metadata || {};
-            let conflict = '';
-            if (meta.conflict_json) {
-                try {
-                    const parsed = JSON.parse(meta.conflict_json);
-                    conflict = parsed.conflicting_summary || parsed.explanation || parsed.reason || '';
-                } catch (error) { conflict = String(meta.conflict_json); }
-            }
-            const kindLabel = item.record_kind === 'decision' ? 'DECISION' : (meta.statement_type || 'FACT');
-            const noteText = (meta.notes || meta.rationale || '').trim();
             const source = meta.source_conversation_id ? `<button class="btn btn-outlined" onclick="openReviewSource(${index})">${escapeHtml(tr('review_source', 'Original evidence'))}</button>` : '';
             const verified = ['USER_CONFIRMED','SOURCE_VERIFIED','AUTHORIZED_AGENT'].includes(meta.verification_status);
-            const archive = item.record_kind === 'statement' ? `<button class="btn btn-outlined" onclick="submitReview('archive', ${index})">${escapeHtml(tr('review_archive', 'Archive'))}</button>` : '';
-            const actions = item.item_type === 'stale_decision' && ['USER_CONFIRMED','SOURCE_VERIFIED','AUTHORIZED_AGENT'].includes(meta.verification_status)
-                ? `<button class="btn btn-primary" onclick="updateReviewDecisionAt(${index}, 'ADOPTED')">${escapeHtml(tr('review_adopt', 'Adopt'))}</button><button class="btn btn-outlined" onclick="updateReviewDecisionAt(${index}, 'ABANDONED')">${escapeHtml(tr('review_abandon', 'Abandon'))}</button>`
-                : `<button class="btn btn-primary" onclick="submitReview('confirm', ${index})">${escapeHtml(tr('review_confirm', 'Confirm'))}</button>${verified ? '' : `<button class="btn btn-outlined" onclick="editReview(${index})">${escapeHtml(tr('review_edit', 'Edit'))}</button>`}<button class="btn btn-outlined" onclick="submitReview('reject', ${index})">${escapeHtml(tr('review_reject', 'Reject'))}</button>`;
-            return `<article class="glass-panel p-4 rounded-xl border border-cardborder flex flex-col gap-2" style="background:var(--md-surface-container);color:var(--md-on-surface)"><label class="flex flex-wrap gap-2 items-center"><input type="checkbox" class="review-checkbox" value="${index}" onchange="updateReviewSelection()" aria-label="${escapeHtml(tr('review_select', 'Select item'))}"><span class="text-[10px] font-semibold px-1.5 py-0.5 rounded border border-cardborder">${escapeHtml(kindLabel)}</span><strong>${escapeHtml(item.title || '')}</strong></label><p>${escapeHtml(item.detail || '')}</p>${noteText ? `<p class="text-xs italic" style="color:var(--md-on-surface-variant)">${escapeHtml(noteText)}</p>` : ''}<p class="text-xs" style="color:var(--md-on-surface-variant)">${escapeHtml(meta.author || tr('review_unknown_author','Unknown author'))} · ${escapeHtml(meta.verification_status || 'PENDING')}${meta.confidence == null ? '' : ` · ${escapeHtml(String(meta.confidence))}`}</p>${conflict ? `<p class="text-xs" style="color:var(--md-error)">${escapeHtml(conflict)}</p>` : ''}<div class="flex flex-wrap gap-2">${source}${actions}${archive}</div></article>`;
+            const noteText = (meta.notes || '').trim();
+
+            if (item.record_kind === 'statement' && item.item_type === 'conflict') {
+                const ctx = item.conflict_context || {};
+                const fact1 = formatReadableFact(meta.subject, meta.predicate, meta.object);
+                const ex = ctx.existing;
+                const fact2 = ex ? formatReadableFact(ex.subject, ex.predicate, ex.object) : (ctx.reason || '');
+                const exNote = ex && ex.notes ? `<p class="text-xs italic" style="color:var(--md-on-surface-variant)">${escapeHtml(ex.notes)}</p>` : '';
+                const keep2Btn = ex ? `<button class="btn btn-outlined" onclick="resolveConflictChoice(${index}, 'keep_existing')">${escapeHtml(tr('review_keep_2', 'Keep only Fact 2'))}</button>` : '';
+                const keepBothBtn = ctx.allows_keep_both !== false ? `<button class="btn btn-outlined" onclick="resolveConflictChoice(${index}, 'keep_both')">${escapeHtml(tr('review_keep_both', 'Keep both'))}</button>` : '';
+                return `<article class="glass-panel p-4 rounded-xl border border-cardborder flex flex-col gap-2" style="background:var(--md-surface-container);color:var(--md-on-surface)"><label class="flex flex-wrap gap-2 items-center"><input type="checkbox" class="review-checkbox" value="${index}" onchange="updateReviewSelection()" aria-label="${escapeHtml(tr('review_select', 'Select item'))}"><span class="text-[10px] font-semibold px-1.5 py-0.5 rounded border border-amber-500/30 bg-amber-500/20 text-amber-300">${escapeHtml(tr('review_q_conflict', 'Possible conflict — What should I do?'))}</span></label><div class="grid grid-cols-1 md:grid-cols-2 gap-2 text-xs"><div class="p-2.5 rounded-lg border border-cardborder"><p class="font-semibold text-emerald-400">${escapeHtml(tr('review_conflict_fact1', 'Fact 1 (new)'))}</p><p class="text-sm font-medium mt-1">${escapeHtml(fact1)}</p>${noteText ? `<p class="text-xs italic mt-1" style="color:var(--md-on-surface-variant)">${escapeHtml(noteText)}</p>` : ''}</div><div class="p-2.5 rounded-lg border border-cardborder"><p class="font-semibold text-amber-400">${escapeHtml(tr('review_conflict_fact2', 'Fact 2 (existing)'))}</p><p class="text-sm font-medium mt-1">${escapeHtml(fact2)}</p>${exNote}</div></div><div class="flex flex-wrap gap-2"><button class="btn btn-primary" onclick="resolveConflictChoice(${index}, 'keep_new')">${escapeHtml(tr('review_keep_1', 'Keep only Fact 1'))}</button>${keep2Btn}${keepBothBtn}<button class="btn btn-outlined" onclick="resolveConflictChoice(${index}, 'reject_both')">${escapeHtml(tr('review_reject_both', 'Delete both'))}</button>${source}</div></article>`;
+            }
+
+            if (item.record_kind === 'decision') {
+                const actions = item.item_type === 'stale_decision' && verified
+                    ? `<button class="btn btn-primary" onclick="updateReviewDecisionAt(${index}, 'ADOPTED')">${escapeHtml(tr('review_adopt', 'Adopt'))}</button><button class="btn btn-outlined" onclick="updateReviewDecisionAt(${index}, 'ABANDONED')">${escapeHtml(tr('review_abandon', 'Abandon'))}</button>`
+                    : `<button class="btn btn-primary" onclick="submitReview('confirm', ${index})">${escapeHtml(tr('review_confirm', 'Confirm'))}</button>${verified ? '' : `<button class="btn btn-outlined" onclick="editReview(${index})">${escapeHtml(tr('review_edit', 'Edit'))}</button>`}<button class="btn btn-outlined" onclick="submitReview('reject', ${index})">${escapeHtml(tr('review_no_discard', 'No, discard'))}</button>`;
+                return `<article class="glass-panel p-4 rounded-xl border border-cardborder flex flex-col gap-2" style="background:var(--md-surface-container);color:var(--md-on-surface)"><label class="flex flex-wrap gap-2 items-center"><input type="checkbox" class="review-checkbox" value="${index}" onchange="updateReviewSelection()" aria-label="${escapeHtml(tr('review_select', 'Select item'))}"><span class="text-[10px] font-semibold px-1.5 py-0.5 rounded border border-cardborder">DECISION</span><strong>${escapeHtml(tr('review_q_decision', 'Confirm this decision?'))}</strong></label><p class="text-sm font-medium">${escapeHtml(item.title || '')}: ${escapeHtml(item.detail || '')}</p><p class="text-xs" style="color:var(--md-on-surface-variant)">${escapeHtml(meta.author || tr('review_unknown_author','Unknown author'))} · ${escapeHtml(meta.status || 'ADOPTED')} · ${escapeHtml(meta.verification_status || 'PENDING')}</p><div class="flex flex-wrap gap-2">${actions}${source}</div></article>`;
+            }
+
+            const readable = formatReadableFact(meta.subject, meta.predicate, meta.object);
+            const kindLabel = meta.statement_type || 'FACT';
+            const actions = `<button class="btn btn-primary" onclick="submitReview('confirm', ${index})">${escapeHtml(tr('review_yes_fact', "Yes, it's a fact"))}</button><button class="btn btn-outlined" onclick="submitReview('reject', ${index})">${escapeHtml(tr('review_no_discard', 'No, discard'))}</button><button class="btn btn-outlined" onclick="submitReview('archive', ${index})">${escapeHtml(tr('review_was_past', 'Was true in the past'))}</button>${verified ? '' : `<button class="btn btn-outlined" onclick="editReview(${index})">${escapeHtml(tr('review_edit', 'Edit'))}</button>`}`;
+            return `<article class="glass-panel p-4 rounded-xl border border-cardborder flex flex-col gap-2" style="background:var(--md-surface-container);color:var(--md-on-surface)"><label class="flex flex-wrap gap-2 items-center"><input type="checkbox" class="review-checkbox" value="${index}" onchange="updateReviewSelection()" aria-label="${escapeHtml(tr('review_select', 'Select item'))}"><span class="text-[10px] font-semibold px-1.5 py-0.5 rounded border border-cardborder">${escapeHtml(kindLabel)}</span><strong>${escapeHtml(tr('review_q_fact', 'Is this a fact?'))}</strong></label><p class="text-sm font-medium">${escapeHtml(readable)}</p>${noteText ? `<p class="text-xs italic" style="color:var(--md-on-surface-variant)">${escapeHtml(noteText)}</p>` : ''}<p class="text-xs" style="color:var(--md-on-surface-variant)">${escapeHtml(item.title || '')} · ${escapeHtml(meta.author || tr('review_unknown_author','Unknown author'))} · ${escapeHtml(meta.verification_status || 'PENDING')}${meta.confidence == null ? '' : ` · ${escapeHtml(String(meta.confidence))}`}</p><div class="flex flex-wrap gap-2">${actions}${source}</div></article>`;
         }
 
         function updateReviewSelection() {

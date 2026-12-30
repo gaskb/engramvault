@@ -4,6 +4,17 @@ All notable changes to **EngramVault** from `v2.0.0` onwards are documented in t
 
 ---
 
+## [v2.25.3] — 2026-12-30
+### Added
+- Guided human-readable Review Queue cards (EN/IT) for conflict resolution (`Keep only Fact 1`, `Keep only Fact 2`, `Keep both`, `Delete both`), fact verification (`Yes, it's a fact`, `No, discard`, `Was true in the past`, `Edit`), and decisions.
+- Atomic conflict resolution endpoint `POST /api/curation/review/resolve-conflict` with side-by-side `conflict_context` in `GET /api/curation/review-queue` (allowing `keep_both` for non-boolean conflicts and rejecting opposite boolean contradictions with `409`).
+- Author quick-filter (`author=agent|user|assistant`) in `GET /api/curation/review-queue` and the Review Queue UI.
+
+### Italiano
+- Schede guidate e leggibili (IT/EN) nella Review Queue per conflitti (`Mantieni solo Fatto 1`, `Mantieni solo Fatto 2`, `Mantieni entrambi`, `Elimina entrambi`), verifica fact (`Sì, è un fact`, `No, scarta`, `Era vero in passato`, `Modifica`) e decisioni.
+- Nuovo endpoint atomico `POST /api/curation/review/resolve-conflict` con `conflict_context` affiancato in `GET /api/curation/review-queue` (`keep_both` consentito su tutti i conflitti non booleani; rifiutato con `409` solo su contraddizioni booleane opposte).
+- Filtro rapido per autore (`author=agent|user|assistant`) in `GET /api/curation/review-queue` e nella UI della Review Queue.
+
 ## [v2.25.2] — 2026-12-30
 ### Fixed
 - Excluded encyclopedic `CLAIM` records extracted from assistant replies from the default Review Queue and pending counter (available via opt-in `include_assistant_claims=true`), focusing curation on personal `FACT`s, agent proposals, `DECISION`s, and conflicts.

@@ -104,6 +104,12 @@ class ReviewActionRequest(BaseModel):
     items: list[ReviewItemRequest] = Field(min_length=1, max_length=100)
 
 
+class ResolveConflictRequest(BaseModel):
+    statement_id: str = Field(min_length=1, max_length=128)
+    conflicting_id: Optional[str] = Field(default=None, max_length=128)
+    choice: Literal["keep_new", "keep_existing", "keep_both", "reject_both"]
+
+
 def is_curator(request: Request) -> bool:
     from engramvault.security.credentials import CURATE
     return request.app.state.security_mgr.has_scope(request, CURATE)
@@ -450,6 +456,7 @@ def build_curation_router(db: Database, enricher: KnowledgeEnricher) -> APIRoute
         offset: int = 0,
         q: Optional[str] = None,
         include_assistant_claims: bool = False,
+        author: Optional[str] = None,
     ):
         allowed_types = (None, "", "all", "conflict", "stale_decision", "low_confidence", "pending_verification")
         if item_type not in allowed_types:
@@ -466,7 +473,23 @@ def build_curation_router(db: Database, enricher: KnowledgeEnricher) -> APIRoute
             offset=offset,
             q=q,
             include_assistant_claims=include_assistant_claims,
+            author=author,
         )
+
+    @router.post("/api/curation/review/resolve-conflict", dependencies=[Depends(require_curator)])
+    def resolve_review_conflict(payload: ResolveConflictRequest):
+        try:
+            result = db.verification.resolve_conflict(
+                statement_id=payload.statement_id,
+                choice=payload.choice,
+                conflicting_id=payload.conflicting_id,
+                reviewer="user",
+            )
+            return {"status": "success", **result}
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc))
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc))
 
     @router.post("/api/curation/review", dependencies=[Depends(require_curator)])
     def review_knowledge(payload: ReviewActionRequest):

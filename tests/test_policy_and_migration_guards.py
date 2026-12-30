@@ -45,6 +45,7 @@ _EXPECTED_WEB_API_SCOPES = {
     ("DELETE", "/api/conversations/{conv_id}"): CURATE,
     ("POST", "/api/curation/entities/merge"): CURATE,
     ("POST", "/api/curation/review"): CURATE,
+    ("POST", "/api/curation/review/resolve-conflict"): CURATE,
     ("POST", "/api/decisions"): CURATE,
     ("DELETE", "/api/decisions/{dec_id}"): CURATE,
     ("PATCH", "/api/decisions/{dec_id}"): CURATE,
@@ -210,3 +211,127 @@ def test_review_queue_excludes_assistant_claims_by_default_and_supports_search(t
 
     by_topic = client.get("/api/curation/review-queue?q=GitHub", headers=headers).json()
     assert [item["id"] for item in by_topic["items"]] == ["dec-github-privacy"]
+
+
+def test_resolve_conflict_endpoint_all_choices_and_boolean_guard(tmp_path):
+    """Test atomic conflict resolution (keep_new, keep_existing, keep_both, reject_both) and author filter."""
+    from fastapi.testclient import TestClient
+    from engramvault.db.models import StatementRecord
+
+    app = create_app(tmp_path / "resolve_conflict.db")
+    db = app.state.db
+    app.state.security_mgr.update_config(
+        web_password="curator-password", api_token_required=True, custom_api_token="agent-tok"
+    )
+    curator = TestClient(app)
+    assert curator.post("/api/auth/login", json={"password": "curator-password"}).status_code == 200
+
+    # 1. Non-boolean conflict (SQLite vs PostgreSQL) -> keep_both MUST succeed
+    db.insert_statement(
+        StatementRecord(
+            id="db-sqlite",
+            entity_id=None,
+            statement_type="FACT",
+            subject="EngramVault",
+            predicate="primary_db",
+            object="SQLite",
+            author="user",
+            verification_status="USER_CONFIRMED",
+        )
+    )
+    db.insert_statement(
+        StatementRecord(
+            id="db-pg",
+            entity_id=None,
+            statement_type="FACT",
+            subject="EngramVault",
+            predicate="primary_db",
+            object="PostgreSQL",
+            author="agent",
+            verification_status="DISPUTED",
+            conflict_json=json.dumps({"has_conflict": True, "conflicting_id": "db-sqlite"}),
+        )
+    )
+    q = curator.get("/api/curation/review-queue?item_type=conflict&author=agent").json()
+    assert len(q["items"]) == 1
+    assert q["items"][0]["conflict_context"]["existing"]["id"] == "db-sqlite"
+    assert q["items"][0]["conflict_context"]["allows_keep_both"] is True
+
+    res_both = curator.post(
+        "/api/curation/review/resolve-conflict",
+        json={"statement_id": "db-pg", "conflicting_id": "db-sqlite", "choice": "keep_both"},
+    )
+    assert res_both.status_code == 200
+    by_id = {r["id"]: r for r in db.get_statements()}
+    assert by_id["db-sqlite"]["verification_status"] == "USER_CONFIRMED"
+    assert by_id["db-pg"]["verification_status"] == "USER_CONFIRMED"
+    assert by_id["db-sqlite"]["is_current"] == 1 and by_id["db-pg"]["is_current"] == 1
+
+    # 2. Opposite boolean conflict (owned_by_user true vs false) -> keep_both MUST fail (409), keep_new archives old
+    db.insert_statement(
+        StatementRecord(
+            id="own-yes",
+            entity_id=None,
+            statement_type="FACT",
+            subject="Audient iD22",
+            predicate="owned_by_user",
+            object="true",
+            author="user",
+            verification_status="USER_CONFIRMED",
+        )
+    )
+    db.insert_statement(
+        StatementRecord(
+            id="own-no",
+            entity_id=None,
+            statement_type="FACT",
+            subject="Audient iD22",
+            predicate="owned_by_user",
+            object="false",
+            author="user",
+            verification_status="DISPUTED",
+            conflict_json=json.dumps({"has_conflict": True, "conflicting_id": "own-yes"}),
+        )
+    )
+    q_bool = curator.get("/api/curation/review-queue?item_type=conflict").json()
+    assert q_bool["items"][0]["conflict_context"]["allows_keep_both"] is False
+    assert (
+        curator.post(
+            "/api/curation/review/resolve-conflict",
+            json={"statement_id": "own-no", "conflicting_id": "own-yes", "choice": "keep_both"},
+        ).status_code
+        == 409
+    )
+    assert (
+        curator.post(
+            "/api/curation/review/resolve-conflict",
+            json={"statement_id": "own-no", "conflicting_id": "own-yes", "choice": "keep_new"},
+        ).status_code
+        == 200
+    )
+    by_id = {r["id"]: r for r in db.get_statements()}
+    assert by_id["own-no"]["verification_status"] == "USER_CONFIRMED" and by_id["own-no"]["is_current"] == 1
+    assert by_id["own-yes"]["is_current"] == 0
+
+    # 3. keep_existing & reject_both
+    db.insert_statement(
+        StatementRecord(id="a1", entity_id=None, statement_type="FACT", subject="App", predicate="uses", object="A", author="user", verification_status="USER_CONFIRMED")
+    )
+    db.insert_statement(
+        StatementRecord(id="a2", entity_id=None, statement_type="FACT", subject="App", predicate="uses", object="B", author="user", verification_status="DISPUTED", conflict_json=json.dumps({"conflicting_id": "a1"}))
+    )
+    assert curator.post("/api/curation/review/resolve-conflict", json={"statement_id": "a2", "conflicting_id": "a1", "choice": "keep_existing"}).status_code == 200
+    by_id = {r["id"]: r for r in db.get_statements()}
+    assert by_id["a1"]["verification_status"] == "USER_CONFIRMED"
+    assert by_id["a2"]["verification_status"] == "REJECTED"
+
+    db.insert_statement(
+        StatementRecord(id="b1", entity_id=None, statement_type="FACT", subject="Noise", predicate="uses", object="X", author="user", verification_status="PENDING")
+    )
+    db.insert_statement(
+        StatementRecord(id="b2", entity_id=None, statement_type="FACT", subject="Noise", predicate="uses", object="Y", author="user", verification_status="DISPUTED", conflict_json=json.dumps({"conflicting_id": "b1"}))
+    )
+    assert curator.post("/api/curation/review/resolve-conflict", json={"statement_id": "b2", "conflicting_id": "b1", "choice": "reject_both"}).status_code == 200
+    by_id = {r["id"]: r for r in db.get_statements()}
+    assert by_id["b1"]["verification_status"] == "REJECTED"
+    assert by_id["b2"]["verification_status"] == "REJECTED"

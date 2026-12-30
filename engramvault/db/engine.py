@@ -352,6 +352,7 @@ class Database:
         offset: int = 0,
         q: Optional[str] = None,
         include_assistant_claims: bool = False,
+        author: Optional[str] = None,
     ) -> Dict[str, Any]:
         return self.verification.queue(
             item_type,
@@ -361,6 +362,7 @@ class Database:
             offset,
             q=q,
             include_assistant_claims=include_assistant_claims,
+            author=author,
         )
 
     # --- Backup & Maintenance (Issue #16) ---

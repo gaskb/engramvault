@@ -176,6 +176,150 @@ class VerificationRepository:
         conn.execute("UPDATE statements SET valid_from=? WHERE id=?", (timestamp, record["id"]))
         return conflicting[0]["id"]
 
+    def resolve_conflict(
+        self,
+        statement_id: str,
+        choice: str,
+        conflicting_id: str | None = None,
+        reviewer: str = "user",
+    ) -> dict[str, Any]:
+        """Atomically resolves a statement conflict with keep_new, keep_existing, keep_both, or reject_both."""
+        from engramvault.knowledge.predicates import (
+            normalize_predicate,
+            normalized_value,
+            predicate_policy,
+        )
+
+        if choice not in ("keep_new", "keep_existing", "keep_both", "reject_both"):
+            raise ValueError("Invalid conflict resolution choice")
+        with self._get_connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            new_row = conn.execute("SELECT * FROM statements WHERE id=?", (statement_id,)).fetchone()
+            if new_row is None:
+                raise LookupError("Statement not found")
+            new_rec = dict(new_row)
+            other_id = conflicting_id or self._extract_conflicting_id(new_rec)
+            other_rec = None
+            if other_id and other_id != statement_id:
+                fetched = conn.execute("SELECT * FROM statements WHERE id=?", (other_id,)).fetchone()
+                if fetched is not None:
+                    other_rec = dict(fetched)
+            timestamp = now_iso()
+
+            if choice == "keep_both":
+                if other_rec is not None and self._is_boolean_contradiction(
+                    new_rec, other_rec, normalize_predicate, normalized_value, predicate_policy
+                ):
+                    raise ValueError("Cannot keep both opposite boolean values for the same subject")
+                for rec in (new_rec, other_rec):
+                    if rec is None:
+                        continue
+                    conn.execute(
+                        "UPDATE statements SET statement_type='FACT', is_current=1, valid_from=COALESCE(valid_from, ?), "
+                        "valid_until=NULL, verification_status='USER_CONFIRMED', verified_at=?, verified_by=?, conflict_json=NULL WHERE id=?",
+                        (timestamp, timestamp, reviewer, rec["id"]),
+                    )
+                    self._audit(conn, "statement", rec, "resolve_keep_both", reviewer, timestamp, "USER_CONFIRMED")
+                return {"choice": choice, "confirmed": [r["id"] for r in (new_rec, other_rec) if r], "rejected": []}
+
+            if choice == "reject_both":
+                for rec in (new_rec, other_rec):
+                    if rec is None:
+                        continue
+                    conn.execute(
+                        "UPDATE statements SET verification_status='REJECTED', verified_at=?, verified_by=?, conflict_json=NULL WHERE id=?",
+                        (timestamp, reviewer, rec["id"]),
+                    )
+                    self._audit(conn, "statement", rec, "resolve_reject_both", reviewer, timestamp, "REJECTED")
+                return {"choice": choice, "confirmed": [], "rejected": [r["id"] for r in (new_rec, other_rec) if r]}
+
+            if choice == "keep_existing":
+                if other_rec is None:
+                    raise LookupError("Conflicting statement not found")
+                conn.execute(
+                    "UPDATE statements SET verification_status='REJECTED', verified_at=?, verified_by=?, conflict_json=NULL WHERE id=?",
+                    (timestamp, reviewer, new_rec["id"]),
+                )
+                self._audit(conn, "statement", new_rec, "resolve_keep_existing", reviewer, timestamp, "REJECTED")
+                conn.execute(
+                    "UPDATE statements SET statement_type='FACT', is_current=1, valid_from=COALESCE(valid_from, ?), "
+                    "valid_until=NULL, verification_status='USER_CONFIRMED', verified_at=?, verified_by=?, conflict_json=NULL WHERE id=?",
+                    (timestamp, timestamp, reviewer, other_rec["id"]),
+                )
+                self._audit(conn, "statement", other_rec, "resolve_keep_existing", reviewer, timestamp, "USER_CONFIRMED")
+                return {"choice": choice, "confirmed": [other_rec["id"]], "rejected": [new_rec["id"]]}
+
+            # keep_new
+            supersedes = other_rec["id"] if other_rec is not None else None
+            if other_rec is not None:
+                conn.execute(
+                    "UPDATE statements SET is_current=0, valid_until=COALESCE(valid_until, ?), conflict_json=NULL WHERE id=?",
+                    (timestamp, other_rec["id"]),
+                )
+                self._audit(conn, "statement", other_rec, "resolve_keep_new_archive", reviewer, timestamp, other_rec["verification_status"])
+            conn.execute(
+                "UPDATE statements SET statement_type='FACT', is_current=1, valid_from=COALESCE(valid_from, ?), "
+                "valid_until=NULL, supersedes_id=COALESCE(?, supersedes_id), verification_status='USER_CONFIRMED', "
+                "verified_at=?, verified_by=?, conflict_json=NULL WHERE id=?",
+                (timestamp, supersedes, timestamp, reviewer, new_rec["id"]),
+            )
+            self._audit(conn, "statement", new_rec, "resolve_keep_new", reviewer, timestamp, "USER_CONFIRMED")
+            return {"choice": choice, "confirmed": [new_rec["id"]], "archived": [supersedes] if supersedes else []}
+
+    @staticmethod
+    def _extract_conflicting_id(record: dict) -> str | None:
+        raw = record.get("conflict_json")
+        if not raw:
+            return None
+        try:
+            parsed = json.loads(raw)
+            return parsed.get("conflicting_id")
+        except Exception:
+            return None
+
+    @staticmethod
+    def _is_boolean_contradiction(
+        a: dict, b: dict, normalize_predicate, normalized_value, predicate_policy
+    ) -> bool:
+        pa = normalize_predicate(a["predicate"])
+        pb = normalize_predicate(b["predicate"])
+        if pa != pb or predicate_policy(pa) != "boolean":
+            return False
+        va = normalized_value(a["object"], pa)
+        vb = normalized_value(b["object"], pb)
+        return {va, vb} == {"true", "false"}
+
+    def _build_conflict_context(self, conn: sqlite3.Connection, meta: dict) -> dict[str, Any]:
+        from engramvault.knowledge.predicates import (
+            normalize_predicate,
+            normalized_value,
+            predicate_policy,
+        )
+
+        reason = ""
+        conflicting_id = None
+        if meta.get("conflict_json"):
+            try:
+                parsed = json.loads(meta["conflict_json"])
+                conflicting_id = parsed.get("conflicting_id")
+                reason = parsed.get("explanation") or parsed.get("reason") or parsed.get("conflicting_summary") or ""
+            except Exception:
+                reason = str(meta["conflict_json"])
+        existing = None
+        if conflicting_id and conflicting_id != meta["id"]:
+            row = conn.execute(
+                "SELECT id, subject, predicate, object, notes, author, verification_status FROM statements WHERE id=?",
+                (conflicting_id,),
+            ).fetchone()
+            if row is not None:
+                existing = dict(row)
+        allows_keep_both = True
+        if existing is not None:
+            allows_keep_both = not self._is_boolean_contradiction(
+                meta, existing, normalize_predicate, normalized_value, predicate_policy
+            )
+        return {"existing": existing, "allows_keep_both": allows_keep_both, "reason": reason}
+
     def pending_count(self, include_assistant_claims: bool = False) -> int:
         stmt_scope = "" if include_assistant_claims else " AND NOT (statement_type='CLAIM' AND author='assistant')"
         with self._get_connection() as conn:
@@ -196,6 +340,7 @@ class VerificationRepository:
         offset: int,
         q: str | None = None,
         include_assistant_claims: bool = False,
+        author: str | None = None,
     ) -> dict[str, Any]:
         from datetime import timedelta
 
@@ -205,7 +350,10 @@ class VerificationRepository:
         limit = max(1, min(200, int(limit)))
         offset = max(0, int(offset))
         query = (q or "").strip()
+        author_clean = (author or "").strip()
         stmt_scope = "" if include_assistant_claims else " AND NOT (statement_type='CLAIM' AND author='assistant')"
+        stmt_author = " AND author=?" if author_clean else ""
+        dec_author = " AND author=?" if author_clean else ""
         stmt_search = (
             " AND (subject LIKE ? OR predicate LIKE ? OR object LIKE ? OR COALESCE(notes,'') LIKE ?)"
             if query
@@ -217,23 +365,24 @@ class VerificationRepository:
             else ""
         )
         like = f"%{query}%"
-        s_params = (like, like, like, like) if query else ()
-        d_params = (like, like) if query else ()
+        a_param = (author_clean,) if author_clean else ()
+        s_params = (*a_param, *((like, like, like, like) if query else ()))
+        d_params = (*a_param, *((like, like) if query else ()))
         candidates = f"""
             WITH candidates AS (
                 SELECT id, 'statement' kind, 'conflict' item_type, valid_from created_at, 1 priority
-                FROM statements WHERE is_current=1 AND verification_status<>'REJECTED'{stmt_scope}{stmt_search}
+                FROM statements WHERE is_current=1 AND verification_status<>'REJECTED'{stmt_scope}{stmt_author}{stmt_search}
                     AND (verification_status='DISPUTED' OR COALESCE(conflict_json,'')<>'')
                 UNION ALL SELECT id, 'decision', 'conflict', decided_at, 1
-                FROM decisions WHERE verification_status='DISPUTED'{dec_search}
+                FROM decisions WHERE verification_status='DISPUTED'{dec_author}{dec_search}
                 UNION ALL SELECT id, 'decision', 'stale_decision', decided_at, 2
-                FROM decisions WHERE status='EVALUATING' AND verification_status<>'REJECTED' AND decided_at<=?{dec_search}
+                FROM decisions WHERE status='EVALUATING' AND verification_status<>'REJECTED' AND decided_at<=?{dec_author}{dec_search}
                 UNION ALL SELECT id, 'statement', 'low_confidence', valid_from, 3
-                FROM statements WHERE is_current=1 AND verification_status IN ('PENDING','DISPUTED'){stmt_scope}{stmt_search} AND confidence<?
+                FROM statements WHERE is_current=1 AND verification_status IN ('PENDING','DISPUTED'){stmt_scope}{stmt_author}{stmt_search} AND confidence<?
                 UNION ALL SELECT id, 'statement', 'pending_verification', valid_from, 4
-                FROM statements WHERE is_current=1 AND verification_status IN ('PENDING','DISPUTED'){stmt_scope}{stmt_search}
+                FROM statements WHERE is_current=1 AND verification_status IN ('PENDING','DISPUTED'){stmt_scope}{stmt_author}{stmt_search}
                 UNION ALL SELECT id, 'decision', 'pending_verification', decided_at, 4
-                FROM decisions WHERE verification_status IN ('PENDING','DISPUTED'){dec_search}
+                FROM decisions WHERE verification_status IN ('PENDING','DISPUTED'){dec_author}{dec_search}
             )
         """
         params = (*s_params, *d_params, cutoff, *d_params, *s_params, float(confidence_threshold), *s_params, *d_params)
@@ -284,17 +433,18 @@ class VerificationRepository:
                 title = (
                     f"{meta['subject']} · {meta['predicate']}" if kind == "statement" else meta["topic"]
                 )
-                items.append(
-                    {
-                        "item_type": row["item_type"],
-                        "record_kind": kind,
-                        "id": row["id"],
-                        "title": title,
-                        "detail": meta.get("object", meta.get("decision_text")),
-                        "created_at": row["created_at"],
-                        "metadata": meta,
-                    }
-                )
+                entry = {
+                    "item_type": row["item_type"],
+                    "record_kind": kind,
+                    "id": row["id"],
+                    "title": title,
+                    "detail": meta.get("object", meta.get("decision_text")),
+                    "created_at": row["created_at"],
+                    "metadata": meta,
+                }
+                if kind == "statement" and row["item_type"] == "conflict":
+                    entry["conflict_context"] = self._build_conflict_context(conn, meta)
+                items.append(entry)
         return {
             "status": "success",
             "counts": counts,
