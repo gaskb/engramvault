@@ -58,7 +58,7 @@ EngramVault adotta una politica di zero regressioni: tutti i 100+ test devono av
 
 ### Standard di Codice
 - **Python:** compatibile con Python 3.10+. Usa type hints ove pratico.
-- **Frontend:** HTML/CSS/Vanilla JS puro (renderizzato tramite template Jinja2) senza build chain complesse. Mantienilo leggero e veloce.
+- **Frontend:** HTML/CSS/Vanilla JS puro (renderizzato tramite template Jinja2) con Tailwind CSS, Marked e DOMPurify vendored in locale (nessuna dipendenza CDN a runtime). Se aggiungi nuove classi utility Tailwind nei template, rigenera gli asset statici con `cd frontend && npm ci && npm run build`.
 - **Formattazione & Linting:** esegui `ruff check .` prima di inviare modifiche.
 
 ---

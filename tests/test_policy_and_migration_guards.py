@@ -1,0 +1,137 @@
+"""Regression guards for Web API scope policy and legacy v1->latest SQLite migrations."""
+
+import json
+import sqlite3
+
+from engramvault.db.engine import SCHEMA_PATH, Database
+from engramvault.db.migrations import LATEST_SCHEMA_VERSION
+from engramvault.security.credentials import ADMIN, CURATE, READ, WRITE
+from engramvault.security.policy import web_api_scope
+from engramvault.web.app import create_app
+
+
+_EXPECTED_WEB_API_SCOPES = {
+    # Admin endpoints
+    ("POST", "/api/admin/backup"): ADMIN,
+    ("GET", "/api/admin/backups"): ADMIN,
+    ("POST", "/api/embeddings/reindex"): ADMIN,
+    ("POST", "/api/enrich/start"): ADMIN,
+    ("POST", "/api/enrich/stop"): ADMIN,
+    ("POST", "/api/i18n/lang"): ADMIN,
+    ("POST", "/api/ingest/scan"): ADMIN,
+    ("POST", "/api/jev/config"): ADMIN,
+    ("GET", "/api/jev/status"): ADMIN,
+    ("POST", "/api/jev/test"): ADMIN,
+    ("GET", "/api/onboarding/mcp-config"): ADMIN,
+    ("POST", "/api/security/config"): ADMIN,
+    ("GET", "/api/security/credentials"): ADMIN,
+    ("POST", "/api/security/credentials"): ADMIN,
+    ("DELETE", "/api/security/credentials/{credential_id}"): ADMIN,
+    ("GET", "/api/security/status"): ADMIN,
+    ("POST", "/api/security/token/generate"): ADMIN,
+    ("POST", "/api/seed"): ADMIN,
+    ("GET", "/api/settings"): ADMIN,
+    ("POST", "/api/settings"): ADMIN,
+    ("GET", "/api/settings/models"): ADMIN,
+    ("POST", "/api/settings/models"): ADMIN,
+    ("POST", "/api/settings/models/refresh"): ADMIN,
+    ("POST", "/api/settings/test"): ADMIN,
+    ("POST", "/api/themes"): ADMIN,
+    ("POST", "/api/themes/active"): ADMIN,
+    ("DELETE", "/api/themes/{theme_id}"): ADMIN,
+    # Write endpoints
+    ("POST", "/api/ingest"): WRITE,
+    # Curate endpoints
+    ("DELETE", "/api/conversations/{conv_id}"): CURATE,
+    ("POST", "/api/curation/entities/merge"): CURATE,
+    ("POST", "/api/curation/review"): CURATE,
+    ("POST", "/api/decisions"): CURATE,
+    ("DELETE", "/api/decisions/{dec_id}"): CURATE,
+    ("PATCH", "/api/decisions/{dec_id}"): CURATE,
+    ("DELETE", "/api/entities/{entity_id}"): CURATE,
+    ("PATCH", "/api/entities/{entity_id}"): CURATE,
+    ("POST", "/api/relations"): CURATE,
+    ("DELETE", "/api/relations/{rel_id}"): CURATE,
+    ("POST", "/api/statements"): CURATE,
+    ("DELETE", "/api/statements/{stmt_id}"): CURATE,
+    ("PATCH", "/api/statements/{stmt_id}"): CURATE,
+    # Read endpoints
+    ("GET", "/api/categories"): READ,
+    ("GET", "/api/conversations"): READ,
+    ("GET", "/api/conversations/{conv_id}"): READ,
+    ("GET", "/api/curation/entities/duplicates"): READ,
+    ("GET", "/api/curation/review-queue"): READ,
+    ("GET", "/api/decisions"): READ,
+    ("GET", "/api/embeddings/status"): READ,
+    ("GET", "/api/enrich/status"): READ,
+    ("GET", "/api/entities"): READ,
+    ("POST", "/api/query"): READ,
+    ("GET", "/api/relations"): READ,
+    ("POST", "/api/statements/check-conflict"): READ,
+    ("GET", "/api/stats"): READ,
+    ("GET", "/api/timeline"): READ,
+}
+
+
+def test_every_web_api_route_has_explicit_scope_classification(tmp_path):
+    """Fail if a new /api route is added without explicit web_api_scope() review."""
+    app = create_app(tmp_path / "policy_guard.db")
+    discovered = {}
+    for path, methods in app.openapi()["paths"].items():
+        if not path.startswith("/api/"):
+            continue
+        if path == "/api/health" or path.startswith(("/api/auth/", "/api/v1/agent/")):
+            continue
+        for method in methods:
+            verb = method.upper()
+            if path == "/api/i18n" or (path == "/api/themes" and verb == "GET"):
+                continue
+            discovered[(verb, path)] = web_api_scope(path, verb)
+
+    assert discovered == _EXPECTED_WEB_API_SCOPES
+
+
+def test_m002_legacy_v1_source_evidence_and_conflict_backfill(tmp_path):
+    """Protect _m002_knowledge_verification against future extractor/predicate drift."""
+    db_path = tmp_path / "legacy_v1_populated.db"
+    with sqlite3.connect(db_path) as conn:
+        conn.executescript(SCHEMA_PATH.read_text(encoding="utf-8"))
+        conn.execute(
+            "INSERT INTO conversations(id, provider, title, created_at, content_hash) "
+            "VALUES ('c1', 'chatgpt', 'Legacy', '2026-01-01T00:00:00Z', 'hash_legacy_c1')"
+        )
+        conn.execute(
+            "INSERT INTO messages(id, conversation_id, role, content, ts, sequence_order) "
+            "VALUES ('m1', 'c1', 'user', 'Ho un Mini PC Beelink con Proxmox.', '2026-01-01T00:00:00Z', 1)"
+        )
+        # 1. Manual user fact -> USER_CONFIRMED
+        conn.execute(
+            "INSERT INTO statements(id, statement_type, subject, predicate, object, author) "
+            "VALUES ('s_manual', 'FACT', 'Homelab', 'uses', 'Docker', 'user')"
+        )
+        # 2. Conflicting singleton legacy facts -> both DISPUTED (LEGACY_CONTRADICTION)
+        conn.execute(
+            "INSERT INTO statements(id, statement_type, subject, predicate, object, author, is_current) "
+            "VALUES ('s_db1', 'FACT', 'Server', 'primary_db', 'SQLite', 'user', 1)"
+        )
+        conn.execute(
+            "INSERT INTO statements(id, statement_type, subject, predicate, object, author, is_current) "
+            "VALUES ('s_db2', 'FACT', 'Server', 'primary_db', 'PostgreSQL', 'user', 1)"
+        )
+        # 3. Agent fact without confirmation -> stays PENDING
+        conn.execute(
+            "INSERT INTO statements(id, statement_type, subject, predicate, object, author) "
+            "VALUES ('s_agent', 'FACT', 'Server', 'runs', 'Nginx', 'agent')"
+        )
+        conn.execute("PRAGMA user_version = 1")
+
+    db = Database(db_path)
+    assert db.get_schema_version() == LATEST_SCHEMA_VERSION
+
+    by_id = {row["id"]: row for row in db.get_statements()}
+    assert by_id["s_manual"]["verification_status"] == "USER_CONFIRMED"
+    assert by_id["s_agent"]["verification_status"] == "PENDING"
+    assert by_id["s_db1"]["verification_status"] == "DISPUTED"
+    assert by_id["s_db2"]["verification_status"] == "DISPUTED"
+    assert json.loads(by_id["s_db1"]["conflict_json"])["conflict_type"] == "LEGACY_CONTRADICTION"
+    assert json.loads(by_id["s_db2"]["conflict_json"])["conflict_type"] == "LEGACY_CONTRADICTION"

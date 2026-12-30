@@ -4,6 +4,18 @@ All notable changes to **EngramVault** from `v2.0.0` onwards are documented in t
 
 ---
 
+## [v2.25.1] — 2026-12-30
+### Security
+- Bounded ZIP archive extraction in `safe_extract_zip` (max uncompressed bytes, max member count, and max compression ratio) to prevent zip-bomb disk exhaustion during ingest (#27, #35).
+### Added
+- Regression guard tests covering explicit `web_api_scope()` classification for every registered `/api/*` route and legacy `v1 → latest` SQLite migration backfill (`_m002_knowledge_verification`).
+- Documented local frontend Tailwind/vendor asset rebuild instructions in `CONTRIBUTING.md` and `CONTRIBUTING.it.md`.
+
+### Italiano
+- Limiti di sicurezza sull'estrazione archivi ZIP in `safe_extract_zip` (dimensione massima decompressa, numero massimo di file e rapporto di compressione) contro zip bomb durante l'ingest (#27, #35).
+- Aggiunti test di guardia per la classificazione esplicita di ogni route `/api/*` in `web_api_scope()` e per la migrazione legacy SQLite `v1 → latest` (`_m002_knowledge_verification`).
+- Documentato il comando di rebuild locale per gli asset vendored Tailwind/frontend in `CONTRIBUTING.md` e `CONTRIBUTING.it.md`.
+
 ## [v2.25.0] — 2026-12-30
 ### Added
 - Individually revocable, hashed agent credentials with independent REST/MCP scopes and explicit legacy compatibility (#51).

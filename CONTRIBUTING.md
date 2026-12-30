@@ -58,7 +58,7 @@ EngramVault has a zero-regression policy: all 100+ tests must pass.
 
 ### Coding Standards
 - **Python:** 3.10+ compatible. Use type annotations where practical.
-- **Frontend:** Pure HTML/CSS/Vanilla JS (served via Jinja2 templates) without complex frontend build chains. Keep it lightweight and fast.
+- **Frontend:** Pure HTML/CSS/Vanilla JS (served via Jinja2 templates) with locally vendored Tailwind CSS, Marked, and DOMPurify (no runtime CDN dependencies). If you add new Tailwind utility classes to templates, rebuild static assets with `cd frontend && npm ci && npm run build`.
 - **Formatting & Linting:** Run `ruff check .` before submitting.
 
 ---
