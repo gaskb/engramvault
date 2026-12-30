@@ -4,7 +4,7 @@ from engramvault.db.engine import Database
 from engramvault.db.models import DecisionRecord, StatementRecord
 from engramvault.knowledge.contradiction import detect_contradiction
 from engramvault.mcp_server import handle_mcp_tool_call
-from engramvault.web.app import create_app
+from legacy_app_fixture import create_legacy_app as create_app
 
 
 def test_build_agent_context_empty_db(tmp_path):

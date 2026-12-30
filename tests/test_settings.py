@@ -4,7 +4,7 @@ from engramvault.db.engine import Database
 from engramvault.knowledge.enricher import KnowledgeEnricher
 from engramvault.knowledge.query_planner import QueryPlanner
 from engramvault.settings.manager import SettingsManager, mask_key
-from engramvault.web.app import create_app
+from legacy_app_fixture import ADMIN_HEADERS, create_legacy_app as create_app
 
 
 def test_mask_key():
@@ -53,7 +53,7 @@ def test_settings_manager_defaults_and_updates(tmp_path):
 def test_settings_api_endpoints(tmp_path):
     db_path = tmp_path / "test_web_settings.db"
     app = create_app(db_path)
-    client = TestClient(app)
+    client = TestClient(app, headers=ADMIN_HEADERS)
 
     # 1. GET /api/settings
     res = client.get("/api/settings")
@@ -139,7 +139,7 @@ def test_planner_and_enricher_use_active_settings(tmp_path):
 def test_refresh_all_models_endpoint(tmp_path):
     db_path = tmp_path / "test_refresh_all.db"
     app = create_app(db_path)
-    client = TestClient(app)
+    client = TestClient(app, headers=ADMIN_HEADERS)
 
     with patch.object(SettingsManager, "fetch_live_models") as mock_fetch:
         mock_fetch.return_value = {"status": "success", "count": 3, "models": ["m1", "m2", "m3"]}

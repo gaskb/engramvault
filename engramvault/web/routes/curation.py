@@ -105,18 +105,14 @@ class ReviewActionRequest(BaseModel):
 
 
 def is_curator(request: Request) -> bool:
-    manager = request.app.state.security_mgr
-    if not manager.is_web_password_enabled() and not manager.is_api_token_required():
-        return True  # Explicit open-LAN mode.
-    if manager.is_web_password_enabled() and manager.is_valid_session_cookie(request.cookies.get(COOKIE_NAME)):
-        return True
-    return False
+    from engramvault.security.credentials import CURATE
+    return request.app.state.security_mgr.has_scope(request, CURATE)
 
 
 def require_curator(request: Request) -> None:
     require_mutation_auth(request)
     if not is_curator(request):
-        raise HTTPException(status_code=403, detail="An authenticated Web curator session is required")
+        raise HTTPException(status_code=403, detail="A curator credential or authenticated Web session is required")
 
 
 def build_curation_router(db: Database, enricher: KnowledgeEnricher) -> APIRouter:  # noqa: C901 (FastAPI router factory)
@@ -399,7 +395,8 @@ def build_curation_router(db: Database, enricher: KnowledgeEnricher) -> APIRoute
         return {"status": "success", "relation_id": rel_id}
 
     @router.delete("/api/relations/{rel_id}", dependencies=[Depends(require_mutation_auth)])
-    def delete_relation(rel_id: str):
+    def delete_relation(rel_id: str, request: Request):
+        require_curator(request)
         ok = db.delete_relation(rel_id)
         if not ok:
             raise HTTPException(status_code=404, detail="Relazione non trovata")
@@ -416,14 +413,14 @@ def build_curation_router(db: Database, enricher: KnowledgeEnricher) -> APIRoute
         if payload.rebuild:
             require_curator(request)
         if enricher.is_running:
-            return {"status": "already_running", "enrich_status": enricher.get_status()}
+            return {"status": "already_running", "enrich_status": get_enrich_status()}
         enricher.start_background(limit=payload.limit, rebuild=payload.rebuild, delay=payload.delay)
-        return {"status": "started", "enrich_status": enricher.get_status()}
+        return {"status": "started", "enrich_status": get_enrich_status()}
 
     @router.post("/api/enrich/stop", dependencies=[Depends(require_mutation_auth)])
     def stop_enrichment():
         enricher.stop()
-        return {"status": "stopped", "enrich_status": enricher.get_status()}
+        return {"status": "stopped", "enrich_status": get_enrich_status()}
 
     # --- Entity Merge & Duplicate Resolution (Issue #17) ---
 

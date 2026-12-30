@@ -4,6 +4,20 @@ All notable changes to **EngramVault** from `v2.0.0` onwards are documented in t
 
 ---
 
+## [v2.25.0] — 2026-12-30
+### Added
+- Individually revocable, hashed agent credentials with independent REST/MCP scopes and explicit legacy compatibility (#51).
+- Protected new deployments, owner-only one-time bootstrap, explicit agent access policy and administrative credential settings (#52).
+- Local pinned Tailwind CSS, Marked and DOMPurify, system fonts, and static-only PWA offline caching (#53).
+### Security
+- Protect credential configuration, reject URL credentials and stale legacy sessions, sanitize validation errors and prevent unauthorized MCP fallback. Existing configured vaults retain their prior access policy until explicitly changed.
+
+### Italiano
+- Credenziali agenti individuali revocabili e memorizzate come digest con permessi REST/MCP indipendenti e compatibilità legacy (#51).
+- Nuove installazioni protette, bootstrap monouso riservato al proprietario, politica di accesso agenti esplicita e impostazioni credenziali amministrative (#52).
+- Tailwind CSS, Marked e DOMPurify locali e versionati, font di sistema e cache PWA soltanto statica (#53).
+- Configurazione credenziali protetta, credenziali in URL rifiutate, sessioni legacy invalidate al bootstrap e fallback MCP protetto. L’accesso delle installazioni esistenti resta compatibile fino a modifica esplicita.
+
 ## [v2.24.0] — 2026-12-29
 ### Added
 - Shared bounded synthesis evidence, including verification status, historical records, decisions, graph provenance, archived excerpts and stable citations (#48).

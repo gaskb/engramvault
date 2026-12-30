@@ -1,21 +1,22 @@
-# EngramVault — AI Memory Vault (`engramvault.net` · `engramvault.dev`) — v2.24.0
+# EngramVault — AI Memory Vault (`engramvault.net` · `engramvault.dev`) — v2.25.0
 
 > **Self-hosted, local-first AI Conversation Vault, Epistemic Knowledge Graph (`FACT` / `CLAIM` / `DECISION`), Hybrid Search Engine, and Native MCP Server for AI Agents.**
 >
 > *Un punto centralizzato, leggero e intelligente per memorizzare, indicizzare e distillare conoscenza da migliaia di conversazioni con diverse AI (ChatGPT, Claude, Claude Code, Google Antigravity, Gemini, OpenWebUI/Ollama, Markdown).*
 
-[![Version](https://img.shields.io/badge/EngramVault-v2.24.0-emerald.svg)](https://engramvault.net)
+[![Version](https://img.shields.io/badge/EngramVault-v2.25.0-emerald.svg)](https://engramvault.net)
 [![REST API](https://img.shields.io/badge/REST_API-v1-teal.svg)](#agent-api--mcp-server)
 [![MCP Ready](https://img.shields.io/badge/MCP-2.0-indigo.svg)](#agent-api--mcp-server)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![CI](https://github.com/gaskb/engramvault/actions/workflows/ci.yml/badge.svg)](https://github.com/gaskb/engramvault/actions)
 
-**English** · [🇮🇹 Italiano](README.it.md) · [📜 Full Changelog (v2.0.0 → v2.24.0)](CHANGELOG.md)
+**English** · [🇮🇹 Italiano](README.it.md) · [📜 Full Changelog (v2.0.0 → v2.25.0)](CHANGELOG.md)
 
 ---
 
-## ✨ What's New (`v2.16` → `v2.24`)
+## ✨ What's New (`v2.16` → `v2.25`)
 
+- **Scoped credentials, protected setup and offline assets (v2.25, #51–#53)**: Individually revocable agent credentials, owner-only bootstrap for new vaults, explicit Agent REST/MCP access policy, and locally shipped Tailwind, Marked and DOMPurify. See [Security and onboarding](#security-and-onboarding-v225) for migration and setup.
 - **Grounded synthesis and retrieval evaluation (v2.24, #48–#50)**: Bounded shared evidence includes verified facts, historical/pending/conflicting records, decisions, graph provenance and archived excerpts. Synthetic answers expose record citations and source conversations; an invalid provider citation falls back to local synthesis. Configure `ENGRAMVAULT_SYNTHESIS_CONTEXT_TOKENS` (default 8192, 1024–32768; conservative UTF-8 byte budget). [Reproducible bilingual benchmark and measured results](benchmarks/README.md).
 - **Embedding integrity (v2.23, #45–#47)**: Model-specific provenance, lexical search during dense backend failures, and resumable reindexing in Settings. Existing vectors have unknown provenance after migration; run Reindex to rebuild them. Background API: `POST /api/embeddings/reindex?background=true`, progress: `GET /api/embeddings/status`. Set `ENGRAMVAULT_EMBEDDING_REVISION` when a remote model changes without a new name.
 - **Verified Knowledge (`v2.22`, #39–#44)**: Independent verification state, auditable human review in the existing Review Queue, pending agent writes, predicate-aware conflicts and atomic fact replacement.
@@ -83,7 +84,7 @@ Unlike traditional RAG systems or unstructured note tools that blindly trust LLM
 
 - Existing Review Queue (Knowledge tab) supports pending verification, conflicts, low confidence and pending decisions. Edit preserves pending status; confirm or reject individually or in bulk. Review events retain action, reviewer, timestamp and resulting status.
 - `verification_status` is independent of `statement_type`: `PENDING`, `DISPUTED`, `REJECTED`, `USER_CONFIRMED` (human), `SOURCE_VERIFIED` (explicit user-message extraction), `AUTHORIZED_AGENT` (optional delegated credential). Only active trusted FACTs are supplied as verified knowledge, and only explicit positive ownership appears in the owned inventory. Legacy explicit manual facts and exact statements revalidated against their user messages retain trust; ambiguous records remain pending, and conflicting current values require review. Backup before upgrading.
-- REST/MCP remember fields remain compatible and responses include `verification_status`. Standard agent writes and uploads authenticated only by the agent credential propose knowledge. Local trusted sources and authenticated Web imports may verify explicit user-message evidence. Agent-authenticated sync can append to a conversation but may not overwrite its existing messages; trusted edits invalidate verification of affected evidence until reviewed. Optional `ENGRAMVAULT_TRUSTED_WRITE_TOKEN` (server environment, separate from the API token) authorizes non-conflicting facts and decisions when passed in `X-EngramVault-Trusted-Write-Token`; never use this token for ordinary agents. Conflicting replacements require curator confirmation. Configure Web password protection for authenticated review in secured installations; explicitly open LAN mode permits local review by any caller. Existing global API credentials remain administrative in token-only mode until scoped credentials are introduced.
+- REST/MCP remember fields remain compatible and responses include `verification_status`. Standard agent writes and uploads authenticated only by the agent credential propose knowledge. Local trusted sources and authenticated Web imports may verify explicit user-message evidence. Agent-authenticated sync can append to a conversation but may not overwrite its existing messages; trusted edits invalidate verification of affected evidence until reviewed. Optional `ENGRAMVAULT_TRUSTED_WRITE_TOKEN` (server environment, separate from the API token) authorizes non-conflicting facts and decisions when passed in `X-EngramVault-Trusted-Write-Token`; never use this token for ordinary agents. Conflicting replacements require curator confirmation. Scoped trusted proposals also require `memory:curate`. Review requires a curator credential or authenticated Web session; migrated legacy anonymous Web access retains its previous behavior until setup. The new Open LAN agent policy permits anonymous agent read/write only.
 - `GET /api/curation/review-queue?item_type=pending_verification` returns paginated review items; `POST /api/curation/review` accepts `action` and `items` (`kind`, `id`, optional edited `value`). New confirmation requires explicit curator action. Custom taxonomy `predicate_policies` maps predicate names to `singleton`, `boolean`, `multiple`, or `unknown` (conservative review). Singleton and boolean replacement is atomic.
 
 ### Privacy & Extraction Modes:
@@ -98,11 +99,11 @@ Unlike traditional RAG systems or unstructured note tools that blindly trust LLM
 docker run -d --name engramvault -p 5006:8080 -v engramvault_data:/app/data gaskb/engramvault:latest
 ```
 
-Open **`http://localhost:5006`**:
+On a new vault, first read the setup credential with `docker exec engramvault cat /app/data/vault.db.bootstrap` and complete secure setup at **`http://localhost:5006`**.
 1. **First-Run Wizard (`🚀 Quickstart & MCP`)**: Automatically guides you on a fresh instance (or anytime via the header button):
    - **Step 1**: Connect local **Ollama** or a cloud API key (multilingual 384-dim semantic search works immediately with zero config).
    - **Step 2**: Drag-and-drop your `conversations.json` export OR click **`✨ Load Demo Dataset`** to immediately populate 6 sample conversations, verified `FACT` inventory, and `DECISION` records.
-   - **Step 3**: Click **`📋 Copy MCP Config JSON`** to paste your live server configuration (including Bearer Token if enabled) into **Google Antigravity**, **Claude Code**, **Claude Desktop**, or **Cursor**.
+   - **Step 3**: Click **`📋 Copy MCP Config JSON`** to paste your live server configuration (with a credential placeholder when protected) into **Google Antigravity**, **Claude Code**, **Claude Desktop**, or **Cursor**.
 
 ---
 
@@ -115,8 +116,8 @@ Open **`http://localhost:5006`**:
 
 ## 🔐 Security, Bearer Token, Web Lockdown & Ingest Protection (v2.9.1)
 
-- **Full Web API Lockdown (`MEMORIA_WEB_PASSWORD`)**: When web password protection is active, all `/api/*` read and write endpoints (`/api/conversations`, `/api/entities`, `/api/decisions`, `/api/relations`, `/api/stats`, `/api/settings`) strictly require an authenticated web session cookie or Bearer Token, rejecting unauthorized requests with `401 Unauthorized`.
-- **API / MCP Bearer Token (`MEMORIA_API_TOKEN`)**: Protect `/api/v1/agent/*` and `/mcp` with `Authorization: Bearer <token>`. Supported transparently in `ClaudeCodeSyncer`, `AntigravitySyncer`, and stdio MCP proxy. Generate, view, copy, or toggle enforcement live in **⚙️ Settings → Security**.
+- **Web API access policy**: Protected deployments require a Web session or a credential with the appropriate scope. Administrative configuration requires an administrator session or admin-scoped credential.
+- **API / MCP Bearer Token (`MEMORIA_API_TOKEN`)**: Protect `/api/v1/agent/*` and `/mcp` with `Authorization: Bearer <token>`. Supported transparently in `ClaudeCodeSyncer`, `AntigravitySyncer`, and stdio MCP proxy. Create scoped credentials, copy their secret once, revoke them, or explicitly enable legacy compatibility in **⚙️ Settings → Security**.
 - **Safe Streaming Ingest & Resource Limits (`MEMORIA_MAX_UPLOAD_MB`)**:
   - Enforces strict extension whitelist (`.json`, `.jsonl`, `.zip`, `.md`, `.txt`), rejecting unauthorized formats with `400 Bad Request`.
   - Streams uploads in chunks with configurable ceiling (default: `100MB`), cleanly returning `413 Payload Too Large` if breached.
@@ -256,3 +257,31 @@ Released under the **MIT License**. See [LICENSE](LICENSE) for details.
 *EngramVault creates a private, self-hosted memory for your AI workflow and is distributed for free. If you find it useful, feel free to [buy me a coffee on Ko-fi ☕](https://ko-fi.com/gaskb).*
 
 *EngramVault è gratuito. Se ti torna utile, sentiti libero di [offrirmi un caffè su Ko-fi ☕](https://ko-fi.com/gaskb).*
+
+
+## Security and onboarding (v2.25)
+
+New databases require authentication. On first startup, read the owner-only one-time setup credential from the host file `<vault-db-path>.bootstrap` (Docker default `/app/data/vault.db.bootstrap`). For example, from a trusted Docker host:
+
+```bash
+docker compose exec engramvault cat /app/data/vault.db.bootstrap
+```
+
+Open the UI, enter the credential, set a password of at least 12 characters and choose **Protected** (default) or **Open LAN** for Agent REST/MCP. The latter explicitly allows anonymous agent read/write; the Web UI and administrative settings remain protected. The bootstrap file is removed after successful setup. Alternatively set `ENGRAMVAULT_WEB_PASSWORD` in Docker configuration. An explicitly configured `ENGRAMVAULT_API_TOKEN` retains legacy compatibility; with no Web password it can authenticate administrative REST requests to configure one through `POST /api/security/config`. Avoid placing credentials in URLs.
+
+Existing vaults migrate to legacy compatibility automatically, preserving the previous Web and agent exposure and configured tokens. An existing open-LAN vault requires the one-time setup credential before administrative settings can be changed. Complete setup via the visible banner or `/login`; existing LAN agent access is retained until explicitly changed. Legacy global credentials can be disabled in Security Settings after clients move to scoped credentials. A configured environment token takes precedence and must be rotated through deployment configuration.
+
+In Settings, create credentials with independent scopes:
+
+| Scope | Authorization |
+|---|---|
+| `memory:read` | Read/search/context/ask and graph retrieval via REST and MCP |
+| `memory:write` | Agent remember/relation and untrusted ingestion; no review approval |
+| `memory:curate` | Knowledge review, edit and deletion via Web REST |
+| `admin` | Security/credential management, provider settings and administrative operations via REST |
+
+Scopes are independent; select combinations where needed. A Web administrator session has all scopes. Create, list and revoke via `POST/GET /api/security/credentials` and `DELETE /api/security/credentials/{id}`; new secrets are returned only on creation, stored as digests, and revoked credentials fail on the next request. Send the secret using `Authorization: Bearer <credential>` to REST or MCP (the stdio proxy uses `ENGRAMVAULT_API_TOKEN`). With agent authentication disabled, requests without credentials retain anonymous read/write access. Legacy clients remain supported when explicitly enabled. Credentials in query strings are no longer accepted.
+
+### Offline frontend
+
+All runtime CSS, Markdown parser, sanitizer and fonts (system font stack) are local. The PWA caches only static allowlisted assets and a non-sensitive offline page. Login, authenticated HTML and APIs are never cached. Service workers require a secure context (HTTPS or localhost); the UI also works when Internet access is blocked and the local server is reachable. Rebuild pinned frontend artifacts with `cd frontend && npm ci && npm run build`; licenses are shipped under `engramvault/web/static/vendor`.

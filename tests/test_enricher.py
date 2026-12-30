@@ -7,7 +7,7 @@ from engramvault.knowledge.enricher import KnowledgeEnricher
 from engramvault.llm.base import LLMResponse
 from engramvault.llm.client import LLMClient
 from engramvault.seed.seed_data import seed_database
-from engramvault.web.app import create_app
+from legacy_app_fixture import create_legacy_app as create_app
 from starlette.testclient import TestClient
 
 

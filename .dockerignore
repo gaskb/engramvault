@@ -8,3 +8,10 @@ __pycache__/
 *.pyc
 .git/
 .pytest_cache/
+
+.env
+.env.*
+*.key
+*.pem
+*.bootstrap
+frontend/node_modules/

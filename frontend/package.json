@@ -1,0 +1,6 @@
+{
+  "name": "engramvault-frontend-assets",
+  "private": true,
+  "scripts": {"build": "tailwindcss -c tailwind.config.cjs -i tailwind.css -o ../engramvault/web/static/css/tailwind.css --minify && node copy-vendor.cjs"},
+  "devDependencies": {"tailwindcss": "3.4.19", "marked": "18.4.5", "dompurify": "3.5.2"}
+}

@@ -46,3 +46,21 @@ jobs:
       env:
         ENGRAMVAULT_EMBEDDING_BACKEND: native
       run: python scripts/benchmark_retrieval.py --backend native --size 128 --repeats 1 > /tmp/engramvault-benchmark.json
+
+
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-node@v4
+      with:
+        node-version: "24"
+        cache: npm
+        cache-dependency-path: frontend/package-lock.json
+    - name: Reproduce local frontend assets
+      working-directory: frontend
+      run: |
+        npm ci --ignore-scripts --no-fund --no-audit
+        npm run build
+        npm audit --omit=optional
+        git diff --exit-code -- ../engramvault/web/static/css/tailwind.css ../engramvault/web/static/vendor

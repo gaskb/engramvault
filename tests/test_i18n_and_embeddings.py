@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from engramvault.db.engine import Database
 from engramvault.i18n import get_available_languages, get_translations, t
 from engramvault.search.embeddings import EmbeddingEngine, reindex_database_embeddings
-from engramvault.web.app import create_app
+from legacy_app_fixture import create_legacy_app as create_app
 
 
 def test_i18n_default_english_and_locales():

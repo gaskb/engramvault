@@ -11,7 +11,7 @@ from engramvault.config import APP_VERSION
 from engramvault.db.engine import Database
 from engramvault.db.models import EntityRecord, StatementRecord, ChunkRecord, MessageRecord, ConversationRecord
 from engramvault.search.embeddings import EmbeddingEngine, reindex_database_embeddings
-from engramvault.web.app import create_app
+from legacy_app_fixture import create_legacy_app as create_app
 
 
 @pytest.fixture

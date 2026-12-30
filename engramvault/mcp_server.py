@@ -20,6 +20,11 @@ from engramvault.knowledge.query_planner import QueryPlanner
 from engramvault.mcp.builders import build_agent_conversation_response, build_agent_search_response
 from engramvault.mcp.handlers import handle_mcp_tool_call
 from engramvault.mcp.schemas import MCP_INSTRUCTIONS, MCP_SERVER_INFO, MCP_TOOLS_SCHEMA
+from engramvault.security.credentials import READ, WRITE
+
+
+def tool_scope(name: str) -> str:
+    return WRITE if name in {"memoria_remember_fact", "memoria_remember_decision", "memoria_remember_relation"} else READ
 
 DEFAULT_REMOTE_URL = (
     os.environ.get("ENGRAMVAULT_API_URL")
@@ -35,11 +40,16 @@ def handle_mcp_jsonrpc(
     planner: QueryPlanner,
     base_url: str = DEFAULT_REMOTE_URL,
     trusted_write: bool = False,
+    scopes: Optional[frozenset[str]] = None,
 ) -> Optional[Dict[str, Any]]:
     """Processes a single MCP JSON-RPC 2.0 request and returns the JSON-RPC 2.0 response dict."""
+    if not isinstance(payload, dict) or not isinstance(payload.get("method"), str):
+        return {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Invalid request"}}
     method = payload.get("method", "")
     req_id = payload.get("id")
     params = payload.get("params") or {}
+    if not isinstance(params, dict):
+        return {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32602, "message": "Invalid params"}}
 
     if req_id is None and method.startswith("notifications/"):
         return None
@@ -61,9 +71,12 @@ def handle_mcp_jsonrpc(
         return {"jsonrpc": "2.0", "id": req_id, "result": {}}
 
     if method == "tools/list":
-        return {"jsonrpc": "2.0", "id": req_id, "result": {"tools": MCP_TOOLS_SCHEMA}}
+        return {"jsonrpc": "2.0", "id": req_id, "result": {"tools": [tool for tool in MCP_TOOLS_SCHEMA if scopes is None or tool_scope(tool["name"]) in scopes]}}
 
     if method == "tools/call":
+        name = params.get("name", "")
+        if not isinstance(name, str) or (scopes is not None and tool_scope(name) not in scopes):
+            return {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32003, "message": "Insufficient credential scope"}}
         call_result = handle_mcp_tool_call(
             name=params.get("name", ""),
             arguments=params.get("arguments") or {},
@@ -119,11 +132,27 @@ def run_stdio_server():
 
         try:
             resp = _forward_to_remote_mcp(payload, DEFAULT_REMOTE_URL)
-        except Exception:
+        except httpx.HTTPStatusError:
+            resp = {"jsonrpc": "2.0", "id": payload.get("id") if isinstance(payload, dict) else None, "error": {"code": -32003, "message": "Remote MCP access rejected"}}
+        except (httpx.ConnectError, httpx.ConnectTimeout):
+            # A configured remote credential must never bypass authorization via filesystem fallback.
+            if os.environ.get("ENGRAMVAULT_API_TOKEN") or os.environ.get("MEMORIA_API_TOKEN"):
+                resp = {"jsonrpc": "2.0", "id": payload.get("id") if isinstance(payload, dict) else None, "error": {"code": -32000, "message": "Remote MCP unavailable"}}
+                if resp is not None:
+                    sys.stdout.write(json.dumps(resp) + "\n")
+                    sys.stdout.flush()
+                continue
             if local_db is None:
                 local_db = Database(DEFAULT_DB_PATH)
                 local_planner = QueryPlanner(local_db)
-            resp = handle_mcp_jsonrpc(payload, local_db, local_planner, base_url=DEFAULT_REMOTE_URL)
+            from engramvault.security.auth import SecurityManager
+            manager = SecurityManager(local_db)
+            if manager.is_api_token_required():
+                resp = {"jsonrpc": "2.0", "id": payload.get("id") if isinstance(payload, dict) else None, "error": {"code": -32003, "message": "Local MCP credentials required"}}
+            else:
+                resp = handle_mcp_jsonrpc(payload, local_db, local_planner, base_url=DEFAULT_REMOTE_URL, scopes=frozenset({READ, WRITE}))
+        except Exception:
+            resp = {"jsonrpc": "2.0", "id": payload.get("id") if isinstance(payload, dict) else None, "error": {"code": -32000, "message": "Remote MCP unavailable"}}
 
         if resp is not None:
             sys.stdout.write(json.dumps(resp, ensure_ascii=False) + "\n")

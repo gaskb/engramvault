@@ -180,23 +180,27 @@
         async function loadSecuritySettings() {
             try {
                 const res = await fetch('/api/security/status');
-                if (!res.ok) return;
+                if (!res.ok) { document.getElementById("security-bootstrap-notice")?.classList.remove("hidden"); return; }
+                document.getElementById("security-bootstrap-notice")?.classList.add("hidden");
                 const data = await res.json();
                 const reqToggle = document.getElementById('sec-require-token-toggle');
                 const tokInput = document.getElementById('sec-api-token-input');
                 const badge = document.getElementById('sec-status-badge');
                 if (reqToggle) reqToggle.checked = !!data.api_token_required;
-                if (tokInput) tokInput.value = data.api_token || '';
+                if (tokInput) { tokInput.value = data.api_token_masked || ''; tokInput.dataset.secret = 'false'; }
+                const legacy = document.getElementById('sec-legacy-token-toggle');
+                if (legacy) legacy.checked = !!data.legacy_token_enabled;
                 if (badge) {
                     if (data.api_token_required || data.web_password_enabled) {
                         badge.className = 'text-[11px] px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 font-mono';
-                        badge.innerText = `Protected (Bearer=${data.api_token_required ? 'ON' : 'OFF'} · WebPW=${data.web_password_enabled ? 'ON' : 'OFF'})`;
+                        badge.innerText = `Web: ${data.web_password_enabled ? 'Protected' : 'Legacy LAN'} · Agent: ${data.api_token_required ? 'Protected' : 'Open LAN'}`;
                     } else {
                         badge.className = 'text-[11px] px-2 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700 font-mono';
                         badge.innerText = 'Open LAN Mode';
                     }
                 }
                 await loadMcpOnboardingConfig();
+                await loadAgentCredentials();
             } catch (e) {
                 console.warn('Error loading security settings:', e);
             }
@@ -206,11 +210,12 @@
             const api_token_required = document.getElementById('sec-require-token-toggle')?.checked || false;
             const web_password = document.getElementById('sec-web-password-input')?.value || '';
             try {
-                await fetch('/api/security/config', {
+                const response = await fetch('/api/security/config', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ api_token_required, web_password })
+                    body: JSON.stringify({ api_token_required, web_password, legacy_token_enabled: document.getElementById('sec-legacy-token-toggle')?.checked || false })
                 });
+                if (!response.ok) throw new Error('Access denied or invalid settings');
                 const pwField = document.getElementById('sec-web-password-input');
                 if (pwField) pwField.value = '';
                 await loadSecuritySettings();
@@ -220,28 +225,73 @@
             }
         }
 
-        async function clearWebPassword() {
-            await fetch('/api/security/config', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ clear_web_password: true })
-            });
-            await loadSecuritySettings();
-            alert('Web UI password removed (Open LAN access restored).');
-        }
-
         async function regenerateApiToken() {
             const res = await fetch('/api/security/token/generate', { method: 'POST' });
             if (res.ok) {
+                const data = await res.json();
                 await loadSecuritySettings();
+                const tokenInput = document.getElementById('sec-api-token-input');
+                tokenInput.value = data.api_token;
+                tokenInput.dataset.secret = 'true';
             }
         }
 
         function copyApiToken() {
-            const tok = document.getElementById('sec-api-token-input')?.value || '';
+            const input = document.getElementById('sec-api-token-input');
+            const tok = input?.dataset.secret === 'true' ? input.value : '';
             if (tok) {
                 navigator.clipboard.writeText(tok);
                 alert('Bearer Token copied to clipboard!');
+            }
+        }
+
+        async function loadAgentCredentials() {
+            const response = await fetch('/api/security/credentials', {cache: 'no-store'});
+            if (!response.ok) return;
+            const data = await response.json();
+            const list = document.getElementById('credential-list');
+            list.replaceChildren();
+            for (const credential of data.credentials) {
+                const row = document.createElement('div');
+                row.className = 'flex flex-wrap justify-between gap-2 border border-cardborder rounded-lg p-2 text-xs';
+                const label = document.createElement('span');
+                label.textContent = credential.name + ' · ' + credential.scopes.join(', ') + (credential.revoked_at ? ' · ' + tr('credential_revoked', 'Revoked') : '');
+                row.append(label);
+                if (!credential.revoked_at) {
+                    const button = document.createElement('button');
+                    button.type = 'button';
+                    button.className = 'text-rose-400 underline';
+                    button.textContent = tr('credential_revoke', 'Revoke');
+                    button.onclick = async () => {
+                        const result = await fetch('/api/security/credentials/' + encodeURIComponent(credential.id), {method: 'DELETE'});
+                        if (result.ok) await loadAgentCredentials();
+                        else document.getElementById('credential-error').textContent = tr('credential_failed', 'Credential operation failed');
+                    };
+                    row.append(button);
+                }
+                list.append(row);
+            }
+        }
+
+        async function createAgentCredential() {
+            const error = document.getElementById('credential-error');
+            error.textContent = '';
+            document.getElementById('credential-token').value = '';
+            document.getElementById('credential-secret').hidden = true;
+            const name = document.getElementById('credential-name').value.trim();
+            const scopes = Array.from(document.querySelectorAll('input[name="credential-scope"]:checked'), input => input.value);
+            try {
+                const response = await fetch('/api/security/credentials', {
+                    method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({name, scopes})
+                });
+                if (!response.ok) throw new Error('Credential creation failed');
+                const credential = await response.json();
+                document.getElementById('credential-token').value = credential.token;
+                document.getElementById('credential-secret').hidden = false;
+                document.getElementById('credential-name').value = '';
+                await loadAgentCredentials();
+            } catch (e) {
+                error.textContent = tr('credential_failed', 'Credential operation failed');
             }
         }
 

@@ -1,21 +1,22 @@
-# EngramVault — AI Memory Vault (`engramvault.net` · `engramvault.dev`) — v2.24.0
+# EngramVault — AI Memory Vault (`engramvault.net` · `engramvault.dev`) — v2.25.0
 
 > **Vault personale e self-hosted per conversazioni AI, Knowledge Graph epistemico (`FACT` / `CLAIM` / `DECISION`), Motore di ricerca ibrida e Server MCP nativo per Agenti AI.**
 >
 > *Un punto centralizzato, leggero e intelligente per memorizzare, indicizzare e distillare conoscenza da migliaia di conversazioni con diverse AI (ChatGPT, Claude, Claude Code, Google Antigravity, Gemini, OpenWebUI/Ollama, Markdown).*
 
-[![Versione](https://img.shields.io/badge/EngramVault-v2.24.0-emerald.svg)](https://engramvault.net)
+[![Versione](https://img.shields.io/badge/EngramVault-v2.25.0-emerald.svg)](https://engramvault.net)
 [![REST API](https://img.shields.io/badge/REST_API-v1-teal.svg)](#agent-api--server-mcp-nativo)
 [![MCP Ready](https://img.shields.io/badge/MCP-2.0-indigo.svg)](#agent-api--server-mcp-nativo)
 [![Licenza: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![CI](https://github.com/gaskb/engramvault/actions/workflows/ci.yml/badge.svg)](https://github.com/gaskb/engramvault/actions)
 
-[🇬🇧 English](README.md) · **Italiano** · [📜 Changelog Completo (v2.0.0 → v2.24.0)](CHANGELOG.md)
+[🇬🇧 English](README.md) · **Italiano** · [📜 Changelog Completo (v2.0.0 → v2.25.0)](CHANGELOG.md)
 
 ---
 
-## ✨ Novità Recenti (`v2.16` → `v2.24`)
+## ✨ Novità Recenti (`v2.16` → `v2.25`)
 
+- **Credenziali con permessi, configurazione protetta e asset offline (v2.25, #51–#53)**: Credenziali agenti revocabili singolarmente, bootstrap riservato al proprietario, politica esplicita per Agent REST/MCP e Tailwind, Marked e DOMPurify locali. Vedi [Sicurezza e onboarding](#sicurezza-e-onboarding-v225).
 - **Sintesi basata sulle evidenze e valutazione retrieval (v2.24, #48–#50)**: Contesto condiviso e limitato con fatti verificati, dati storici/in attesa/conflittuali, decisioni, relazioni con provenienza ed estratti. Le risposte espongono ID delle evidenze e conversazioni sorgente; citazioni non valide del provider attivano la sintesi locale. Configurare `ENGRAMVAULT_SYNTHESIS_CONTEXT_TOKENS` (default 8192, 1024–32768; budget conservativo in byte UTF-8). [Benchmark bilingue riproducibile e risultati misurati](benchmarks/README.md).
 - **Integrità degli embedding (v2.23, #45–#47)**: Provenienza per modello, ricerca lessicale durante i guasti del backend denso e reindicizzazione riprendibile nei Settings. Dopo la migrazione i vettori esistenti hanno provenienza sconosciuta; avviare Reindex per ricostruirli. API in background: `POST /api/embeddings/reindex?background=true`, progresso: `GET /api/embeddings/status`. Impostare `ENGRAMVAULT_EMBEDDING_REVISION` se un modello remoto cambia senza cambiare nome.
 - **Conoscenza verificata (`v2.22`, #39–#44)**: Stato di verifica indipendente, revisione tracciabile nella Review Queue esistente, proposte degli agenti, conflitti secondo la semantica dei predicati e sostituzione atomica dei fatti.
@@ -83,7 +84,7 @@ A differenza dei tradizionali sistemi RAG o delle app per appunti che si fidano 
 
 - La Review Queue esistente (tab Conoscenza) supporta fatti da verificare, conflitti, bassa confidenza e decisioni in sospeso. Modifica mantiene lo stato in sospeso, conferma e rifiuto sono disponibili anche in blocco. Le revisioni registrano azione, revisore, data e stato risultante.
 - `verification_status` è indipendente da `statement_type`: `PENDING`, `DISPUTED`, `REJECTED`, `USER_CONFIRMED` (umano), `SOURCE_VERIFIED` (estrazione da dichiarazione esplicita dell'utente), `AUTHORIZED_AGENT` (credenziale delegata facoltativa). Solo i FACT attivi e verificati alimentano la memoria affidabile, mentre l'inventario include solo il possesso positivo. I fatti manuali espliciti e le affermazioni riconvalidate esattamente sul messaggio utente mantengono lo stato fidato; i dati ambigui restano in attesa e i valori attuali conflittuali richiedono revisione. Eseguire un backup prima di aggiornare.
-- Le chiamate REST/MCP remember conservano i campi e aggiungono `verification_status`: gli agenti ordinari e gli upload autenticati solo con credenziale agente propongono conoscenza. Fonti locali fidate e import Web autenticati possono verificare dichiarazioni esplicite dell'utente. La sincronizzazione con credenziali agente può aggiungere messaggi ma non sovrascrivere quelli esistenti; le modifiche fidate invalidano la verifica delle evidenze coinvolte fino a revisione. La variabile facoltativa `ENGRAMVAULT_TRUSTED_WRITE_TOKEN` (lato server, distinta dal token API) autorizza fatti non conflittuali e decisioni tramite header `X-EngramVault-Trusted-Write-Token`. Le sostituzioni in conflitto richiedono conferma umana. Configurare una password Web per la revisione autenticata. In modalità LAN aperta ogni chiamante può revisionare; le credenziali API globali in modalità solo token restano amministrative fino all'introduzione degli scope.
+- Le chiamate REST/MCP remember conservano i campi e aggiungono `verification_status`: gli agenti ordinari e gli upload autenticati solo con credenziale agente propongono conoscenza. Fonti locali fidate e import Web autenticati possono verificare dichiarazioni esplicite dell'utente. La sincronizzazione con credenziali agente può aggiungere messaggi ma non sovrascrivere quelli esistenti; le modifiche fidate invalidano la verifica delle evidenze coinvolte fino a revisione. La variabile facoltativa `ENGRAMVAULT_TRUSTED_WRITE_TOKEN` (lato server, distinta dal token API) autorizza fatti non conflittuali e decisioni tramite header `X-EngramVault-Trusted-Write-Token`. Le sostituzioni in conflitto richiedono conferma umana. Le proposte fidate con credenziali scoped richiedono anche `memory:curate`. La revisione richiede una credenziale curator o una sessione Web autenticata; l’accesso Web anonimo legacy conserva il comportamento precedente fino alla configurazione. La nuova modalità LAN aperta agenti consente soltanto lettura e scrittura agenti anonime.
 - `GET /api/curation/review-queue?item_type=pending_verification` restituisce elementi paginati; `POST /api/curation/review` accetta `action` e `items` (`kind`, `id`, `value` opzionale per modifica). La tassonomia `predicate_policies` associa predicati a `singleton`, `boolean`, `multiple` o `unknown` (revisione conservativa). La sostituzione di valori singoli o booleani è atomica.
 
 ### Modalità di Estrazione e Privacy:
@@ -98,11 +99,11 @@ A differenza dei tradizionali sistemi RAG o delle app per appunti che si fidano 
 docker run -d --name engramvault -p 5006:8080 -v engramvault_data:/app/data gaskb/engramvault:latest
 ```
 
-Apri **`http://localhost:5006`**:
+Per un nuovo Vault, leggi la credenziale con `docker exec engramvault cat /app/data/vault.db.bootstrap` e completa il bootstrap sicuro su **`http://localhost:5006`**.
 1. **Wizard Primo Avvio (`🚀 Quickstart & MCP`)**: Ti guida automaticamente su una nuova istanza (o in qualsiasi momento dal pulsante nella testata):
    - **Passo 1**: Collega un **Ollama** locale o una chiave API cloud (la ricerca semantica multilingue a 384 dimensioni funziona subito a configurazione zero).
    - **Passo 2**: Trascina il file di esportazione `conversations.json` OPPURE clicca su **`✨ Carica Dataset Demo`** per popolare immediatamente 6 conversazioni di esempio, inventario `FACT` verificato e record `DECISION`.
-   - **Passo 3**: Clicca su **`📋 Copia Configurazione MCP JSON`** per incollare la configurazione del tuo server attivo (incluso Bearer Token se abilitato) in **Google Antigravity**, **Claude Code**, **Claude Desktop** o **Cursor**.
+   - **Passo 3**: Clicca su **`📋 Copia Configurazione MCP JSON`** per incollare la configurazione del tuo server attivo (con segnaposto credenziale se protetto) in **Google Antigravity**, **Claude Code**, **Claude Desktop** o **Cursor**.
 
 ---
 
@@ -115,8 +116,8 @@ Apri **`http://localhost:5006`**:
 
 ## 🔐 Sicurezza, Bearer Token, Protezione Web & Upload (v2.9.1)
 
-- **Blocco Completo Web API (`MEMORIA_WEB_PASSWORD`)**: Quando la protezione con password web è attiva, tutti gli endpoint di lettura e scrittura `/api/*` richiedono rigorosamente un cookie di sessione autenticato o un Bearer Token, rifiutando le richieste non autorizzate con `401 Unauthorized`.
-- **Bearer Token per API / MCP (`MEMORIA_API_TOKEN`)**: Protegge `/api/v1/agent/*` e `/mcp` con `Authorization: Bearer <token>`. Supportato in modo trasparente in `ClaudeCodeSyncer`, `AntigravitySyncer` e nel proxy stdio MCP. Generabile, visualizzabile o attivabile in **⚙️ Impostazioni → Sicurezza**.
+- **Politica di accesso Web API**: Le installazioni protette richiedono una sessione Web o una credenziale con il permesso appropriato. La configurazione amministrativa richiede una sessione amministrativa o il permesso admin.
+- **Bearer Token per API / MCP (`MEMORIA_API_TOKEN`)**: Protegge `/api/v1/agent/*` e `/mcp` con `Authorization: Bearer <token>`. Supportato in modo trasparente in `ClaudeCodeSyncer`, `AntigravitySyncer` e nel proxy stdio MCP. Creazione di credenziali scoped con segreto monouso, revoca e compatibilità legacy in **⚙️ Impostazioni → Sicurezza**.
 - **Upload Streaming Sicuro & Limiti sulle Risorse (`MEMORIA_MAX_UPLOAD_MB`)**:
   - Lista bianca rigida per le estensioni consentite (`.json`, `.jsonl`, `.zip`, `.md`, `.txt`), con rifiuto immediato dei formati non autorizzati (`400 Bad Request`).
   - Streaming a blocchi con tetto massimo configurabile (predefinito: `100MB`), restituendo `413 Payload Too Large` in caso di superamento.
@@ -244,3 +245,29 @@ pytest
 Rilasciato sotto licenza **MIT**. Consulta [LICENSE](LICENSE) per tutti i dettagli.
 
 *EngramVault crea una memoria privata e self-hosted per i tuoi workflow con l'AI ed è distribuito gratuitamente. Se ti è utile, sentiti libero di [offrirmi un caffè su Ko-fi ☕](https://ko-fi.com/gaskb).*
+
+
+## Sicurezza e onboarding (v2.25)
+
+I nuovi database richiedono autenticazione. Al primo avvio, leggere sul server la credenziale monouso nel file riservato al proprietario `<percorso-db>.bootstrap` (Docker: `/app/data/vault.db.bootstrap`).
+
+```bash
+docker compose exec engramvault cat /app/data/vault.db.bootstrap
+```
+
+Aprire l’interfaccia, inserire la credenziale, scegliere una password di almeno 12 caratteri e selezionare **Protetto** (predefinito) o **LAN aperta** per Agent REST/MCP. La LAN aperta consente lettura e scrittura agenti anonime; Web e impostazioni amministrative restano protette. Il file viene rimosso dopo il bootstrap. In alternativa configurare `ENGRAMVAULT_WEB_PASSWORD`. Un `ENGRAMVAULT_API_TOKEN` esplicitamente configurato mantiene la compatibilità legacy e, in assenza di password Web, può autenticare le API amministrative per impostarla tramite `POST /api/security/config`.
+
+I Vault esistenti migrano automaticamente conservando la precedente esposizione Web/agent e i token già configurati. Un’installazione LAN aperta deve completare il bootstrap tramite il banner o `/login` prima di modificare le impostazioni amministrative. L’accesso LAN agenti precedente è preservato finché non viene modificato esplicitamente. Disabilitare la compatibilità token globale nei Settings dopo la migrazione dei client; il token configurato tramite variabile d’ambiente ha precedenza.
+
+| Permesso | Autorizzazione |
+|---|---|
+| `memory:read` | Ricerca, contesto, lettura, query e grafo via REST e MCP |
+| `memory:write` | Proposte di conoscenza, relazioni e importazione non verificata; nessuna approvazione |
+| `memory:curate` | Revisione, modifica e cancellazione via REST |
+| `admin` | Credenziali, provider e gestione amministrativa via REST |
+
+I permessi sono indipendenti; combinare quelli necessari. Le credenziali si creano e revocano nei Settings o tramite `POST/GET /api/security/credentials` e `DELETE /api/security/credentials/{id}`. Il segreto è mostrato una sola volta, viene salvato come digest e la revoca è effettiva dalla richiesta successiva. Usare l’header `Authorization: Bearer <credenziale>` (proxy stdio: `ENGRAMVAULT_API_TOKEN`). Le credenziali in query string non sono più accettate.
+
+### Frontend offline
+
+CSS, parser Markdown, sanitizzatore e font di sistema sono locali. La PWA memorizza soltanto asset statici esplicitamente elencati e una pagina offline priva di dati sensibili. Login, HTML autenticato e API non vengono memorizzati. Il service worker richiede un contesto sicuro (HTTPS o localhost); l’interfaccia funziona comunque senza Internet quando il server locale è raggiungibile. Per rigenerare gli asset versionati: `cd frontend && npm ci && npm run build`. Licenze in `engramvault/web/static/vendor`.
