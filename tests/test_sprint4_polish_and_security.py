@@ -5,7 +5,7 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from engramvault.config import UI_VERSION
-from engramvault.web.app import create_app
+from legacy_app_fixture import create_legacy_app as create_app
 
 
 def test_http_security_headers_present_on_all_responses(tmp_path):

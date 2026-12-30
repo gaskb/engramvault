@@ -22,7 +22,7 @@ from engramvault.db.engine import Database, utc_now_iso
 from engramvault.llm.client import parse_llm_json
 from engramvault.search.embeddings import EmbeddingEngine
 from engramvault.security.auth import SecurityManager, _hash_password, _verify_password_hash
-from engramvault.web.app import create_app
+from legacy_app_fixture import ADMIN_HEADERS, LEGACY_TOKEN, create_legacy_app as create_app
 
 
 def test_pbkdf2_random_salt_and_legacy_compatibility():
@@ -107,9 +107,9 @@ def test_protected_crud_and_security_endpoints_and_iso_timestamps(tmp_path: Path
     assert "T" in decs[0]["decided_at"] and decs[0]["decided_at"].endswith("Z")
 
     # Enable Web Password
-    cfg = client.post("/api/security/config", json={"web_password": "admin-vault-password"})
+    cfg = client.post("/api/security/config", json={"web_password": "admin-vault-password"}, headers=ADMIN_HEADERS)
     assert cfg.status_code == 200
-    token = cfg.json()["api_token"]
+    token = LEGACY_TOKEN
 
     # Unauthenticated client cannot access /api/security/status or POST /api/statements (S-04 & S-05)
     unauth_client = TestClient(app)
@@ -122,11 +122,11 @@ def test_protected_crud_and_security_endpoints_and_iso_timestamps(tmp_path: Path
         == 401
     )
 
-    # Bearer token authorizes mutation and security status
+    # Legacy agent credential cannot access administrative settings
     auth_with_bearer = unauth_client.get(
         "/api/security/status", headers={"Authorization": f"Bearer {token}"}
     )
-    assert auth_with_bearer.status_code == 200
+    assert auth_with_bearer.status_code == 403
 
 
 def test_multipart_ingest_and_concurrent_sqlite_wal(tmp_path: Path):
@@ -170,9 +170,9 @@ def test_query_router_and_api_token_mutation_auth(tmp_path: Path):
     assert decision["is_decision_lookup"] >= 0.5
 
     # 2. Verify S-04 + S-05 when ONLY api_token_required=True (without web_password)
-    tok_res = client.post("/api/security/token/generate")
+    tok_res = client.post("/api/security/token/generate", headers=ADMIN_HEADERS)
     token = tok_res.json()["api_token"]
-    client.post("/api/security/config", json={"api_token_required": True})
+    client.post("/api/security/config", json={"api_token_required": True}, headers={"Authorization": f"Bearer {token}"})
 
     # Unauthenticated mutation must return 401 even when web_password is NOT set
     assert (

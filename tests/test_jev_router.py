@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 
 from engramvault.db.engine import Database
 from engramvault.llm.jev import JevSystemOneEngine
-from engramvault.web.app import create_app
+from legacy_app_fixture import ADMIN_HEADERS, create_legacy_app as create_app
 
 
 def test_jev_disabled_by_default_and_local_fallback(tmp_path):
@@ -77,7 +77,7 @@ def test_jev_remote_mock_and_circuit_breaker(tmp_path, monkeypatch):
 def test_jev_web_endpoints(tmp_path):
     """Verify /api/jev/status, /api/jev/config, and /api/jev/test endpoints."""
     app = create_app(db_path=tmp_path / "test_web_jev.db")
-    client = TestClient(app)
+    client = TestClient(app, headers=ADMIN_HEADERS)
 
     r_status = client.get("/api/jev/status")
     assert r_status.status_code == 200

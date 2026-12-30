@@ -12,10 +12,9 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="EngramVault">
     <title>Login — EngramVault</title>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/static/css/tailwind.css">
     <style>
-        body { font-family: 'Inter', sans-serif; background: #0f1117; color: #f1f5f9; }
+        body { font-family: system-ui, -apple-system, sans-serif; background: #0f1117; color: #f1f5f9; }
         .glass-card { background: rgba(24, 29, 39, 0.92); backdrop-filter: blur(12px); border: 1px solid #262f40; }
     </style>
 </head>
@@ -32,9 +31,19 @@
         </div>
 
         <form id="login-form" onsubmit="handleLogin(event)" class="space-y-4">
+            {% if bootstrap_required %}
+            <p class="text-sm text-slate-300">{{ i18n.get('bootstrap_help', 'Enter the one-time setup credential from the owner-only vault.db.bootstrap file on the vault host. Set a Web password and choose agent access.') }}</p>
+            <label for="bootstrap-token" class="block text-xs font-medium text-slate-300">{{ i18n.get('bootstrap_token', 'One-time setup credential') }}</label>
+            <input id="bootstrap-token" type="password" required autocomplete="off" class="w-full bg-[#10141d] border border-slate-700 rounded-xl px-3 py-2 text-sm text-white">
+            <label for="bootstrap-agent-policy" class="block text-xs font-medium text-slate-300">{{ i18n.get('agent_policy', 'Agent REST / MCP access') }}</label>
+            <select id="bootstrap-agent-policy" class="w-full bg-[#10141d] border border-slate-700 rounded-xl px-3 py-2 text-sm text-white">
+                <option value="protected">{{ i18n.get('agent_protected', 'Protected — credential required') }}</option>
+                <option value="open_lan">{{ i18n.get('agent_open', 'Open LAN — anonymous agent read/write') }}</option>
+            </select>
+            {% endif %}
             <div>
-                <label class="block text-xs font-medium text-slate-300 mb-1.5">Web UI Access Password</label>
-                <input type="password" id="login-password" required autofocus
+                <label for="login-password" class="block text-xs font-medium text-slate-300 mb-1.5">{{ i18n.get("bootstrap_password", "Web UI Access Password") }}</label>
+                <input type="password" id="login-password" required {% if bootstrap_required %}minlength="12" autocomplete="new-password"{% else %}autocomplete="current-password" autofocus{% endif %}
                        placeholder="Enter vault password..."
                        class="w-full bg-[#10141d] border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-500">
             </div>
@@ -47,7 +56,7 @@
                     <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
                     <path d="M7 11V7a5 5 0 0 1 9.9-1"></path>
                 </svg>
-                <span>Unlock Vault</span>
+                <span>{{ i18n.get("bootstrap_setup", "Complete secure setup") if bootstrap_required else "Unlock Vault" }}</span>
             </button>
         </form>
 
@@ -64,10 +73,15 @@
             const errBox = document.getElementById('login-error');
             errBox.classList.add('hidden');
             try {
-                const res = await fetch('/api/auth/login', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ password })
+                const bootstrap = document.getElementById('bootstrap-token');
+                const headers = { 'Content-Type': 'application/json' };
+                const payload = { password };
+                if (bootstrap) {
+                    headers.Authorization = 'Bearer ' + bootstrap.value.trim();
+                    payload.agent_policy = document.getElementById('bootstrap-agent-policy').value;
+                }
+                const res = await fetch(bootstrap ? '/api/auth/bootstrap' : '/api/auth/login', {
+                    method: 'POST', headers, body: JSON.stringify(payload)
                 });
                 if (res.ok) {
                     window.location.href = '/';

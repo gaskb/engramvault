@@ -11,7 +11,7 @@ from engramvault.knowledge.query_planner import QueryPlanner
 from engramvault.llm.client import LLMClient
 from engramvault.mcp_server import handle_mcp_jsonrpc, build_agent_search_response
 from engramvault.seed.seed_data import seed_database
-from engramvault.web.app import create_app
+from legacy_app_fixture import create_legacy_app as create_app
 
 
 @pytest.fixture

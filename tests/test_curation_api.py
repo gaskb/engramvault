@@ -2,7 +2,7 @@ import io
 import pytest
 from fastapi.testclient import TestClient
 from engramvault.db.engine import Database
-from engramvault.web.app import create_app
+from legacy_app_fixture import create_legacy_app as create_app
 
 
 @pytest.fixture

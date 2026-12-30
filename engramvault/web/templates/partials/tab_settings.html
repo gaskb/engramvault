@@ -149,11 +149,31 @@
                     </button>
                 </div>
 
+                <p id="security-bootstrap-notice" class="hidden text-sm" role="status"><a href="/login" class="underline text-emerald-400" data-i18n="bootstrap_setup">{{ i18n.get('bootstrap_setup', 'Complete secure setup') }}</a></p>
+                <fieldset class="border border-cardborder rounded-xl p-4 space-y-3">
+                    <legend class="text-sm font-bold" data-i18n="scoped_credentials">{{ i18n.get('scoped_credentials', 'Scoped agent credentials') }}</legend>
+                    <p class="text-xs text-slate-400" data-i18n="scoped_help">{{ i18n.get('scoped_help', 'Select only the permissions needed. New secrets are shown once.') }}</p>
+                    <label class="text-xs" for="credential-name" data-i18n="credential_name">{{ i18n.get('credential_name', 'Credential name') }}</label>
+                    <input id="credential-name" maxlength="128" class="w-full bg-cardbg border border-cardborder rounded-xl px-3 py-2 text-sm">
+                    <div class="flex flex-wrap gap-4 text-xs">
+                        {% for scope in ['memory:read','memory:write','memory:curate','admin'] %}
+                        <label class="flex items-center gap-1"><input type="checkbox" name="credential-scope" value="{{ scope }}" {% if scope == 'memory:read' %}checked{% endif %}>{{ scope }}</label>
+                        {% endfor %}
+                    </div>
+                    <button type="button" class="bg-emerald-600 text-white rounded-xl px-3 py-2 text-xs" onclick="createAgentCredential()" data-i18n="credential_create">{{ i18n.get('credential_create', 'Create credential') }}</button>
+                    <div id="credential-secret" hidden role="status">
+                        <label for="credential-token" data-i18n="credential_once">{{ i18n.get('credential_once', 'Copy now — this secret is shown once') }}</label>
+                        <input id="credential-token" readonly class="w-full bg-cardbg border border-cardborder rounded-xl px-3 py-2 text-xs font-mono">
+                    </div>
+                    <div id="credential-list" class="space-y-2" aria-live="polite"></div>
+                    <p id="credential-error" class="text-xs text-rose-400" role="status"></p>
+                </fieldset>
+                <label class="flex gap-2 items-center text-xs"><input type="checkbox" id="sec-legacy-token-toggle"><span data-i18n="legacy_token_enable">{{ i18n.get('legacy_token_enable', 'Enable legacy global token compatibility') }}</span></label>
                 <div class="grid grid-cols-1 md:grid-cols-3 gap-4 items-end text-xs">
                     <div class="flex items-center gap-3 p-3 rounded-xl bg-[#10141d] border border-cardborder">
-                        <input type="checkbox" id="sec-require-token-toggle" class="w-4 h-4 accent-emerald-500 rounded cursor-pointer">
+                        <input type="checkbox" id="sec-require-token-toggle" checked class="w-4 h-4 accent-emerald-500 rounded cursor-pointer">
                         <label for="sec-require-token-toggle" class="font-semibold text-white cursor-pointer select-none" data-i18n="sec_require_token_label">
-                            {{ i18n.get('sec_require_token_label', 'Enforce Bearer Token on /api/v1/agent/* & /mcp') }}
+                            {{ i18n.get('sec_require_token_label', 'Require credential for Agent REST / MCP (uncheck to explicitly allow Open LAN)') }}
                         </label>
                     </div>
 
@@ -170,7 +190,6 @@
                         <label class="block font-semibold text-slate-300 mb-1" data-i18n="sec_web_pw_label">{{ i18n.get('sec_web_pw_label', 'Optional Web UI Password (leave blank to keep current):') }}</label>
                         <div class="flex gap-1.5">
                             <input type="password" id="sec-web-password-input" placeholder="Set password to enable Web Login..." class="w-full bg-[#10141d] border border-cardborder rounded-xl px-3 py-2 text-xs text-white">
-                            <button type="button" onclick="clearWebPassword()" class="px-2.5 py-2 rounded-xl bg-rose-900/40 hover:bg-rose-800/60 border border-rose-500/30 text-rose-300 whitespace-nowrap" title="Disable Web Password">Disable PW</button>
                         </div>
                     </div>
                 </div>

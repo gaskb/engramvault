@@ -11,7 +11,7 @@ from engramvault.knowledge.query_planner import QueryPlanner
 from engramvault.llm.factory import detect_provider, get_llm_provider
 from engramvault.llm.providers.openrouter import OpenRouterProvider
 from engramvault.settings.manager import PROVIDER_DEFAULTS, SettingsManager
-from engramvault.web.app import create_app
+from legacy_app_fixture import create_legacy_app as create_app
 
 
 # --- Issue #33: LLM error visibility & Batch Enrich stop on 401/402/403 ---

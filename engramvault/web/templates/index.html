@@ -13,32 +13,21 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="EngramVault">
 
-    <!-- gaskb_style Design System & Multi-Theme Engine (Issue #20) -->
     <link rel="stylesheet" href="/static/css/gaskb.css">
+    <link rel="stylesheet" href="/static/css/tailwind.css">
     <link rel="stylesheet" href="/static/css/themes/themes.css">
-
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
-    <script>
-        tailwind.config = {
-            darkMode: 'class',
-            theme: {
-                extend: {
-                    colors: {
-                        darkbg: 'var(--memoria-bg)',
-                        cardbg: 'var(--memoria-card-bg)',
-                        cardborder: 'var(--memoria-card-border)',
-                        accent: 'var(--theme-primary)',
-                        accenthover: 'var(--theme-primary-hover)',
-                    }
-                }
-            }
-        }
-    </script>
+    <script src="/static/vendor/marked.min.js"></script>
+    <script src="/static/vendor/purify.min.js"></script>
     <link rel="stylesheet" href="/static/css/app.css">
 </head>
 <body class="bg-darkbg text-slate-200 min-h-screen flex flex-col md:flex-row">
+    {% if bootstrap_required %}
+    <div class="fixed bottom-4 right-4 z-50 p-4 rounded-xl border border-cardborder bg-cardbg shadow-lg max-w-sm text-sm" role="status">
+        <p>{{ i18n.get('bootstrap_legacy_notice', 'Existing LAN access is preserved. Complete secure administrator setup to manage credentials and sensitive settings.') }}</p>
+        <a href="/login?lang={{ default_lang }}" class="underline text-emerald-400">{{ i18n.get('bootstrap_setup', 'Complete secure setup') }}</a>
+    </div>
+    {% endif %}
+
     <!-- SVG Sprite Icons System (gaskb_style, clean vector iconography) -->
     <svg style="display:none" xmlns="http://www.w3.org/2000/svg">
         <defs>
