@@ -176,11 +176,12 @@ class VerificationRepository:
         conn.execute("UPDATE statements SET valid_from=? WHERE id=?", (timestamp, record["id"]))
         return conflicting[0]["id"]
 
-    def pending_count(self) -> int:
+    def pending_count(self, include_assistant_claims: bool = False) -> int:
+        stmt_scope = "" if include_assistant_claims else " AND NOT (statement_type='CLAIM' AND author='assistant')"
         with self._get_connection() as conn:
             return int(
-                conn.execute("""SELECT
-                (SELECT COUNT(*) FROM statements WHERE is_current=1 AND verification_status IN ('PENDING','DISPUTED')) +
+                conn.execute(f"""SELECT
+                (SELECT COUNT(*) FROM statements WHERE is_current=1 AND verification_status IN ('PENDING','DISPUTED'){stmt_scope}) +
                 (SELECT COUNT(*) FROM decisions WHERE verification_status IN ('PENDING','DISPUTED'))""").fetchone()[
                     0
                 ]
@@ -193,6 +194,8 @@ class VerificationRepository:
         confidence_threshold: float,
         limit: int,
         offset: int,
+        q: str | None = None,
+        include_assistant_claims: bool = False,
     ) -> dict[str, Any]:
         from datetime import timedelta
 
@@ -201,24 +204,39 @@ class VerificationRepository:
         )
         limit = max(1, min(200, int(limit)))
         offset = max(0, int(offset))
-        candidates = """
+        query = (q or "").strip()
+        stmt_scope = "" if include_assistant_claims else " AND NOT (statement_type='CLAIM' AND author='assistant')"
+        stmt_search = (
+            " AND (subject LIKE ? OR predicate LIKE ? OR object LIKE ? OR COALESCE(notes,'') LIKE ?)"
+            if query
+            else ""
+        )
+        dec_search = (
+            " AND (topic LIKE ? OR decision_text LIKE ?)"
+            if query
+            else ""
+        )
+        like = f"%{query}%"
+        s_params = (like, like, like, like) if query else ()
+        d_params = (like, like) if query else ()
+        candidates = f"""
             WITH candidates AS (
                 SELECT id, 'statement' kind, 'conflict' item_type, valid_from created_at, 1 priority
-                FROM statements WHERE is_current=1 AND verification_status<>'REJECTED'
+                FROM statements WHERE is_current=1 AND verification_status<>'REJECTED'{stmt_scope}{stmt_search}
                     AND (verification_status='DISPUTED' OR COALESCE(conflict_json,'')<>'')
                 UNION ALL SELECT id, 'decision', 'conflict', decided_at, 1
-                FROM decisions WHERE verification_status='DISPUTED'
+                FROM decisions WHERE verification_status='DISPUTED'{dec_search}
                 UNION ALL SELECT id, 'decision', 'stale_decision', decided_at, 2
-                FROM decisions WHERE status='EVALUATING' AND verification_status<>'REJECTED' AND decided_at<=?
+                FROM decisions WHERE status='EVALUATING' AND verification_status<>'REJECTED' AND decided_at<=?{dec_search}
                 UNION ALL SELECT id, 'statement', 'low_confidence', valid_from, 3
-                FROM statements WHERE is_current=1 AND verification_status IN ('PENDING','DISPUTED') AND confidence<?
+                FROM statements WHERE is_current=1 AND verification_status IN ('PENDING','DISPUTED'){stmt_scope}{stmt_search} AND confidence<?
                 UNION ALL SELECT id, 'statement', 'pending_verification', valid_from, 4
-                FROM statements WHERE is_current=1 AND verification_status IN ('PENDING','DISPUTED')
+                FROM statements WHERE is_current=1 AND verification_status IN ('PENDING','DISPUTED'){stmt_scope}{stmt_search}
                 UNION ALL SELECT id, 'decision', 'pending_verification', decided_at, 4
-                FROM decisions WHERE verification_status IN ('PENDING','DISPUTED')
+                FROM decisions WHERE verification_status IN ('PENDING','DISPUTED'){dec_search}
             )
         """
-        params = (cutoff, float(confidence_threshold))
+        params = (*s_params, *d_params, cutoff, *d_params, *s_params, float(confidence_threshold), *s_params, *d_params)
         with self._get_connection() as conn:
             counts_by_type = dict(
                 conn.execute(

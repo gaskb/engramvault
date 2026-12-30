@@ -135,3 +135,78 @@ def test_m002_legacy_v1_source_evidence_and_conflict_backfill(tmp_path):
     assert by_id["s_db2"]["verification_status"] == "DISPUTED"
     assert json.loads(by_id["s_db1"]["conflict_json"])["conflict_type"] == "LEGACY_CONTRADICTION"
     assert json.loads(by_id["s_db2"]["conflict_json"])["conflict_type"] == "LEGACY_CONTRADICTION"
+
+
+def test_review_queue_excludes_assistant_claims_by_default_and_supports_search(tmp_path):
+    """Encyclopedic assistant CLAIMs must not flood the Review Queue unless opted in."""
+    from fastapi.testclient import TestClient
+    from engramvault.db.models import DecisionRecord, StatementRecord
+
+    app = create_app(tmp_path / "review_filter.db")
+    db = app.state.db
+    db.insert_statement(
+        StatementRecord(
+            id="st-fact-proxmox",
+            entity_id=None,
+            statement_type="FACT",
+            subject="Homelab",
+            predicate="uses",
+            object="Proxmox VE",
+            author="user",
+            notes="Hypervisor principale del server",
+            verification_status="PENDING",
+        )
+    )
+    db.insert_statement(
+        StatementRecord(
+            id="st-claim-encyclopedic",
+            entity_id=None,
+            statement_type="CLAIM",
+            subject="Second Deal",
+            predicate="feature",
+            object="card mechanic technique",
+            author="assistant",
+            verification_status="PENDING",
+        )
+    )
+    db.insert_decision(
+        DecisionRecord(
+            id="dec-github-privacy",
+            topic="GitHub Email Privacy",
+            decision_text="Keep personal email private on GitHub",
+            status="ADOPTED",
+            verification_status="PENDING",
+        )
+    )
+
+    assert db.verification.pending_count() == 2
+    assert db.verification.pending_count(include_assistant_claims=True) == 3
+
+    app.state.security_mgr.update_config(
+        api_token_required=True, custom_api_token="ev_review_filter_token"
+    )
+    client = TestClient(app)
+    headers = {"Authorization": "Bearer ev_review_filter_token"}
+
+    # Default queue hides assistant CLAIM
+    default_q = client.get("/api/curation/review-queue", headers=headers).json()
+    default_ids = {item["id"] for item in default_q["items"]}
+    assert default_ids == {"st-fact-proxmox", "dec-github-privacy"}
+    assert default_q["counts"]["pending_verification"] == 2
+
+    # Opt-in includes assistant CLAIM
+    with_claims = client.get(
+        "/api/curation/review-queue?include_assistant_claims=true", headers=headers
+    ).json()
+    assert {item["id"] for item in with_claims["items"]} == {
+        "st-fact-proxmox",
+        "st-claim-encyclopedic",
+        "dec-github-privacy",
+    }
+
+    # Search by notes or topic
+    by_note = client.get("/api/curation/review-queue?q=Hypervisor", headers=headers).json()
+    assert [item["id"] for item in by_note["items"]] == ["st-fact-proxmox"]
+
+    by_topic = client.get("/api/curation/review-queue?q=GitHub", headers=headers).json()
+    assert [item["id"] for item in by_topic["items"]] == ["dec-github-privacy"]

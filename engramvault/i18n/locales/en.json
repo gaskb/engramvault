@@ -48,6 +48,8 @@
     "review_unknown_author": "Unknown author",
     "review_partial": "Some items failed",
     "review_saved": "Review saved",
+    "review_search_placeholder": "Search subject, value, notes...",
+    "review_include_claims": "Include assistant claims",
     "app_subtitle": "Vault & Knowledge",
     "tab_ask": "Ask & Search",
     "tab_knowledge": "Facts & Entities",

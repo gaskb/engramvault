@@ -195,7 +195,7 @@ def test_curation_review_queue_endpoint_filters_paginates_and_enforces_auth(tmp_
         StatementRecord(
             id="st-low",
             entity_id=None,
-            statement_type="CLAIM",
+            statement_type="FACT",
             subject="Router",
             predicate="supports",
             object="10GbE",

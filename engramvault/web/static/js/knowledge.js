@@ -261,6 +261,20 @@
         let reviewItems = [];
         let reviewOffset = 0;
         let reviewRequest = 0;
+        let reviewSearchQuery = '';
+        let reviewIncludeClaims = false;
+        let reviewSearchTimer = null;
+
+        function onReviewSearchInput(value) {
+            reviewSearchQuery = value || '';
+            if (reviewSearchTimer) clearTimeout(reviewSearchTimer);
+            reviewSearchTimer = setTimeout(() => loadReviewQueue(activeReviewFilter, 0), 220);
+        }
+
+        function onReviewToggleClaims(checked) {
+            reviewIncludeClaims = Boolean(checked);
+            loadReviewQueue(activeReviewFilter, 0);
+        }
 
         async function loadReviewQueue(filterType = 'all', offset = 0) {
             activeReviewFilter = filterType || 'all';
@@ -268,8 +282,12 @@
             const request = ++reviewRequest;
             const c = document.getElementById('review-queue-container');
             if (!c) return;
+            const hadSearchFocus = document.activeElement && document.activeElement.id === 'review-search-input';
+            const selStart = hadSearchFocus ? document.activeElement.selectionStart : null;
             try {
                 const params = new URLSearchParams({item_type: activeReviewFilter, limit: 50, offset: reviewOffset});
+                if (reviewSearchQuery.trim()) params.set('q', reviewSearchQuery.trim());
+                if (reviewIncludeClaims) params.set('include_assistant_claims', 'true');
                 const res = await fetch(`/api/curation/review-queue?${params}`);
                 if (!res.ok) throw new Error(String(res.status));
                 const data = await res.json();
@@ -277,7 +295,7 @@
                 const counts = data.counts || {};
                 const badge = document.getElementById('review-queue-badge');
                 const pending = counts.pending_verification || 0;
-                if (badge) {
+                if (badge && !reviewSearchQuery.trim() && !reviewIncludeClaims) {
                     badge.textContent = String(pending);
                     badge.classList.toggle('hidden', !pending);
                 }
@@ -290,9 +308,17 @@
                 ];
                 reviewItems = data.items || [];
                 const filterBar = filters.map(([key, label, count]) => `<button class="btn ${activeReviewFilter === key ? 'btn-primary' : 'btn-outlined'}" onclick="loadReviewQueue('${key}')">${escapeHtml(tr(label, label))} (${Number(count || 0)})</button>`).join('');
+                const searchBar = `<div class="flex flex-wrap gap-3 items-center"><input id="review-search-input" type="search" value="${escapeHtml(reviewSearchQuery)}" oninput="onReviewSearchInput(this.value)" placeholder="${escapeHtml(tr('review_search_placeholder', 'Search subject, value, notes...'))}" class="bg-[#10141d] border border-cardborder rounded-xl px-3 py-1.5 text-xs text-white w-64"><label class="flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer"><input type="checkbox" ${reviewIncludeClaims ? 'checked' : ''} onchange="onReviewToggleClaims(this.checked)"><span>${escapeHtml(tr('review_include_claims', 'Include assistant claims'))}</span></label></div>`;
                 const cards = reviewItems.map((item, index) => renderReviewCard(item, index)).join('');
                 const paging = `<div class="flex flex-wrap gap-2 items-center"><button class="btn btn-outlined" onclick="loadReviewQueue(activeReviewFilter, reviewOffset - 50)" ${reviewOffset === 0 ? 'disabled' : ''}>${escapeHtml(tr('review_prev', 'Previous'))}</button><span>${reviewOffset + (reviewItems.length ? 1 : 0)}–${reviewOffset + reviewItems.length} / ${Number(data.filtered_total)}</span><button class="btn btn-outlined" onclick="loadReviewQueue(activeReviewFilter, reviewOffset + 50)" ${reviewOffset + 50 >= data.filtered_total ? 'disabled' : ''}>${escapeHtml(tr('review_next', 'Next'))}</button></div>`;
-                c.innerHTML = `<div class="flex flex-wrap gap-2">${filterBar}</div><div class="flex flex-wrap gap-2 items-center"><span id="review-selected">0</span><button class="btn btn-primary" onclick="submitReview('confirm')">${escapeHtml(tr('review_confirm_selected', 'Confirm selected'))}</button><button class="btn btn-outlined" onclick="submitReview('reject')">${escapeHtml(tr('review_reject_selected', 'Reject selected'))}</button></div>${cards || `<p>${escapeHtml(tr('review_empty', 'No items to review'))}</p>`}${paging}<p role="status" id="review-feedback"></p>`;
+                c.innerHTML = `<div class="flex flex-wrap gap-2">${filterBar}</div>${searchBar}<div class="flex flex-wrap gap-2 items-center"><span id="review-selected">0</span><button class="btn btn-primary" onclick="submitReview('confirm')">${escapeHtml(tr('review_confirm_selected', 'Confirm selected'))}</button><button class="btn btn-outlined" onclick="submitReview('reject')">${escapeHtml(tr('review_reject_selected', 'Reject selected'))}</button></div>${cards || `<p>${escapeHtml(tr('review_empty', 'No items to review'))}</p>`}${paging}<p role="status" id="review-feedback"></p>`;
+                if (hadSearchFocus) {
+                    const input = document.getElementById('review-search-input');
+                    if (input) {
+                        input.focus();
+                        if (selStart !== null) input.setSelectionRange(selStart, selStart);
+                    }
+                }
             } catch (error) {
                 if (request === reviewRequest) c.textContent = tr('review_error', 'Could not load Review Queue');
             }
@@ -307,13 +333,15 @@
                     conflict = parsed.conflicting_summary || parsed.explanation || parsed.reason || '';
                 } catch (error) { conflict = String(meta.conflict_json); }
             }
+            const kindLabel = item.record_kind === 'decision' ? 'DECISION' : (meta.statement_type || 'FACT');
+            const noteText = (meta.notes || meta.rationale || '').trim();
             const source = meta.source_conversation_id ? `<button class="btn btn-outlined" onclick="openReviewSource(${index})">${escapeHtml(tr('review_source', 'Original evidence'))}</button>` : '';
             const verified = ['USER_CONFIRMED','SOURCE_VERIFIED','AUTHORIZED_AGENT'].includes(meta.verification_status);
             const archive = item.record_kind === 'statement' ? `<button class="btn btn-outlined" onclick="submitReview('archive', ${index})">${escapeHtml(tr('review_archive', 'Archive'))}</button>` : '';
             const actions = item.item_type === 'stale_decision' && ['USER_CONFIRMED','SOURCE_VERIFIED','AUTHORIZED_AGENT'].includes(meta.verification_status)
                 ? `<button class="btn btn-primary" onclick="updateReviewDecisionAt(${index}, 'ADOPTED')">${escapeHtml(tr('review_adopt', 'Adopt'))}</button><button class="btn btn-outlined" onclick="updateReviewDecisionAt(${index}, 'ABANDONED')">${escapeHtml(tr('review_abandon', 'Abandon'))}</button>`
                 : `<button class="btn btn-primary" onclick="submitReview('confirm', ${index})">${escapeHtml(tr('review_confirm', 'Confirm'))}</button>${verified ? '' : `<button class="btn btn-outlined" onclick="editReview(${index})">${escapeHtml(tr('review_edit', 'Edit'))}</button>`}<button class="btn btn-outlined" onclick="submitReview('reject', ${index})">${escapeHtml(tr('review_reject', 'Reject'))}</button>`;
-            return `<article class="glass-panel p-4 rounded-xl border border-cardborder flex flex-col gap-2" style="background:var(--md-surface-container);color:var(--md-on-surface)"><label class="flex gap-2 items-center"><input type="checkbox" class="review-checkbox" value="${index}" onchange="updateReviewSelection()" aria-label="${escapeHtml(tr('review_select', 'Select item'))}"><strong>${escapeHtml(item.title || '')}</strong></label><p>${escapeHtml(item.detail || '')}</p><p class="text-xs" style="color:var(--md-on-surface-variant)">${escapeHtml(meta.author || tr('review_unknown_author','Unknown author'))} · ${escapeHtml(meta.verification_status || 'PENDING')}${meta.confidence == null ? '' : ` · ${escapeHtml(String(meta.confidence))}`}</p>${conflict ? `<p class="text-xs" style="color:var(--md-error)">${escapeHtml(conflict)}</p>` : ''}<div class="flex flex-wrap gap-2">${source}${actions}${archive}</div></article>`;
+            return `<article class="glass-panel p-4 rounded-xl border border-cardborder flex flex-col gap-2" style="background:var(--md-surface-container);color:var(--md-on-surface)"><label class="flex flex-wrap gap-2 items-center"><input type="checkbox" class="review-checkbox" value="${index}" onchange="updateReviewSelection()" aria-label="${escapeHtml(tr('review_select', 'Select item'))}"><span class="text-[10px] font-semibold px-1.5 py-0.5 rounded border border-cardborder">${escapeHtml(kindLabel)}</span><strong>${escapeHtml(item.title || '')}</strong></label><p>${escapeHtml(item.detail || '')}</p>${noteText ? `<p class="text-xs italic" style="color:var(--md-on-surface-variant)">${escapeHtml(noteText)}</p>` : ''}<p class="text-xs" style="color:var(--md-on-surface-variant)">${escapeHtml(meta.author || tr('review_unknown_author','Unknown author'))} · ${escapeHtml(meta.verification_status || 'PENDING')}${meta.confidence == null ? '' : ` · ${escapeHtml(String(meta.confidence))}`}</p>${conflict ? `<p class="text-xs" style="color:var(--md-error)">${escapeHtml(conflict)}</p>` : ''}<div class="flex flex-wrap gap-2">${source}${actions}${archive}</div></article>`;
         }
 
         function updateReviewSelection() {

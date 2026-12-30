@@ -48,6 +48,8 @@
     "review_unknown_author": "Autore sconosciuto",
     "review_partial": "Alcuni elementi non sono stati aggiornati",
     "review_saved": "Revisione salvata",
+    "review_search_placeholder": "Cerca soggetto, valore, note...",
+    "review_include_claims": "Includi claim dell'assistente",
     "app_subtitle": "Vault & Conoscenza",
     "tab_ask": "Chiedi & Cerca",
     "tab_knowledge": "Fatti & Entità",

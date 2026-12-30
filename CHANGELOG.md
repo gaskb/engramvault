@@ -4,6 +4,16 @@ All notable changes to **EngramVault** from `v2.0.0` onwards are documented in t
 
 ---
 
+## [v2.25.2] — 2026-12-30
+### Fixed
+- Excluded encyclopedic `CLAIM` records extracted from assistant replies from the default Review Queue and pending counter (available via opt-in `include_assistant_claims=true`), focusing curation on personal `FACT`s, agent proposals, `DECISION`s, and conflicts.
+### Added
+- Text search (`q`) across subject, predicate, object, notes, topic, and rationale in `GET /api/curation/review-queue` and the Review Queue UI, plus visible type badges (`FACT` / `CLAIM` / `DECISION`) and contextual notes/rationale on every review card.
+
+### Italiano
+- Esclusi di default i `CLAIM` enciclopedici estratti dalle risposte dell'assistente dalla Review Queue e dal contatore pending (riattivabili con `include_assistant_claims=true`), concentrando la revisione su `FACT` personali, proposte degli agenti, `DECISION` e conflitti.
+- Aggiunta ricerca testuale (`q`) su soggetto, predicato, oggetto, note, topic e motivazione in `GET /api/curation/review-queue` e nella UI della Review Queue, oltre a badge tipo (`FACT` / `CLAIM` / `DECISION`) e visualizzazione delle note/motivazioni direttamente su ogni card.
+
 ## [v2.25.1] — 2026-12-30
 ### Security
 - Bounded ZIP archive extraction in `safe_extract_zip` (max uncompressed bytes, max member count, and max compression ratio) to prevent zip-bomb disk exhaustion during ingest (#27, #35).

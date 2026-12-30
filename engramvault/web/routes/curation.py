@@ -448,6 +448,8 @@ def build_curation_router(db: Database, enricher: KnowledgeEnricher) -> APIRoute
         confidence_threshold: float = 0.7,
         limit: int = 50,
         offset: int = 0,
+        q: Optional[str] = None,
+        include_assistant_claims: bool = False,
     ):
         allowed_types = (None, "", "all", "conflict", "stale_decision", "low_confidence", "pending_verification")
         if item_type not in allowed_types:
@@ -462,6 +464,8 @@ def build_curation_router(db: Database, enricher: KnowledgeEnricher) -> APIRoute
             confidence_threshold=confidence_threshold,
             limit=limit,
             offset=offset,
+            q=q,
+            include_assistant_claims=include_assistant_claims,
         )
 
     @router.post("/api/curation/review", dependencies=[Depends(require_curator)])

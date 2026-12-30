@@ -350,8 +350,18 @@ class Database:
         confidence_threshold: float = 0.7,
         limit: int = 50,
         offset: int = 0,
+        q: Optional[str] = None,
+        include_assistant_claims: bool = False,
     ) -> Dict[str, Any]:
-        return self.verification.queue(item_type, stale_days, confidence_threshold, limit, offset)
+        return self.verification.queue(
+            item_type,
+            stale_days,
+            confidence_threshold,
+            limit,
+            offset,
+            q=q,
+            include_assistant_claims=include_assistant_claims,
+        )
 
     # --- Backup & Maintenance (Issue #16) ---
 
