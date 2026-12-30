@@ -4,7 +4,7 @@ All notable changes to **EngramVault** from `v2.0.0` onwards are documented in t
 
 ---
 
-## [v2.25.0] — 2026-12-29
+## [v2.25.0] — 2026-12-30
 ### Added
 - Individually revocable, hashed agent credentials with independent REST/MCP scopes and explicit legacy compatibility (#51).
 - Protected new deployments, owner-only one-time bootstrap, explicit agent access policy and administrative credential settings (#52).
