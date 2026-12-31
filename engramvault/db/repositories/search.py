@@ -1,11 +1,22 @@
-"""Structured Knowledge Layer search repository (FTS5 + LIKE fallback)."""
+"""Structured Knowledge Layer search repository (Hybrid FTS5 + Vector RRF + LIKE fallback, #64)."""
 
 import logging
 import re
 import sqlite3
 from typing import Any, Callable, Dict, List, Optional
 
+from engramvault.config import RRF_K
+from engramvault.verification import is_trusted_fact
+
 logger = logging.getLogger("engramvault.db.search")
+
+_VECTOR_MIN_SIM = 0.28
+
+
+def _row_dict(row: sqlite3.Row) -> Dict[str, Any]:
+    d = dict(row)
+    d.pop("embedding", None)
+    return d
 
 _STOPWORDS = {
     "il", "lo", "la", "i", "gli", "le", "un", "uno", "una", "di", "a", "da", "in",
@@ -53,6 +64,12 @@ class KnowledgeSearchRepository:
 
             if not decisions:
                 decisions = self._search_decisions_like(conn, tokens, limit, provider)
+
+            vec_statements = self._search_statements_vector(conn, query, limit, category, provider, include_historical)
+            vec_decisions = self._search_decisions_vector(conn, query, limit, provider)
+
+            statements = self._fuse_rrf(statements, vec_statements, limit, boost_trusted_fact=True)
+            decisions = self._fuse_rrf(decisions, vec_decisions, limit, boost_trusted_fact=False)
 
             c_sql = "SELECT id, provider, external_ref, title, created_at FROM conversations WHERE 1=1"
             c_params: List[Any] = []
@@ -106,7 +123,7 @@ class KnowledgeSearchRepository:
                 params.append(provider)
             sql += " ORDER BY CASE WHEN s.statement_type = 'FACT' AND s.verification_status IN ('USER_CONFIRMED','SOURCE_VERIFIED','AUTHORIZED_AGENT') THEN 0 ELSE 1 END, bm25(statements_fts) ASC LIMIT ?"
             params.append(limit)
-            return [dict(r) for r in conn.execute(sql, params).fetchall()]
+            return [_row_dict(r) for r in conn.execute(sql, params).fetchall()]
         except Exception as exc:
             logger.debug("statements_fts query fallback: %s", exc)
             return []
@@ -132,7 +149,7 @@ class KnowledgeSearchRepository:
                 params.append(provider)
             sql += " ORDER BY bm25(decisions_fts) ASC, d.decided_at DESC LIMIT ?"
             params.append(limit)
-            return [dict(r) for r in conn.execute(sql, params).fetchall()]
+            return [_row_dict(r) for r in conn.execute(sql, params).fetchall()]
         except Exception as exc:
             logger.debug("decisions_fts query fallback: %s", exc)
             return []
@@ -175,7 +192,7 @@ class KnowledgeSearchRepository:
             sql += " AND (" + " OR ".join(clauses) + ")"
         sql += " ORDER BY CASE WHEN s.statement_type = 'FACT' AND s.verification_status IN ('USER_CONFIRMED','SOURCE_VERIFIED','AUTHORIZED_AGENT') THEN 0 ELSE 1 END, s.confidence DESC, s.valid_from DESC LIMIT ?"
         params.append(limit)
-        return [dict(r) for r in conn.execute(sql, params).fetchall()]
+        return [_row_dict(r) for r in conn.execute(sql, params).fetchall()]
 
     def _search_decisions_like(
         self,
@@ -205,4 +222,127 @@ class KnowledgeSearchRepository:
             sql += " AND (" + " OR ".join(clauses) + ")"
         sql += " ORDER BY d.decided_at DESC LIMIT ?"
         params.append(limit)
-        return [dict(r) for r in conn.execute(sql, params).fetchall()]
+        return [_row_dict(r) for r in conn.execute(sql, params).fetchall()]
+
+    @staticmethod
+    def _fuse_rrf(
+        lexical_rows: List[Dict[str, Any]],
+        vector_rows: List[Dict[str, Any]],
+        limit: int,
+        boost_trusted_fact: bool = False,
+    ) -> List[Dict[str, Any]]:
+        if not vector_rows:
+            return lexical_rows[:limit]
+        if not lexical_rows:
+            return vector_rows[:limit]
+        scores: Dict[str, float] = {}
+        by_id: Dict[str, Dict[str, Any]] = {}
+        for rank, row in enumerate(lexical_rows, start=1):
+            rid = row["id"]
+            by_id[rid] = row
+            scores[rid] = scores.get(rid, 0.0) + (1.0 / (RRF_K + rank))
+        for rank, row in enumerate(vector_rows, start=1):
+            rid = row["id"]
+            by_id.setdefault(rid, row)
+            scores[rid] = scores.get(rid, 0.0) + (1.0 / (RRF_K + rank))
+        ordered_ids = sorted(
+            by_id.keys(),
+            key=lambda rid: (
+                0 if (boost_trusted_fact and is_trusted_fact(by_id[rid])) else 1,
+                -scores[rid],
+            ),
+        )
+        return [by_id[rid] for rid in ordered_ids[:limit]]
+
+    def _search_statements_vector(
+        self,
+        conn: sqlite3.Connection,
+        query: str,
+        limit: int,
+        category: Optional[str],
+        provider: Optional[str],
+        include_historical: bool = False,
+    ) -> List[Dict[str, Any]]:
+        clean_q = (query or "").strip()
+        if not clean_q:
+            return []
+        try:
+            from engramvault.knowledge.embeddings import cosine_with_blob, get_knowledge_embedder
+
+            eng = get_knowledge_embedder()
+            space = eng.current_space()
+            if space is None:
+                return []
+            q_vec = eng.embed_text(clean_q)
+            if not q_vec:
+                return []
+            sql = """
+                SELECT s.*, e.name AS entity_name, e.category AS entity_category,
+                       c.title AS conversation_title, c.provider AS conversation_provider
+                FROM statements s
+                LEFT JOIN entities e ON s.entity_id = e.id
+                LEFT JOIN conversations c ON s.source_conversation_id = c.id
+                WHERE s.embedding IS NOT NULL AND s.embedding_space_id = ?
+                  AND s.verification_status <> 'REJECTED'
+            """
+            params: List[Any] = [space.identity]
+            if not include_historical:
+                sql += " AND s.is_current = 1"
+            if category:
+                sql += " AND LOWER(e.category) = LOWER(?)"
+                params.append(category)
+            if provider:
+                sql += " AND LOWER(c.provider) = LOWER(?)"
+                params.append(provider)
+            scored = []
+            for row in conn.execute(sql, params).fetchall():
+                sim = cosine_with_blob(q_vec, row["embedding"])
+                if sim is not None and sim >= _VECTOR_MIN_SIM:
+                    scored.append((sim, _row_dict(row)))
+            scored.sort(key=lambda item: item[0], reverse=True)
+            return [row for _, row in scored[:limit]]
+        except Exception as exc:
+            logger.debug("statements vector search fallback: %s", exc)
+            return []
+
+    def _search_decisions_vector(
+        self,
+        conn: sqlite3.Connection,
+        query: str,
+        limit: int,
+        provider: Optional[str],
+    ) -> List[Dict[str, Any]]:
+        clean_q = (query or "").strip()
+        if not clean_q:
+            return []
+        try:
+            from engramvault.knowledge.embeddings import cosine_with_blob, get_knowledge_embedder
+
+            eng = get_knowledge_embedder()
+            space = eng.current_space()
+            if space is None:
+                return []
+            q_vec = eng.embed_text(clean_q)
+            if not q_vec:
+                return []
+            sql = """
+                SELECT d.*, c.title AS conversation_title, c.provider AS conversation_provider
+                FROM decisions d
+                LEFT JOIN conversations c ON d.source_conversation_id = c.id
+                WHERE d.embedding IS NOT NULL AND d.embedding_space_id = ?
+                  AND d.verification_status <> 'REJECTED'
+            """
+            params: List[Any] = [space.identity]
+            if provider:
+                sql += " AND LOWER(c.provider) = LOWER(?)"
+                params.append(provider)
+            scored = []
+            for row in conn.execute(sql, params).fetchall():
+                sim = cosine_with_blob(q_vec, row["embedding"])
+                if sim is not None and sim >= _VECTOR_MIN_SIM:
+                    scored.append((sim, _row_dict(row)))
+            scored.sort(key=lambda item: item[0], reverse=True)
+            return [row for _, row in scored[:limit]]
+        except Exception as exc:
+            logger.debug("decisions vector search fallback: %s", exc)
+            return []

@@ -39,6 +39,7 @@ class VerificationRepository:
             if record is None:
                 raise LookupError("Record not found")
             record = dict(record)
+            record.pop("embedding", None)
             timestamp = now_iso()
             if action == "archive":
                 if kind != "statement":
@@ -425,7 +426,9 @@ class VerificationRepository:
                     for record in conn.execute(
                         f"SELECT * FROM {table} WHERE id IN ({placeholders})", ids
                     ):
-                        records[(kind, record["id"])] = dict(record)
+                        rec_dict = dict(record)
+                        rec_dict.pop("embedding", None)
+                        records[(kind, record["id"])] = rec_dict
             items = []
             for row in rows:
                 kind = row["kind"]

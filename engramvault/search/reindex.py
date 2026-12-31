@@ -264,9 +264,92 @@ def reindex_database_embeddings(
         error = type(exc).__name__
         logger.warning("Embedding reindex paused (%s)", error)
     state = _finish(db, space, attempt, error)
+    knowledge_stats = (
+        reindex_knowledge_layer(db, engine, batch_size=embed_batch_size)
+        if state == "completed"
+        else {"statements": 0, "decisions": 0}
+    )
     return {
         "status": "success" if state == "completed" else state,
         "reindexed_chunks": updated,
+        "reindexed_statements": knowledge_stats["statements"],
+        "reindexed_decisions": knowledge_stats["decisions"],
         "engine": engine.get_status(),
         "index_status": index_status(db, engine),
     }
+
+
+def reindex_knowledge_layer(
+    db: Any, engine: EmbeddingEngine, batch_size: int = 64
+) -> dict:
+    """Backfills embeddings and embedding_space_id for statements and decisions (#64)."""
+    from engramvault.knowledge.embeddings import decision_embedding_text, statement_embedding_text
+
+    space = engine.resolve_target_space()
+    if space is None:
+        return {"statements": 0, "decisions": 0}
+
+    with db.get_connection() as conn:
+        conn.execute(
+            "INSERT OR IGNORE INTO embedding_spaces(id, descriptor) VALUES (?, ?)",
+            (space.identity, json.dumps(space.as_dict(), sort_keys=True)),
+        )
+        conn.commit()
+
+    stmt_updated = _reindex_knowledge_table(
+        db=db,
+        engine=engine,
+        space=space,
+        table="statements",
+        select_sql=(
+            f"SELECT id, subject, predicate, object, notes FROM statements WHERE {MISSING}"
+        ),
+        text_fn=lambda r: statement_embedding_text(r["subject"], r["predicate"], r["object"], r["notes"]),
+        batch_size=batch_size,
+    )
+    dec_updated = _reindex_knowledge_table(
+        db=db,
+        engine=engine,
+        space=space,
+        table="decisions",
+        select_sql=f"SELECT id, topic, decision_text FROM decisions WHERE {MISSING}",
+        text_fn=lambda r: decision_embedding_text(r["topic"], r["decision_text"]),
+        batch_size=batch_size,
+    )
+    return {"statements": stmt_updated, "decisions": dec_updated}
+
+
+def _reindex_knowledge_table(
+    db: Any,
+    engine: EmbeddingEngine,
+    space: EmbeddingSpace,
+    table: str,
+    select_sql: str,
+    text_fn: Any,
+    batch_size: int = 64,
+) -> int:
+    with db.get_connection() as conn:
+        rows = [
+            dict(r)
+            for r in conn.execute(select_sql, (space.identity, EMBEDDING_DIM * 4)).fetchall()
+        ]
+    if not rows:
+        return 0
+    updated = 0
+    for idx in range(0, len(rows), batch_size):
+        chunk = rows[idx : idx + batch_size]
+        texts = [text_fn(r) for r in chunk]
+        blobs = engine.embed_batch_to_blobs(texts, batch_size=batch_size)
+        pairs = []
+        for row, blob in zip(chunk, blobs):
+            if getattr(blob, "space", None) == space and len(blob) == EMBEDDING_DIM * 4:
+                pairs.append((bytes(blob), space.identity, row["id"]))
+        if pairs:
+            with db.get_connection() as conn:
+                conn.executemany(
+                    f"UPDATE {table} SET embedding = ?, embedding_space_id = ? WHERE id = ?",
+                    pairs,
+                )
+                conn.commit()
+            updated += len(pairs)
+    return updated

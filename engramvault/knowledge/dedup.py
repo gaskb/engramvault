@@ -4,6 +4,7 @@ import re
 from typing import Any, Dict, List, Optional
 
 from engramvault.config import DEDUP_THRESHOLD
+from engramvault.knowledge.embeddings import blob_to_vector
 from engramvault.search.embeddings import EmbeddingEngine
 
 _DIGIT_TOKEN_RE = re.compile(r"\b(?=[a-z0-9._-]*\d)[a-z0-9._-]+\b")
@@ -106,7 +107,35 @@ def _retrieve_statement_candidates(
             except Exception:
                 pass
 
-        # 3. Fallback if FTS5 returned nothing (e.g. cross-lingual synonym paraphrase with zero lexical overlap)
+        # 3. Stored vector candidates (catches cross-lingual / synonym duplicates with zero lexical overlap, #64)
+        if len(candidates_by_id) < max_candidates:
+            try:
+                eng = _get_embedder()
+                space = eng.current_space()
+                if space is not None:
+                    q_vec = eng.embed_text(search_text)
+                    vec_rows = conn.execute(
+                        """
+                        SELECT * FROM statements
+                        WHERE statement_type = ? AND is_current = 1 AND verification_status <> 'REJECTED'
+                          AND embedding IS NOT NULL AND embedding_space_id = ?
+                        """,
+                        (statement_type, space.identity),
+                    ).fetchall()
+                    scored = []
+                    for r in vec_rows:
+                        if r["id"] in candidates_by_id:
+                            continue
+                        r_vec = blob_to_vector(r["embedding"])
+                        if r_vec is not None:
+                            scored.append((EmbeddingEngine.cosine_similarity(q_vec, r_vec), dict(r)))
+                    scored.sort(key=lambda item: item[0], reverse=True)
+                    for _, rec in scored[: max_candidates - len(candidates_by_id)]:
+                        candidates_by_id.setdefault(rec["id"], rec)
+            except Exception:
+                pass
+
+        # 4. Fallback if nothing matched
         if not candidates_by_id:
             fb_rows = conn.execute(
                 """
@@ -165,6 +194,34 @@ def _retrieve_decision_candidates(
                     if len(candidates_by_id) >= max_candidates:
                         break
                     candidates_by_id.setdefault(r["id"], dict(r))
+            except Exception:
+                pass
+
+        # 3. Stored vector candidates (catches cross-lingual / synonym duplicates with zero lexical overlap, #64)
+        if len(candidates_by_id) < max_candidates:
+            try:
+                eng = _get_embedder()
+                space = eng.current_space()
+                if space is not None:
+                    q_vec = eng.embed_text(search_text)
+                    vec_rows = conn.execute(
+                        """
+                        SELECT * FROM decisions
+                        WHERE UPPER(status) = ? AND verification_status <> 'REJECTED'
+                          AND embedding IS NOT NULL AND embedding_space_id = ?
+                        """,
+                        (clean_status, space.identity),
+                    ).fetchall()
+                    scored = []
+                    for r in vec_rows:
+                        if r["id"] in candidates_by_id:
+                            continue
+                        r_vec = blob_to_vector(r["embedding"])
+                        if r_vec is not None:
+                            scored.append((EmbeddingEngine.cosine_similarity(q_vec, r_vec), dict(r)))
+                    scored.sort(key=lambda item: item[0], reverse=True)
+                    for _, rec in scored[: max_candidates - len(candidates_by_id)]:
+                        candidates_by_id.setdefault(rec["id"], rec)
             except Exception:
                 pass
 

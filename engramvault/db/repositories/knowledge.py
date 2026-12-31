@@ -23,6 +23,12 @@ def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def _row_dict(row: sqlite3.Row) -> Dict[str, Any]:
+    d = dict(row)
+    d.pop("embedding", None)
+    return d
+
+
 class KnowledgeRepository:
     """Manages entities, epistemic statements, decisions, and timeline."""
 
@@ -72,9 +78,10 @@ class KnowledgeRepository:
         verified_at = (stmt.verified_at or _utc_now_iso()) if verification in TRUSTED_STATES else None
         verified_by = (stmt.verified_by or stmt.author) if verified_at else None
         sql = (
-            "INSERT INTO statements (id, entity_id, statement_type, subject, predicate, object, author, "
+            "INSERT INTO statements (id, entity_id, object_entity_id, statement_type, subject, predicate, object, author, "
             "confidence, source_message_id, source_conversation_id, valid_from, valid_until, is_current, "
-            "supersedes_id, notes, conflict_json, verification_status, verified_at, verified_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+            "supersedes_id, notes, conflict_json, verification_status, verified_at, verified_by, embedding, embedding_space_id) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
         )
         with self._get_connection() as conn:
             conn.execute("BEGIN IMMEDIATE")
@@ -85,13 +92,41 @@ class KnowledgeRepository:
                 if existing:
                     if verification not in TRUSTED_STATES or conn.execute("SELECT verification_status FROM statements WHERE id=?", (existing["id"],)).fetchone()[0] in TRUSTED_STATES:
                         return existing["id"]
+            obj_entity_id = stmt.object_entity_id
+            if obj_entity_id is None and stmt.object and len(stmt.object.strip()) >= 2:
+                ent_match = conn.execute(
+                    "SELECT id FROM entities WHERE normalized_name = ? LIMIT 1",
+                    (stmt.object.strip().lower(),),
+                ).fetchone()
+                if ent_match and ent_match["id"] != stmt.entity_id:
+                    obj_entity_id = ent_match["id"]
+            emb_blob = bytes(stmt.embedding) if stmt.embedding is not None else None
+            emb_space_id = stmt.embedding_space_id
+            space_obj = getattr(stmt.embedding, "space", None)
+            if emb_blob is None:
+                from engramvault.knowledge.embeddings import embed_knowledge_text, statement_embedding_text
+
+                auto_blob, auto_space = embed_knowledge_text(
+                    statement_embedding_text(stmt.subject, stmt.predicate, stmt.object, stmt.notes)
+                )
+                if auto_blob is not None and auto_space:
+                    emb_blob = bytes(auto_blob)
+                    emb_space_id = auto_space
+                    space_obj = getattr(auto_blob, "space", None)
+            if emb_blob is not None and emb_space_id and space_obj is not None:
+                import json as _json
+
+                conn.execute(
+                    "INSERT OR IGNORE INTO embedding_spaces(id, descriptor) VALUES (?, ?)",
+                    (emb_space_id, _json.dumps(space_obj.as_dict(), sort_keys=True)),
+                )
             conn.execute(
                 sql,
                 (
-                    stmt_id, stmt.entity_id, stmt.statement_type, stmt.subject, stmt.predicate, stmt.object,
+                    stmt_id, stmt.entity_id, obj_entity_id, stmt.statement_type, stmt.subject, stmt.predicate, stmt.object,
                     stmt.author, stmt.confidence, stmt.source_message_id, stmt.source_conversation_id,
                     stmt.valid_from, stmt.valid_until, stmt.is_current, stmt.supersedes_id, stmt.notes,
-                    stmt.conflict_json, verification, verified_at, verified_by,
+                    stmt.conflict_json, verification, verified_at, verified_by, emb_blob, emb_space_id,
                 ),
             )
             if verification in TRUSTED_STATES and stmt.statement_type == "FACT" and stmt.is_current:
@@ -111,6 +146,87 @@ class KnowledgeRepository:
             conn.execute("UPDATE statements SET is_current = 0, valid_until = ? WHERE id = ?", (valid_until, stmt_id))
             conn.commit()
 
+    def forget_statement(
+        self,
+        statement_id: Optional[str] = None,
+        subject: Optional[str] = None,
+        predicate: Optional[str] = None,
+        object_value: Optional[str] = None,
+        reason: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Non-destructively invalidates an active statement (attribute or graph edge) with safe disambiguation (#36)."""
+        sid = (statement_id or "").strip()
+        subj = (subject or "").strip()
+        pred = (predicate or "").strip()
+        obj = (object_value or "").strip()
+        if not sid and not (subj and pred):
+            raise ValueError("Specify either statement_id or both subject and predicate")
+
+        now_iso = _utc_now_iso()
+        with self._get_connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            if sid:
+                matches = [
+                    dict(r)
+                    for r in conn.execute(
+                        "SELECT id, subject, predicate, object, notes, is_current FROM statements WHERE id = ? AND is_current = 1",
+                        (sid,),
+                    ).fetchall()
+                ]
+            else:
+                sql = (
+                    "SELECT id, subject, predicate, object, notes, is_current FROM statements "
+                    "WHERE is_current = 1 AND verification_status <> 'REJECTED' "
+                    "AND LOWER(subject) = LOWER(?) AND LOWER(predicate) = LOWER(?)"
+                )
+                params: List[Any] = [subj, pred]
+                if obj:
+                    sql += " AND LOWER(object) = LOWER(?)"
+                    params.append(obj)
+                matches = [dict(r) for r in conn.execute(sql, params).fetchall()]
+
+            if not matches:
+                conn.commit()
+                return {"status": "not_found", "message": "No active matching statement found"}
+
+            if len(matches) > 1:
+                conn.commit()
+                return {
+                    "status": "ambiguous",
+                    "message": "Multiple active statements match; specify statement_id or object_value",
+                    "candidates": [
+                        {
+                            "id": m["id"],
+                            "subject": m["subject"],
+                            "predicate": m["predicate"],
+                            "object": m["object"],
+                        }
+                        for m in matches
+                    ],
+                }
+
+            target = matches[0]
+            existing_notes = (target.get("notes") or "").strip()
+            clean_reason = (reason or "").strip()
+            if clean_reason:
+                new_notes = f"{existing_notes} | Forgotten: {clean_reason}" if existing_notes else f"Forgotten: {clean_reason}"
+            else:
+                new_notes = existing_notes or None
+
+            conn.execute(
+                "UPDATE statements SET is_current = 0, valid_until = ?, notes = ? WHERE id = ?",
+                (now_iso, new_notes, target["id"]),
+            )
+            conn.commit()
+            return {
+                "status": "forgotten",
+                "id": target["id"],
+                "subject": target["subject"],
+                "predicate": target["predicate"],
+                "object": target["object"],
+                "valid_until": now_iso,
+            }
+
     def insert_decision(self, dec: DecisionRecord, deduplicate: bool = False) -> str:
         dec_id = dec.id or str(uuid.uuid4())
         verification = dec.verification_status or ("USER_CONFIRMED" if dec.author == "user" and not dec.source_conversation_id else "PENDING")
@@ -118,7 +234,8 @@ class KnowledgeRepository:
         verified_by = (dec.verified_by or dec.author) if verified_at else None
         sql = (
             "INSERT INTO decisions (id, topic, decision_text, status, decided_at, source_message_id, "
-            "source_conversation_id, author, verification_status, verified_at, verified_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+            "source_conversation_id, author, verification_status, verified_at, verified_by, embedding, embedding_space_id) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
         )
         with self._get_connection() as conn:
             conn.execute("BEGIN IMMEDIATE")
@@ -127,11 +244,32 @@ class KnowledgeRepository:
                     AND LOWER(topic)=LOWER(?) AND LOWER(decision_text)=LOWER(?) LIMIT 1""", (dec.status, dec.topic, dec.decision_text)).fetchone()
                 if existing:
                     return existing["id"]
+            emb_blob = bytes(dec.embedding) if dec.embedding is not None else None
+            emb_space_id = dec.embedding_space_id
+            space_obj = getattr(dec.embedding, "space", None)
+            if emb_blob is None:
+                from engramvault.knowledge.embeddings import decision_embedding_text, embed_knowledge_text
+
+                auto_blob, auto_space = embed_knowledge_text(
+                    decision_embedding_text(dec.topic, dec.decision_text)
+                )
+                if auto_blob is not None and auto_space:
+                    emb_blob = bytes(auto_blob)
+                    emb_space_id = auto_space
+                    space_obj = getattr(auto_blob, "space", None)
+            if emb_blob is not None and emb_space_id and space_obj is not None:
+                import json as _json
+
+                conn.execute(
+                    "INSERT OR IGNORE INTO embedding_spaces(id, descriptor) VALUES (?, ?)",
+                    (emb_space_id, _json.dumps(space_obj.as_dict(), sort_keys=True)),
+                )
             conn.execute(
                 sql,
                 (
                     dec_id, dec.topic, dec.decision_text, dec.status,
-                    dec.decided_at, dec.source_message_id, dec.source_conversation_id, dec.author, verification, verified_at, verified_by,
+                    dec.decided_at, dec.source_message_id, dec.source_conversation_id, dec.author,
+                    verification, verified_at, verified_by, emb_blob, emb_space_id,
                 ),
             )
             conn.commit()
@@ -209,7 +347,7 @@ class KnowledgeRepository:
                 query += " LIMIT ? OFFSET ?"
                 params.extend([int(limit), max(0, int(offset))])
 
-            return [dict(r) for r in conn.execute(query, params).fetchall()]
+            return [_row_dict(r) for r in conn.execute(query, params).fetchall()]
 
     def get_entities_with_statements(self, category: Optional[str] = None) -> List[Dict[str, Any]]:
         entities = self.get_entities(category=category)
@@ -229,7 +367,7 @@ class KnowledgeRepository:
             """
             stmts_by_ent: Dict[str, List[Dict[str, Any]]] = {}
             for row in conn.execute(sql, ent_ids).fetchall():
-                d = dict(row)
+                d = _row_dict(row)
                 stmts_by_ent.setdefault(d["entity_id"], []).append(d)
 
             for e in entities:
@@ -265,7 +403,7 @@ class KnowledgeRepository:
             if limit is not None:
                 sql += " LIMIT ? OFFSET ?"
                 params.extend([int(limit), int(offset)])
-            return [dict(r) for r in conn.execute(sql, params).fetchall()]
+            return [_row_dict(r) for r in conn.execute(sql, params).fetchall()]
 
     def get_timeline(
         self,
@@ -436,8 +574,8 @@ class KnowledgeRepository:
                 (conv_id,),
             )
             return {
-                "statements": [dict(r) for r in s_cur.fetchall()],
-                "decisions": [dict(r) for r in d_cur.fetchall()],
+                "statements": [_row_dict(r) for r in s_cur.fetchall()],
+                "decisions": [_row_dict(r) for r in d_cur.fetchall()],
             }
 
     def cleanup_heuristic_noise(self) -> Dict[str, int]:
