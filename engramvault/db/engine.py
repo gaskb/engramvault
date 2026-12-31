@@ -309,10 +309,37 @@ class Database:
     def cleanup_heuristic_noise(self) -> Dict[str, int]:
         return self._knowledge.cleanup_heuristic_noise()
 
+    def forget_statement(
+        self,
+        statement_id: Optional[str] = None,
+        subject: Optional[str] = None,
+        predicate: Optional[str] = None,
+        object_value: Optional[str] = None,
+        reason: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        return self._knowledge.forget_statement(
+            statement_id=statement_id,
+            subject=subject,
+            predicate=predicate,
+            object_value=object_value,
+            reason=reason,
+        )
+
     # --- Graph ---
 
-    def insert_relation(self, rel: RelationRecord) -> str:
-        return self._graph.insert_relation(rel)
+    def insert_relation(
+        self,
+        rel: RelationRecord,
+        verification_status: Optional[str] = None,
+        author: str = "user",
+        notes: Optional[str] = None,
+    ) -> str:
+        return self._graph.insert_relation(
+            rel,
+            verification_status=verification_status,
+            author=author,
+            notes=notes,
+        )
 
     def delete_relation(self, rel_id: str) -> bool:
         return self._graph.delete_relation(rel_id)
@@ -323,19 +350,45 @@ class Database:
         relation_type: Optional[str] = None,
         limit: int = 100,
         offset: int = 0,
+        include_historical: bool = False,
+        trusted_only: bool = False,
     ) -> List[Dict[str, Any]]:
         return self._graph.get_relations(
             entity_id=entity_id,
             relation_type=relation_type,
             limit=limit,
             offset=offset,
+            include_historical=include_historical,
+            trusted_only=trusted_only,
         )
 
-    def find_related_entities(self, entity_ids: List[str], limit: int = 50) -> List[Dict[str, Any]]:
-        return self._graph.find_related_entities(entity_ids=entity_ids, limit=limit)
+    def find_related_entities(
+        self,
+        entity_ids: List[str],
+        limit: int = 50,
+        include_historical: bool = False,
+        trusted_only: bool = False,
+    ) -> List[Dict[str, Any]]:
+        return self._graph.find_related_entities(
+            entity_ids=entity_ids,
+            limit=limit,
+            include_historical=include_historical,
+            trusted_only=trusted_only,
+        )
 
-    def get_entity_graph(self, entity_name_or_id: str, depth: int = 1) -> Dict[str, Any]:
-        return self._graph.get_entity_graph(entity_name_or_id=entity_name_or_id, depth=depth)
+    def get_entity_graph(
+        self,
+        entity_name_or_id: str,
+        depth: int = 1,
+        include_historical: bool = False,
+        trusted_only: bool = False,
+    ) -> Dict[str, Any]:
+        return self._graph.get_entity_graph(
+            entity_name_or_id=entity_name_or_id,
+            depth=depth,
+            include_historical=include_historical,
+            trusted_only=trusted_only,
+        )
 
     def merge_entities(self, source_id: str, target_id: str) -> Dict[str, Any]:
         return self._graph.merge_entities(source_id=source_id, target_id=target_id)

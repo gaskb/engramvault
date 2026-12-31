@@ -229,4 +229,37 @@ MCP_TOOLS_SCHEMA: List[Dict[str, Any]] = [
             "required": ["from_entity", "relation_type", "to_entity"],
         },
     },
+    {
+        "name": "memoria_forget_fact",
+        "description": (
+            "Invalida in modo non distruttivo (SCD Type 2: is_current=0, valid_until=now) un fatto o una relazione "
+            "del Knowledge Graph non più attuali (es. hardware venduto, servizio dismesso, cavo spostato). "
+            "Identifica il record tramite `statement_id` oppure `(subject, predicate)` con `object_value` opzionale."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "statement_id": {
+                    "type": "string",
+                    "description": "UUID dello statement/relazione da invalidare (opzionale se si forniscono subject e predicate).",
+                },
+                "subject": {
+                    "type": "string",
+                    "description": "Soggetto dello statement (es. 'Audient iD22', 'EngramVault').",
+                },
+                "predicate": {
+                    "type": "string",
+                    "description": "Predicato o tipo di relazione (es. 'owned_by_user', 'runs_on', 'connected_to').",
+                },
+                "object_value": {
+                    "type": "string",
+                    "description": "Valore oggetto opzionale per disambiguare match multipli.",
+                },
+                "reason": {
+                    "type": "string",
+                    "description": "Motivazione opzionale aggiunta alle note (es. 'Venduto', 'Migrato su VM 105').",
+                },
+            },
+        },
+    },
 ]

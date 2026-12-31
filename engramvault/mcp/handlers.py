@@ -77,7 +77,10 @@ def handle_mcp_tool_call(
             return _handle_get_entity_graph(arguments, db)
 
         if name == "memoria_remember_relation":
-            return _handle_remember_relation(arguments, db)
+            return _handle_remember_relation(arguments, db, trusted_write)
+
+        if name == "memoria_forget_fact":
+            return _handle_forget_fact(arguments, db)
 
         return {"isError": True, "content": [{"type": "text", "text": f"Tool MCP sconosciuto: `{name}`"}]}
     except ValidationError:
@@ -135,25 +138,62 @@ def _handle_get_entity_graph(arguments: Dict[str, Any], db: Database) -> Dict[st
     return {"content": [{"type": "text", "text": "\n".join(md_lines)}], "structuredContent": graph_data}
 
 
-def _handle_remember_relation(arguments: Dict[str, Any], db: Database) -> Dict[str, Any]:
+def _handle_remember_relation(arguments: Dict[str, Any], db: Database, trusted: bool = False) -> Dict[str, Any]:
     from_ent = str(arguments.get("from_entity", "")).strip()
     to_ent = str(arguments.get("to_entity", "")).strip()
     rel_type = str(arguments.get("relation_type", "relates_to")).strip()
     if not from_ent or not to_ent:
         return {"isError": True, "content": [{"type": "text", "text": "from_entity e to_entity sono obbligatori."}]}
 
-    f_cat = guess_category(from_ent)
-    t_cat = guess_category(to_ent)
+    f_cat = guess_category(from_ent, db=db)
+    t_cat = guess_category(to_ent, db=db)
     f_id = db.upsert_entity(from_ent, f_cat)
     t_id = db.upsert_entity(to_ent, t_cat)
+    state = "AUTHORIZED_AGENT" if trusted else "PENDING"
     rel_id = db.insert_relation(
-        RelationRecord(id=str(uuid.uuid4()), from_entity_id=f_id, to_entity_id=t_id, relation_type=rel_type)
+        RelationRecord(id=str(uuid.uuid4()), from_entity_id=f_id, to_entity_id=t_id, relation_type=rel_type),
+        verification_status=state,
+        author="agent",
     )
     return {
         "content": [
             {
                 "type": "text",
-                "text": f"✅ Relazione registrata in EngramVault (`id`: `{rel_id}`): **{from_ent}** (`{f_cat}`) $\\xrightarrow{{\\text{{{rel_type}}}}}$ **{to_ent}** (`{t_cat}`)",
+                "text": f"Relazione registrata in EngramVault (`id`: `{rel_id}`, verification: `{state}`): **{from_ent}** (`{f_cat}`) -> `{rel_type}` -> **{to_ent}** (`{t_cat}`).",
             }
-        ]
+        ],
+        "structuredContent": {
+            "status": "success",
+            "id": rel_id,
+            "from_entity": from_ent,
+            "relation_type": rel_type,
+            "to_entity": to_ent,
+            "verification_status": state,
+        },
+    }
+
+
+def _handle_forget_fact(arguments: Dict[str, Any], db: Database) -> Dict[str, Any]:
+    res = db.forget_statement(
+        statement_id=arguments.get("statement_id") or arguments.get("id"),
+        subject=arguments.get("subject"),
+        predicate=arguments.get("predicate"),
+        object_value=arguments.get("object_value") or arguments.get("object"),
+        reason=arguments.get("reason"),
+    )
+    if res["status"] == "not_found":
+        return {"isError": True, "content": [{"type": "text", "text": res["message"]}], "structuredContent": res}
+    if res["status"] == "ambiguous":
+        lines = [res["message"], ""]
+        for c in res["candidates"]:
+            lines.append(f"- `{c['id']}`: **{c['subject']}** `{c['predicate']}` = `{c['object']}`")
+        return {"isError": True, "content": [{"type": "text", "text": "\n".join(lines)}], "structuredContent": res}
+    return {
+        "content": [
+            {
+                "type": "text",
+                "text": f"Statement invalidato (`id`: `{res['id']}`, `valid_until`: `{res['valid_until']}`): **{res['subject']}** `{res['predicate']}` = `{res['object']}`.",
+            }
+        ],
+        "structuredContent": res,
     }

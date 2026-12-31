@@ -184,7 +184,7 @@ def test_migration_preserves_legacy_access_and_revocation(tmp_path):
         conn.execute("PRAGMA user_version=3")
     app = create_app(path)
     client = TestClient(app)
-    assert app.state.db.get_schema_version() == 4
+    assert app.state.db.get_schema_version() >= 4
     assert app.state.security_mgr.is_legacy_policy()
     assert client.get("/api/v1/agent/context").status_code == 401
     legacy_headers = {"Authorization": "Bearer legacy-existing-token"}

@@ -339,9 +339,10 @@ def test_issue_17_atomic_entity_merge_and_graph_preservation(tmp_path: Path):
     entities = db.get_entities()
     assert not any(e["id"] == id_source for e in entities)
 
-    # Verify both statements now belong to id_target and subject was canonicalized
+    # Verify both scalar statements now belong to id_target and subject was canonicalized
     target_stmts = db.get_statements(entity_id=id_target)
-    assert len(target_stmts) == 2
+    scalar_stmts = [s for s in target_stmts if s.get("object_entity_id") is None]
+    assert len(scalar_stmts) == 2
     assert all(s["subject"] == "Proxmox VE" for s in target_stmts)
 
     # Verify relations: both 'runs_on' and 'installed_on' exist on id_target, and zero self-loops exist

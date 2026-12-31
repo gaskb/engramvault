@@ -24,7 +24,17 @@ from engramvault.security.credentials import READ, WRITE
 
 
 def tool_scope(name: str) -> str:
-    return WRITE if name in {"memoria_remember_fact", "memoria_remember_decision", "memoria_remember_relation"} else READ
+    return (
+        WRITE
+        if name
+        in {
+            "memoria_remember_fact",
+            "memoria_remember_decision",
+            "memoria_remember_relation",
+            "memoria_forget_fact",
+        }
+        else READ
+    )
 
 DEFAULT_REMOTE_URL = (
     os.environ.get("ENGRAMVAULT_API_URL")

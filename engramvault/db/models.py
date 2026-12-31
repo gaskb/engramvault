@@ -64,6 +64,9 @@ class StatementRecord:
     verification_status: Optional[str] = None
     verified_at: Optional[str] = None
     verified_by: Optional[str] = None
+    object_entity_id: Optional[str] = None
+    embedding: Optional[bytes] = None
+    embedding_space_id: Optional[str] = None
 
 
 @dataclass
@@ -79,6 +82,8 @@ class DecisionRecord:
     verification_status: Optional[str] = None
     verified_at: Optional[str] = None
     verified_by: Optional[str] = None
+    embedding: Optional[bytes] = None
+    embedding_space_id: Optional[str] = None
 
 
 @dataclass

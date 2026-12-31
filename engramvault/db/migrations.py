@@ -195,6 +195,81 @@ def _m004_agent_credentials(conn: sqlite3.Connection) -> None:
     conn.execute("INSERT OR IGNORE INTO settings(key,value,updated_at) VALUES ('security_access_policy','legacy',CURRENT_TIMESTAMP)")
 
 
+def _m005_unify_relations_into_statements(conn: sqlite3.Connection) -> None:
+    """Issue #36: add object_entity_id to statements and migrate legacy relations as PENDING FACTs."""
+    stmt_cols = {row[1] for row in conn.execute("PRAGMA table_info(statements)")}
+    if "object_entity_id" not in stmt_cols:
+        conn.execute(
+            "ALTER TABLE statements ADD COLUMN object_entity_id TEXT REFERENCES entities(id) ON DELETE SET NULL"
+        )
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_stmt_obj_entity ON statements(object_entity_id)")
+
+    has_relations = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='relations'"
+    ).fetchone()
+    if not has_relations:
+        return
+
+    rows = conn.execute(
+        """
+        SELECT r.id, r.from_entity_id, r.to_entity_id, r.relation_type, r.source_message_id,
+               e1.name AS from_name, e2.name AS to_name,
+               m.conversation_id AS source_conversation_id, m.ts AS msg_ts
+        FROM relations r
+        JOIN entities e1 ON r.from_entity_id = e1.id
+        JOIN entities e2 ON r.to_entity_id = e2.id
+        LEFT JOIN messages m ON r.source_message_id = m.id
+        """
+    ).fetchall()
+
+    for r in rows:
+        rel_id, from_id, to_id, rel_type, src_msg_id, from_name, to_name, src_conv_id, msg_ts = r
+        exists = conn.execute(
+            """
+            SELECT 1 FROM statements
+            WHERE entity_id = ? AND object_entity_id = ? AND LOWER(predicate) = LOWER(?)
+              AND is_current = 1 AND verification_status <> 'REJECTED'
+            LIMIT 1
+            """,
+            (from_id, to_id, rel_type),
+        ).fetchone()
+        if exists:
+            continue
+        conn.execute(
+            """
+            INSERT OR IGNORE INTO statements (
+                id, entity_id, object_entity_id, statement_type, subject, predicate, object,
+                author, confidence, source_message_id, source_conversation_id,
+                valid_from, valid_until, is_current, supersedes_id, notes, conflict_json,
+                verification_status, verified_at, verified_by
+            ) VALUES (
+                ?, ?, ?, 'FACT', ?, ?, ?,
+                'assistant', 1.0, ?, ?,
+                COALESCE(?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now')), NULL, 1, NULL,
+                'Migrated from legacy relations table', NULL,
+                'PENDING', NULL, NULL
+            )
+            """,
+            (rel_id, from_id, to_id, from_name, rel_type, to_name, src_msg_id, src_conv_id, msg_ts),
+        )
+    conn.execute("DELETE FROM relations")
+
+
+def _m006_knowledge_layer_embeddings(conn: sqlite3.Connection) -> None:
+    """Issue #64: persist FastEmbed vectors and embedding_space_id on statements and decisions."""
+    for table in ("statements", "decisions"):
+        cols = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
+        if "embedding" not in cols:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN embedding BLOB")
+        if "embedding_space_id" not in cols:
+            conn.execute(
+                f"ALTER TABLE {table} ADD COLUMN embedding_space_id TEXT REFERENCES embedding_spaces(id)"
+            )
+        conn.execute(
+            f"CREATE INDEX IF NOT EXISTS idx_{table}_embedding_space ON {table}(embedding_space_id)"
+        )
+
+
 MIGRATIONS: List[Migration] = [
     Migration(
         version=1,
@@ -204,6 +279,8 @@ MIGRATIONS: List[Migration] = [
     Migration(2, "knowledge_verification", _m002_knowledge_verification),
     Migration(3, "embedding_spaces_and_reindex", _m003_embedding_spaces),
     Migration(4, "scoped_agent_credentials", _m004_agent_credentials),
+    Migration(5, "unify_relations_into_statements", _m005_unify_relations_into_statements),
+    Migration(6, "knowledge_layer_embeddings", _m006_knowledge_layer_embeddings),
 ]
 
 LATEST_SCHEMA_VERSION: int = MIGRATIONS[-1].version if MIGRATIONS else 0

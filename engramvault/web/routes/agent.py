@@ -66,6 +66,14 @@ class AgentRelationRequest(BaseModel):
     to_entity: str = Field(..., max_length=512)
 
 
+class AgentForgetRequest(BaseModel):
+    statement_id: Optional[str] = Field(default=None, max_length=128)
+    subject: Optional[str] = Field(default=None, max_length=512)
+    predicate: Optional[str] = Field(default=None, max_length=256)
+    object_value: Optional[str] = Field(default=None, max_length=4000)
+    reason: Optional[str] = Field(default=None, max_length=1000)
+
+
 def build_agent_router(db: Database, planner: QueryPlanner) -> APIRouter:  # noqa: C901 (FastAPI router factory)
     router = APIRouter()
 
@@ -198,36 +206,58 @@ def build_agent_router(db: Database, planner: QueryPlanner) -> APIRouter:  # noq
         return await asyncio.to_thread(planner.route_query, payload.query, mode=payload.mode, lang=payload.lang)
 
     @router.get("/api/v1/agent/graph/{entity}", dependencies=[Depends(require_agent_auth)])
-    async def agent_get_graph(entity: str, depth: int = 1):
-        res = await asyncio.to_thread(db.get_entity_graph, entity, depth=depth)
+    async def agent_get_graph(entity: str, depth: int = 1, include_historical: bool = False):
+        res = await asyncio.to_thread(
+            db.get_entity_graph, entity, depth=depth, include_historical=include_historical
+        )
         if not res.get("root"):
             raise HTTPException(status_code=404, detail=f"Entità '{entity}' non trovata nel Knowledge Graph.")
         return res
 
+    @router.post("/api/v1/agent/forget", dependencies=[Depends(require_agent_write)])
+    def agent_forget(payload: AgentForgetRequest):
+        try:
+            res = db.forget_statement(
+                statement_id=payload.statement_id,
+                subject=payload.subject,
+                predicate=payload.predicate,
+                object_value=payload.object_value,
+                reason=payload.reason,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        if res["status"] == "not_found":
+            raise HTTPException(status_code=404, detail=res["message"])
+        if res["status"] == "ambiguous":
+            return JSONResponse(status_code=409, content=res)
+        return res
+
     @router.post("/api/v1/agent/relation", dependencies=[Depends(require_agent_write)])
-    async def agent_create_relation(payload: AgentRelationRequest):
+    async def agent_create_relation(payload: AgentRelationRequest, request: Request):
         from_ent = payload.from_entity.strip()
         to_ent = payload.to_entity.strip()
         if not from_ent or not to_ent or from_ent.lower() == to_ent.lower():
             raise HTTPException(status_code=400, detail="from_entity e to_entity devono essere entità distinte e non vuote")
-        f_cat = guess_category(from_ent)
-        t_cat = guess_category(to_ent)
+        f_cat = guess_category(from_ent, db=db)
+        t_cat = guess_category(to_ent, db=db)
         f_id = db.upsert_entity(from_ent, f_cat)
         t_id = db.upsert_entity(to_ent, t_cat)
         from engramvault.db.models import RelationRecord
+        state = "AUTHORIZED_AGENT" if trusted_write_authorized(request) else "PENDING"
         rel_rec = RelationRecord(
             id=str(uuid.uuid4()),
             from_entity_id=f_id,
             to_entity_id=t_id,
             relation_type=payload.relation_type.strip(),
         )
-        rel_id = db.insert_relation(rel_rec)
+        rel_id = db.insert_relation(rel_rec, verification_status=state, author="agent")
         return {
             "status": "success",
             "id": rel_id,
             "from_entity": from_ent,
             "relation_type": payload.relation_type,
             "to_entity": to_ent,
+            "verification_status": state,
         }
 
     @router.get("/mcp", dependencies=[Depends(require_mcp_auth)])

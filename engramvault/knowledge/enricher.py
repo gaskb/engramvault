@@ -493,7 +493,7 @@ class KnowledgeEnricher:
                 relation_type=rel_type,
                 source_message_id=src_msg_id,
             )
-            self.db.insert_relation(rel_rec)
+            self.db.insert_relation(rel_rec, verification_status="PENDING", author="assistant")
             self.status["new_relations"] = self.status.get("new_relations", 0) + 1
             count += 1
         return count
