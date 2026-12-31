@@ -13,11 +13,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt ./
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir --no-compile setuptools -r requirements.txt
 
 COPY pyproject.toml README.md ./
 COPY engramvault/ ./engramvault/
-RUN pip install --no-cache-dir .
+RUN pip install --no-cache-dir --no-build-isolation --no-deps --no-compile .
 
 RUN groupadd -g 1000 appuser \
     && useradd -u 1000 -g 1000 -m -s /bin/sh appuser \
