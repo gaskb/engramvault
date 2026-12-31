@@ -99,27 +99,6 @@ class ContextRepository:
         self._knowledge = knowledge
         self._search = search
 
-    def _backfill_facts(
-        self,
-        raw_facts: List[Dict[str, Any]],
-        clean_cats: Optional[set[str]],
-        max_facts: int,
-    ) -> List[Dict[str, Any]]:
-        if len(raw_facts) >= max_facts:
-            return raw_facts[:max_facts]
-        all_facts = self._knowledge.get_statements(
-            trusted_only=True,
-            categories=list(clean_cats) if clean_cats else None,
-            limit=max_facts * 2,
-        )
-        seen_ids = {f["id"] for f in raw_facts}
-        for f in all_facts:
-            if f["id"] not in seen_ids:
-                raw_facts.append(f)
-                if len(raw_facts) >= max_facts:
-                    break
-        return raw_facts[:max_facts]
-
     def _collect_active_decisions(
         self,
         clean_cats: Optional[set[str]],
@@ -142,17 +121,13 @@ class ContextRepository:
         ]
         if clean_cats:
             raw_facts = [f for f in raw_facts if (f.get("entity_category") or "general").lower() in clean_cats]
-        facts = self._backfill_facts(raw_facts, clean_cats, max_facts)
+        facts = raw_facts[:max_facts]
 
         raw_decisions = [
             d for d in k_res.get("decisions", [])
             if is_verified(d) and d.get("status") in ("ADOPTED", "EVALUATING")
         ]
-        active_decisions = (
-            raw_decisions[:max_decisions]
-            if raw_decisions
-            else self._collect_active_decisions(clean_cats, max_decisions)
-        )
+        active_decisions = _filter_decisions_by_categories(raw_decisions, clean_cats)[:max_decisions]
         return facts, active_decisions
 
     def build_agent_context(
