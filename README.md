@@ -1,20 +1,22 @@
-# EngramVault — AI Memory Vault (`engramvault.net` · `engramvault.dev`) — v2.26.0
+# EngramVault — AI Memory Vault (`engramvault.net` · `engramvault.dev`) — v2.27.0
 
 > **Self-hosted, local-first AI Conversation Vault, Epistemic Knowledge Graph (`FACT` / `CLAIM` / `DECISION`), Hybrid Search Engine, and Native MCP Server for AI Agents.**
 >
 > *Un punto centralizzato, leggero e intelligente per memorizzare, indicizzare e distillare conoscenza da migliaia di conversazioni con diverse AI (ChatGPT, Claude, Claude Code, Google Antigravity, Gemini, OpenWebUI/Ollama, Markdown).*
 
-[![Version](https://img.shields.io/badge/EngramVault-v2.26.0-emerald.svg)](https://engramvault.net)
+[![Version](https://img.shields.io/badge/EngramVault-v2.27.0-emerald.svg)](https://engramvault.net)
 [![REST API](https://img.shields.io/badge/REST_API-v1-teal.svg)](#agent-api--mcp-server)
 [![MCP Ready](https://img.shields.io/badge/MCP-2.0-indigo.svg)](#agent-api--mcp-server)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![CI](https://github.com/gaskb/engramvault/actions/workflows/ci.yml/badge.svg)](https://github.com/gaskb/engramvault/actions)
 
-**English** · [🇮🇹 Italiano](README.it.md) · [📜 Full Changelog (v2.0.0 → v2.26.0)](CHANGELOG.md)
+**English** · [🇮🇹 Italiano](README.it.md) · [📜 Full Changelog (v2.0.0 → v2.27.0)](CHANGELOG.md)
 
 ---
 
-## ✨ What's New (`v2.16` → `v2.26`)
+## ✨ What's New (`v2.16` → `v2.27`)
+
+- **Unified Knowledge Graph & Semantic Knowledge Layer (`v2.27`, #36, #64)**: Relations are now unified inside `statements` (`object_entity_id`) with full verification and SCD Type 2 history, paired with `memoria_forget_fact` / `POST /api/v1/agent/forget` for non-destructive invalidation; `statements` and `decisions` now store FastEmbed vectors for hybrid FTS5 + Vector (RRF) retrieval, cross-lingual dedup, and reindex backfill.
 
 - **Semantic Hygiene & Selective Extraction (`v2.26`, #61–#63, #65)**: Query-scoped `/context` no longer backfills unrelated facts/decisions; heuristic regex extraction is skipped when an LLM is configured and defaults to `PENDING` offline; hardcoded legacy audio/personal assumptions were moved out of core defaults into `examples/taxonomy.homelab-audio.json`; and LLM `CLAIM` extraction enforces strict entity-grounding and anti-banality filtering.
 

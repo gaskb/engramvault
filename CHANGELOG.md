@@ -4,6 +4,20 @@ All notable changes to **EngramVault** from `v2.0.0` onwards are documented in t
 
 ---
 
+## [v2.27.0] — 2026-12-31
+### Added
+- Unified Knowledge Graph relations directly into `statements` via `object_entity_id` (SQLite migration v5), giving graph edges full `verification_status`, SCD Type 2 temporal history, and conflict/review support while migrating legacy `relations` rows safely as `PENDING` (#36).
+- Non-destructive invalidation tool `memoria_forget_fact` and REST endpoint `POST /api/v1/agent/forget` with safe multi-match disambiguation and non-destructive `notes` appending (#36).
+- Persisted FastEmbed vectors (`embedding`, `embedding_space_id`) on `statements` and `decisions` (SQLite migration v6), enabling hybrid FTS5 + Vector (RRF) Knowledge Layer search, vector-backed cross-lingual semantic deduplication, and automatic reindex backfill (#64).
+### Performance
+- Optimized `Dockerfile` multi-arch builds with `--no-compile`, pre-installed `setuptools`, and `--no-build-isolation --no-deps --no-compile`.
+
+### Italiano
+- Unificate le relazioni del Knowledge Graph dentro `statements` tramite `object_entity_id` (migrazione SQLite v5): gli archi del grafo ereditano `verification_status`, storico temporale SCD Type 2 e Review Queue, con migrazione sicura delle vecchie righe `relations` in stato `PENDING` (#36).
+- Aggiunto tool MCP `memoria_forget_fact` ed endpoint REST `POST /api/v1/agent/forget` per l'invalidazione non distruttiva (`is_current=0`, `valid_until=now`) con disambiguazione sicura su match multipli (#36).
+- Vettori FastEmbed salvati su `statements` e `decisions` (migrazione SQLite v6) con ricerca ibrida FTS5 + Vettori (RRF) sul Knowledge Layer, deduplica semantica vettoriale (sinonimi e IT/EN) e backfill integrato nel reindex (#64).
+- Ottimizzato il `Dockerfile` per build multi-arch più rapide (`--no-build-isolation --no-deps --no-compile`).
+
 ## [v2.26.0] — 2026-12-31
 ### Fixed
 - Stopped backfilling unrelated facts and decisions in `build_agent_context` when `query` is provided, keeping query-scoped agent context focused (#63).

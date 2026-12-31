@@ -1,20 +1,22 @@
-# EngramVault — AI Memory Vault (`engramvault.net` · `engramvault.dev`) — v2.26.0
+# EngramVault — AI Memory Vault (`engramvault.net` · `engramvault.dev`) — v2.27.0
 
 > **Vault personale e self-hosted per conversazioni AI, Knowledge Graph epistemico (`FACT` / `CLAIM` / `DECISION`), Motore di ricerca ibrida e Server MCP nativo per Agenti AI.**
 >
 > *Un punto centralizzato, leggero e intelligente per memorizzare, indicizzare e distillare conoscenza da migliaia di conversazioni con diverse AI (ChatGPT, Claude, Claude Code, Google Antigravity, Gemini, OpenWebUI/Ollama, Markdown).*
 
-[![Versione](https://img.shields.io/badge/EngramVault-v2.26.0-emerald.svg)](https://engramvault.net)
+[![Versione](https://img.shields.io/badge/EngramVault-v2.27.0-emerald.svg)](https://engramvault.net)
 [![REST API](https://img.shields.io/badge/REST_API-v1-teal.svg)](#agent-api--server-mcp-nativo)
 [![MCP Ready](https://img.shields.io/badge/MCP-2.0-indigo.svg)](#agent-api--server-mcp-nativo)
 [![Licenza: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![CI](https://github.com/gaskb/engramvault/actions/workflows/ci.yml/badge.svg)](https://github.com/gaskb/engramvault/actions)
 
-[🇬🇧 English](README.md) · **Italiano** · [📜 Changelog Completo (v2.0.0 → v2.26.0)](CHANGELOG.md)
+[🇬🇧 English](README.md) · **Italiano** · [📜 Changelog Completo (v2.0.0 → v2.27.0)](CHANGELOG.md)
 
 ---
 
-## ✨ Novità Recenti (`v2.16` → `v2.26`)
+## ✨ Novità Recenti (`v2.16` → `v2.27`)
+
+- **Grafo Unificato & Ricerca Semantica sul Knowledge Layer (`v2.27`, #36, #64)**: Le relazioni sono ora unificate dentro `statements` (`object_entity_id`) con verifica e storico SCD Type 2 completi, insieme a `memoria_forget_fact` / `POST /api/v1/agent/forget` per l'invalidazione non distruttiva; `statements` e `decisions` salvano ora vettori FastEmbed per ricerca ibrida FTS5 + Vettori (RRF), deduplica semantica IT/EN e backfill in reindex.
 
 - **Igiene Semantica & Estrazione Selettiva (`v2.26`, #61–#63, #65)**: `/context` con `query` restituisce solo fatti/decisioni pertinenti senza backfill casuale; le regex di estrazione sono disattivate quando c'è un LLM configurato e finiscono sempre in `PENDING` offline; rimossi i residui cablati audio/personali dal codice core (spostati in `examples/taxonomy.homelab-audio.json`); estrazione `CLAIM` resa selettiva con filtro entity-grounding anti-banalità.
 
