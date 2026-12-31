@@ -175,7 +175,7 @@ def guess_category(
 
 
 def split_items(item_list_str: str) -> List[str]:
-    """Splits strings like 'TDK SA-X, Maxell XLII e Sony HF' into validated individual items."""
+    """Splits strings like 'ThinkPad T14, Mac Mini e Proxmox' into validated individual items."""
     normalized = re.sub(r"\s+(?:e|ed)\s+", ", ", item_list_str)
     raw_tokens = [t.strip() for t in normalized.split(",") if t.strip()]
     cleaned = []
@@ -189,7 +189,7 @@ def split_items(item_list_str: str) -> List[str]:
 
 
 class KnowledgeExtractor:
-    def __init__(self, db: Database, jev: Optional[Any] = None, trusted_source: bool = True):
+    def __init__(self, db: Database, jev: Optional[Any] = None, trusted_source: bool = False):
         self.db = db
         self.jev = jev
         self.trusted_source = trusted_source
@@ -217,8 +217,6 @@ class KnowledgeExtractor:
 
             if role == "user":
                 self._collect_user_facts_and_decisions(text, ts, msg_id, conv_id, pending_candidates)
-            elif role == "assistant":
-                self._collect_assistant_claims(text, ts, msg_id, conv_id, pending_candidates)
 
         if not pending_candidates:
             return
@@ -341,9 +339,9 @@ class KnowledgeExtractor:
         conv_id: str,
         out: List[Dict[str, Any]],
     ):
-        # 1. Ownership: positive lists (e.g. "Ho queste audiocassette: TDK SA-X, Maxell XLII e Sony HF.")
+        # 1. Ownership: positive colon-delimited lists (e.g. "Ho questi dispositivi: Item A, Item B e Item C.")
         match_lists = re.search(
-            r"\b(?:ho queste audiocassette|possiedo le seguenti audiocassette|ho questi nastri)[:\s]+([^.]+)",
+            r"\b(?:ho quest[eio]|possiedo (?:i|le) seguenti)\s+[A-Za-zÀ-ÿ0-9\s]{2,30}?:\s*([^.]+)",
             text,
             re.IGNORECASE,
         )
@@ -457,40 +455,3 @@ class KnowledgeExtractor:
                         "conv_id": conv_id,
                     }
                 )
-
-    def _collect_assistant_claims(
-        self,
-        text: str,
-        ts: str,
-        msg_id: str,
-        conv_id: str,
-        out: List[Dict[str, Any]],
-    ):
-        claim_patterns = [
-            (
-                r"\b(TDK\s+[A-Za-z0-9\-]+|Maxell\s+[A-Za-z0-9\-]+|Sony\s+[A-Za-z0-9\-]+)\b.*?(\b(?:adatta|ottima|ideale|migliore|consigliata|saturazione|headroom|distorsione|normale|cromo)\b[^\.\n]+)",
-                "suitable_for",
-            ),
-            (
-                r"\b(Zen\s+Go|Audient\s+iD\d+|Nakamichi\s+[A-Za-z0-9\-]+)\b.*?(\b(?:convertitori|preamplificatori|affidabilità|driver|testine|bias)\b[^\.\n]+)",
-                "hardware_quality",
-            ),
-        ]
-
-        for pat_str, pred in claim_patterns:
-            matches = re.finditer(pat_str, text, re.IGNORECASE)
-            for m in matches:
-                subject = m.group(1).strip()
-                claim_obj = m.group(2).strip()
-                if is_valid_entity_candidate(subject):
-                    out.append(
-                        {
-                            "kind": "CLAIM",
-                            "subject": subject,
-                            "predicate": pred,
-                            "object": claim_obj,
-                            "ts": ts,
-                            "msg_id": msg_id,
-                            "conv_id": conv_id,
-                        }
-                    )

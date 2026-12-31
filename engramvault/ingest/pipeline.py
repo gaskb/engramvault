@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 from typing import Any, Dict, Optional
 
@@ -6,6 +7,18 @@ from engramvault.db.engine import Database
 from engramvault.knowledge.extractor import KnowledgeExtractor
 from engramvault.search.embeddings import EmbeddingEngine
 from engramvault.seed.seed_data import chunk_text
+
+
+def _has_explicit_llm_configured(db: Database) -> bool:
+    """Returns True only when an LLM provider has been explicitly configured in DB or env."""
+    from engramvault.settings.manager import SettingsManager
+
+    active_prov = (db.get_setting("active_provider") or "").strip()
+    env_key = (os.getenv("ENGRAMVAULT_LLM_API_KEY") or os.getenv("MEMORIA_LLM_API_KEY") or "").strip()
+    env_prov = (os.getenv("ENGRAMVAULT_LLM_PROVIDER") or os.getenv("MEMORIA_LLM_PROVIDER") or "").strip()
+    if not active_prov and not env_prov and (not env_key or env_key == "dummy"):
+        return False
+    return SettingsManager(db).get_llm_client().is_configured()
 
 
 def ingest_source(
@@ -34,7 +47,12 @@ def ingest_source(
         raise ValueError(f"Nessuna conversazione valida trovata in '{p.name}'. Formato non riconosciuto o corrotto.")
 
     embedder = embedder or EmbeddingEngine()
-    extractor = extractor or KnowledgeExtractor(db)
+    use_heuristics = True
+    if extractor is None:
+        if _has_explicit_llm_configured(db):
+            use_heuristics = False
+        else:
+            extractor = KnowledgeExtractor(db, trusted_source=False)
 
     imported = 0
     updated = 0
@@ -66,7 +84,7 @@ def ingest_source(
             upd_info = db.update_conversation_with_chunks(conv_id, conv, chunk_payloads, append_only=append_only)
             prev_msg_count = upd_info.get("previous_message_count", 0)
             conv_record = db.get_conversation(conv_id)
-            if conv_record:
+            if conv_record and use_heuristics and extractor is not None:
                 extractor.extract_from_conversation(
                     conv,
                     conv_id,
@@ -77,7 +95,7 @@ def ingest_source(
         else:
             conv_id = db.insert_conversation_with_chunks(conv, chunk_payloads)
             conv_record = db.get_conversation(conv_id)
-            if conv_record:
+            if conv_record and use_heuristics and extractor is not None:
                 extractor.extract_from_conversation(conv, conv_id, conv_record["messages"])
             imported += 1
 

@@ -2,6 +2,7 @@ from pathlib import Path
 
 from engramvault.adapters.base import NormalizedConversation, NormalizedMessage
 from engramvault.db.engine import Database
+from engramvault.knowledge.enricher import KnowledgeEnricher
 from engramvault.knowledge.extractor import KnowledgeExtractor
 
 
@@ -9,10 +10,10 @@ def test_fact_vs_claim_separation(tmp_path: Path):
     db = Database(tmp_path / "test_k.db")
     extractor = KnowledgeExtractor(db)
 
-    # Conversation 1: User states fact, AI makes claim
+    # Conversation 1: User states fact, AI makes specialist claim (ingested via LLM enricher)
     c1 = NormalizedConversation(
         assistant="chatgpt",
-        title="Audio setup",
+        title="Hardware setup",
         date="2024-01-10T12:00:00Z",
         external_ref="c1",
         messages=[
@@ -28,6 +29,23 @@ def test_fact_vs_claim_separation(tmp_path: Path):
     c_rec = db.get_conversation(conv_id)
     extractor.extract_from_conversation(c1, conv_id, c_rec["messages"])
 
+    enricher = KnowledgeEnricher(db, delay_between_calls=0.0)
+    enricher._ingest_llm_claims(
+        {
+            "claims": [
+                {
+                    "subject": "Audient iD22",
+                    "predicate": "hardware_quality",
+                    "object": "preamplificatori classe A e convertitori Burr-Brown",
+                }
+            ]
+        },
+        {"audient id22": "hardware_pc"},
+        c_rec,
+        conv_id,
+        "test-llm",
+    )
+
     facts = db.get_statements(statement_type="FACT")
     claims = db.get_statements(statement_type="CLAIM")
 
@@ -41,7 +59,7 @@ def test_fact_vs_claim_separation(tmp_path: Path):
 
 def test_temporal_state_and_decisions(tmp_path: Path):
     db = Database(tmp_path / "test_k.db")
-    extractor = KnowledgeExtractor(db)
+    extractor = KnowledgeExtractor(db, trusted_source=True)
 
     # In 2024, user buys/owns iD22
     c1 = NormalizedConversation(

@@ -14,6 +14,41 @@ from engramvault.llm.jev import JevSystemOneEngine
 
 logger = logging.getLogger("engramvault.enricher")
 
+_GENERIC_CLAIM_SUBJECTS = frozenset({
+    "ai", "llm", "python", "javascript", "typescript", "java", "go", "rust", "bash", "shell",
+    "docker", "linux", "windows", "macos", "ubuntu", "debian", "git", "github", "gitlab",
+    "sql", "sqlite", "postgres", "postgresql", "mysql", "redis", "database", "db",
+    "http", "https", "api", "rest", "json", "yaml", "html", "css", "web", "cloud",
+    "server", "network", "rete", "security", "sicurezza", "backup", "storage", "ram", "cpu", "gpu",
+    "software", "hardware", "code", "codice", "audio", "video", "music", "musica",
+    "general", "user", "utente", "system", "sistema", "project", "progetto", "homelab",
+})
+
+_BANAL_CLAIM_PREFIXES = (
+    "è un linguaggio", "is a programming language", "è un sistema operativo", "is an operating system",
+    "è un database", "is a database", "è uno strumento", "is a tool", "usa container", "uses containers",
+    "fai backup", "make backups", "è importante", "is important",
+)
+
+
+def is_valid_claim_candidate(subject: str, object_value: str) -> bool:
+    """Deterministic entity-grounding guard rejecting generic or encyclopedic AI claims (#62)."""
+    clean_subj = (subject or "").strip()
+    clean_obj = (object_value or "").strip()
+    if len(clean_subj) < 3 or len(clean_obj) < 12:
+        return False
+    low_subj = clean_subj.casefold()
+    if low_subj in _GENERIC_CLAIM_SUBJECTS:
+        return False
+    # Reject single generic lowercase words without digits/punctuation (e.g. "containers", "routing")
+    if " " not in clean_subj and not any(ch.isdigit() or ch in "-._/" for ch in clean_subj):
+        if clean_subj.islower():
+            return False
+    low_obj = clean_obj.casefold()
+    if any(low_obj.startswith(pref) for pref in _BANAL_CLAIM_PREFIXES):
+        return False
+    return True
+
 
 class FatalLLMError(RuntimeError):
     """Raised when the configured LLM returns a fatal billing or auth error (401/402/403)."""
@@ -166,7 +201,7 @@ class KnowledgeEnricher:
         self.db = db
         self._custom_llm = llm
         self.delay_between_calls = delay_between_calls
-        self.extractor = KnowledgeExtractor(db)
+        self.extractor = KnowledgeExtractor(db, trusted_source=False)
         self.jev = jev or JevSystemOneEngine(db=db)
         self.is_running = False
         self._thread: Optional[threading.Thread] = None
@@ -226,32 +261,30 @@ class KnowledgeEnricher:
 
         known_cats = self.db.get_entity_categories()
         fallback_cats = [
-            "audiocassette", "audio_interface", "hardware_deck", "audio_pro_studio",
-            "ham_radio", "homelab_infra", "hardware_pc", "software", "project",
-            "cooking", "personal_life", "general"
+            "homelab_infra", "hardware_pc", "software", "project", "personal_life", "general"
         ]
         merged_cats = list(dict.fromkeys(known_cats + fallback_cats))
         cats_hint = ", ".join(merged_cats[:25])
 
         system_prompt = (
-            "Sei un estrattore di conoscenza per la memoria personale di uno sviluppatore e appassionato tech.\n"
+            "Sei un estrattore di conoscenza per la memoria personale di uno sviluppatore.\n"
             "Analizza il dialogo ed estrai SOLO informazioni certe e concrete in JSON con questo schema:\n"
             "{\n"
             "  \"entities\": [{\"name\": \"...\", \"category\": \"<categoria>\"}],\n"
-            "  \"facts\": [{\"subject\": \"...\", \"predicate\": \"owned_by_user|uses|preference\", \"object\": \"...\", \"notes\": \"...\"}],\n"
-            "  \"claims\": [{\"subject\": \"...\", \"predicate\": \"suitable_for|hardware_quality|feature\", \"object\": \"...\"}],\n"
+            "  \"facts\": [{\"subject\": \"...\", \"predicate\": \"owned_by_user|uses|configured_with|preference|...\", \"object\": \"...\", \"notes\": \"...\"}],\n"
+            "  \"claims\": [{\"subject\": \"...\", \"predicate\": \"suitable_for|hardware_quality|compatibility|quirk|limit\", \"object\": \"...\"}],\n"
             "  \"decisions\": [{\"topic\": \"...\", \"decision\": \"...\", \"status\": \"ADOPTED|EVALUATING|ABANDONED\"}],\n"
             "  \"relations\": [{\"from_entity\": \"...\", \"relation\": \"connected_to|runs_on|part_of|depends_on|compatible_with|subproject_of|uses|created_by\", \"to_entity\": \"...\"}]\n"
             "}\n"
             "Regole di categorizzazione entità (Open-World Dynamic Taxonomy):\n"
             f"- Categorie esistenti consigliate: {cats_hint}.\n"
             "- Se un'entità appartiene chiaramente a una di queste categorie, riusala.\n"
-            "- Se appartiene a un nuovo dominio specialistico (es. 'fotografia', 'giardinaggio', 'domotica'), crea una nuova categoria sintetica in snake_case (tutto minuscolo, senza spazi).\n"
+            "- Se appartiene a un nuovo dominio specialistico (es. 'fotografia', 'audio_pro_studio', 'domotica'), crea una nuova categoria sintetica in snake_case (tutto minuscolo, senza spazi).\n"
             "- Usa 'general' solo come ultima risorsa per concetti generici o astratti.\n"
             "Regole tassative sui contenuti:\n"
-            "1. 'facts': SOLO ciò che l'utente dichiara esplicitamente di possedere, usare o fare.\n"
-            "2. 'claims': affermazioni o pareri tecnici formulati dall'AI.\n"
-            "3. 'relations': SOLO relazioni logiche o fisiche dirette tra due entità concrete (es. apparato -> antenna, app -> container/db).\n"
+            "1. 'facts': SOLO ciò che l'utente dichiara esplicitamente di possedere, usare, configurare o fare.\n"
+            "2. 'claims': SOLO informazioni tecniche specialistiche, comparative o operative NON ovvie legate a un modello, dispositivo o strumento concreto (es. limiti hardware, quirk di configurazione, compatibilità specifica, comportamento comparativo). IGNORA definizioni enciclopediche, spiegazioni introduttive o consigli generici (es. 'Docker usa container', 'Python è un linguaggio interpretato', 'fai backup regolari'). Se non ci sono claim specialistici concreti, restituisci `\"claims\": []`.\n"
+            "3. 'relations': SOLO relazioni logiche o fisiche dirette tra due entità concrete (es. dispositivo -> host, app -> container/db).\n"
             "4. Rispondi ESCLUSIVAMENTE con il blocco JSON valido, senza testo introduttivo."
         )
 
@@ -354,7 +387,7 @@ class KnowledgeEnricher:
                 continue
             subj = _clean_str(c.get("subject"))
             obj = _clean_str(c.get("object"))
-            if not subj or not obj:
+            if not subj or not obj or not is_valid_claim_candidate(subj, obj):
                 continue
             pred = _clean_str(c.get("predicate"), "technical_claim")
             cat = entity_cats.get(subj.strip().lower()) or guess_category(subj, db=self.db)
@@ -384,7 +417,7 @@ class KnowledgeEnricher:
                 notes=f"Claim tecnico estratto da {model_name}",
                 conflict_json=conflict_json,
             )
-            self.db.insert_statement(stmt)
+            self.db.insert_statement(stmt, deduplicate=True)
             count += 1
         return count
 
@@ -513,8 +546,10 @@ class KnowledgeEnricher:
                 + self._ingest_llm_decisions(parsed, conv_record, conv_id)
                 + self._ingest_llm_relations(parsed, entity_cats, conv_record)
             )
-        else:
+        elif not self.llm.is_configured():
             extracted_count = self._ingest_heuristic_fallback(conv_record, conv_id)
+        else:
+            extracted_count = 0
 
         self.db.mark_conversation_enriched(conv_id, model_name, extracted_count)
         self.status["processed"] += 1
