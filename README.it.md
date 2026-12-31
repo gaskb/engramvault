@@ -1,20 +1,22 @@
-# EngramVault — AI Memory Vault (`engramvault.net` · `engramvault.dev`) — v2.25.3
+# EngramVault — AI Memory Vault (`engramvault.net` · `engramvault.dev`) — v2.26.0
 
 > **Vault personale e self-hosted per conversazioni AI, Knowledge Graph epistemico (`FACT` / `CLAIM` / `DECISION`), Motore di ricerca ibrida e Server MCP nativo per Agenti AI.**
 >
 > *Un punto centralizzato, leggero e intelligente per memorizzare, indicizzare e distillare conoscenza da migliaia di conversazioni con diverse AI (ChatGPT, Claude, Claude Code, Google Antigravity, Gemini, OpenWebUI/Ollama, Markdown).*
 
-[![Versione](https://img.shields.io/badge/EngramVault-v2.25.3-emerald.svg)](https://engramvault.net)
+[![Versione](https://img.shields.io/badge/EngramVault-v2.26.0-emerald.svg)](https://engramvault.net)
 [![REST API](https://img.shields.io/badge/REST_API-v1-teal.svg)](#agent-api--server-mcp-nativo)
 [![MCP Ready](https://img.shields.io/badge/MCP-2.0-indigo.svg)](#agent-api--server-mcp-nativo)
 [![Licenza: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![CI](https://github.com/gaskb/engramvault/actions/workflows/ci.yml/badge.svg)](https://github.com/gaskb/engramvault/actions)
 
-[🇬🇧 English](README.md) · **Italiano** · [📜 Changelog Completo (v2.0.0 → v2.25.3)](CHANGELOG.md)
+[🇬🇧 English](README.md) · **Italiano** · [📜 Changelog Completo (v2.0.0 → v2.26.0)](CHANGELOG.md)
 
 ---
 
-## ✨ Novità Recenti (`v2.16` → `v2.25`)
+## ✨ Novità Recenti (`v2.16` → `v2.26`)
+
+- **Igiene Semantica & Estrazione Selettiva (`v2.26`, #61–#63, #65)**: `/context` con `query` restituisce solo fatti/decisioni pertinenti senza backfill casuale; le regex di estrazione sono disattivate quando c'è un LLM configurato e finiscono sempre in `PENDING` offline; rimossi i residui cablati audio/personali dal codice core (spostati in `examples/taxonomy.homelab-audio.json`); estrazione `CLAIM` resa selettiva con filtro entity-grounding anti-banalità.
 
 - **Credenziali con permessi, configurazione protetta e asset offline (v2.25, #51–#53)**: Credenziali agenti revocabili singolarmente, bootstrap riservato al proprietario, politica esplicita per Agent REST/MCP e Tailwind, Marked e DOMPurify locali. Vedi [Sicurezza e onboarding](#sicurezza-e-onboarding-v225).
 - **Sintesi basata sulle evidenze e valutazione retrieval (v2.24, #48–#50)**: Contesto condiviso e limitato con fatti verificati, dati storici/in attesa/conflittuali, decisioni, relazioni con provenienza ed estratti. Le risposte espongono ID delle evidenze e conversazioni sorgente; citazioni non valide del provider attivano la sintesi locale. Configurare `ENGRAMVAULT_SYNTHESIS_CONTEXT_TOKENS` (default 8192, 1024–32768; budget conservativo in byte UTF-8). [Benchmark bilingue riproducibile e risultati misurati](benchmarks/README.md).

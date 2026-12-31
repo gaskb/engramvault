@@ -1,20 +1,22 @@
-# EngramVault — AI Memory Vault (`engramvault.net` · `engramvault.dev`) — v2.25.3
+# EngramVault — AI Memory Vault (`engramvault.net` · `engramvault.dev`) — v2.26.0
 
 > **Self-hosted, local-first AI Conversation Vault, Epistemic Knowledge Graph (`FACT` / `CLAIM` / `DECISION`), Hybrid Search Engine, and Native MCP Server for AI Agents.**
 >
 > *Un punto centralizzato, leggero e intelligente per memorizzare, indicizzare e distillare conoscenza da migliaia di conversazioni con diverse AI (ChatGPT, Claude, Claude Code, Google Antigravity, Gemini, OpenWebUI/Ollama, Markdown).*
 
-[![Version](https://img.shields.io/badge/EngramVault-v2.25.3-emerald.svg)](https://engramvault.net)
+[![Version](https://img.shields.io/badge/EngramVault-v2.26.0-emerald.svg)](https://engramvault.net)
 [![REST API](https://img.shields.io/badge/REST_API-v1-teal.svg)](#agent-api--mcp-server)
 [![MCP Ready](https://img.shields.io/badge/MCP-2.0-indigo.svg)](#agent-api--mcp-server)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![CI](https://github.com/gaskb/engramvault/actions/workflows/ci.yml/badge.svg)](https://github.com/gaskb/engramvault/actions)
 
-**English** · [🇮🇹 Italiano](README.it.md) · [📜 Full Changelog (v2.0.0 → v2.25.3)](CHANGELOG.md)
+**English** · [🇮🇹 Italiano](README.it.md) · [📜 Full Changelog (v2.0.0 → v2.26.0)](CHANGELOG.md)
 
 ---
 
-## ✨ What's New (`v2.16` → `v2.25`)
+## ✨ What's New (`v2.16` → `v2.26`)
+
+- **Semantic Hygiene & Selective Extraction (`v2.26`, #61–#63, #65)**: Query-scoped `/context` no longer backfills unrelated facts/decisions; heuristic regex extraction is skipped when an LLM is configured and defaults to `PENDING` offline; hardcoded legacy audio/personal assumptions were moved out of core defaults into `examples/taxonomy.homelab-audio.json`; and LLM `CLAIM` extraction enforces strict entity-grounding and anti-banality filtering.
 
 - **Scoped credentials, protected setup and offline assets (v2.25, #51–#53)**: Individually revocable agent credentials, owner-only bootstrap for new vaults, explicit Agent REST/MCP access policy, and locally shipped Tailwind, Marked and DOMPurify. See [Security and onboarding](#security-and-onboarding-v225) for migration and setup.
 - **Grounded synthesis and retrieval evaluation (v2.24, #48–#50)**: Bounded shared evidence includes verified facts, historical/pending/conflicting records, decisions, graph provenance and archived excerpts. Synthetic answers expose record citations and source conversations; an invalid provider citation falls back to local synthesis. Configure `ENGRAMVAULT_SYNTHESIS_CONTEXT_TOKENS` (default 8192, 1024–32768; conservative UTF-8 byte budget). [Reproducible bilingual benchmark and measured results](benchmarks/README.md).

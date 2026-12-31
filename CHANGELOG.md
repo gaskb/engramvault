@@ -4,6 +4,22 @@ All notable changes to **EngramVault** from `v2.0.0` onwards are documented in t
 
 ---
 
+## [v2.26.0] — 2026-12-31
+### Fixed
+- Stopped backfilling unrelated facts and decisions in `build_agent_context` when `query` is provided, keeping query-scoped agent context focused (#63).
+- Disabled heuristic regex extraction during ingest and batch enrichment whenever an LLM provider is explicitly configured; offline heuristic fallback now always writes records as `PENDING` instead of `SOURCE_VERIFIED` (#65).
+- Removed the accidental `"feature": "audio_interface"` category remapping in `KnowledgeRepository` (#61).
+### Changed
+- Removed hardcoded legacy audio/cassette regexes, personal author strings, and niche default categories from core runtime modules, moving domain-specific audio/radio taxonomy definitions to `examples/taxonomy.homelab-audio.json` (#61).
+- Tightened LLM `CLAIM` extraction criteria with explicit inclusion/exclusion rules, deterministic entity-grounding post-filtering (`is_valid_claim_candidate`), and write-time deduplication (#62).
+
+### Italiano
+- Eliminato il backfill di fatti e decisioni estranei in `build_agent_context` quando viene fornita una `query`, mantenendo il contesto degli agenti focalizzato (#63).
+- Disattivata l'estrazione euristica a regex durante ingest ed enrichment quando un provider LLM è configurato esplicitamente; il fallback euristico offline ora registra sempre i candidati come `PENDING` anziché `SOURCE_VERIFIED` (#65).
+- Rimosso il bug di rimappatura `"feature": "audio_interface"` in `KnowledgeRepository` (#61).
+- Rimossi residui cablati di esperimenti audio/cassette, riferimenti personali e categorie di nicchia dai moduli core, spostando la tassonomia specialistica audio/radio in `examples/taxonomy.homelab-audio.json` (#61).
+- Resa selettiva l'estrazione AI dei `CLAIM` con prompt restrittivo, filtro deterministico di entity-grounding (`is_valid_claim_candidate`) e deduplica in scrittura (#62).
+
 ## [v2.25.3] — 2026-12-30
 ### Added
 - Guided human-readable Review Queue cards (EN/IT) for conflict resolution (`Keep only Fact 1`, `Keep only Fact 2`, `Keep both`, `Delete both`), fact verification (`Yes, it's a fact`, `No, discard`, `Was true in the past`, `Edit`), and decisions.
