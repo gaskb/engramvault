@@ -38,17 +38,17 @@ def test_cross_lingual_semantic_embeddings():
     """Verify native semantic concept clusters align English and Italian concepts."""
     engine = EmbeddingEngine(backend="native")
 
-    # Cross-lingual similarity between English and Italian audio/recording concepts
-    sim_audio = engine.similarity(
-        "recording rock music on analog cassette tape",
-        "registrare brano rock su audiocassetta analogica",
+    # Cross-lingual similarity between English and Italian network/homelab concepts
+    sim_net = engine.similarity(
+        "network certificate proxy nginx vlan wireguard",
+        "rete certificato proxy nginx vlan wireguard",
     )
     sim_unrelated = engine.similarity(
-        "recording rock music on analog cassette tape",
-        "kubernetes docker container orchestration network",
+        "network certificate proxy nginx vlan wireguard",
+        "decisione scelta architettura valutazione",
     )
-    assert sim_audio > sim_unrelated
-    assert sim_audio > 0.25
+    assert sim_net > sim_unrelated
+    assert sim_net > 0.25
 
 
 def test_reindex_database_embeddings(tmp_path):

@@ -4,26 +4,18 @@ from typing import Any, Dict
 
 VALID_CATEGORIES = [
     "all",
-    "audiocassette",
-    "audio_interface",
-    "hardware_deck",
-    "audio_pro_studio",
-    "ham_radio",
     "homelab_infra",
     "hardware_pc",
     "software",
     "project",
-    "cooking",
     "personal_life",
     "general",
 ]
 
 _CATEGORY_ALIASES = {
-    "audio": "audio_interface",
     "hardware": "hardware_pc",
     "homelab": "homelab_infra",
     "infra": "homelab_infra",
-    "cassette": "audiocassette",
 }
 
 _EXTRACTIVE_KEYWORDS = (
@@ -41,7 +33,6 @@ _STRUCTURED_KEYWORDS = (
     "cosa possiedo",
     "quali ho",
     "elenco delle",
-    "quali cassette possiedo",
     "che setup",
     "decisioni prese",
     "cosa ho deciso",
@@ -59,8 +50,6 @@ _ENRICH_SIGNAL_WORDS = (
     "deciso",
     "scelto",
     "server",
-    "scheda",
-    "cassetta",
     "docker",
     "proxmox",
     "i own",
@@ -90,9 +79,12 @@ def safe_float(val: Any, default: float = 0.0) -> float:
 
 
 def normalize_jev_category(raw_category: Any) -> str:
+    from engramvault.knowledge.taxonomy import get_category_keywords
+
     cat = str(raw_category or "all").lower().strip()
     cat = _CATEGORY_ALIASES.get(cat, cat)
-    return cat if cat in VALID_CATEGORIES else "all"
+    allowed = set(VALID_CATEGORIES) | set(get_category_keywords().keys())
+    return cat if cat in allowed else "all"
 
 
 def heuristic_route_query_decision(query: str) -> Dict[str, Any]:

@@ -11,7 +11,7 @@ MCP_SERVER_INFO = {
 
 MCP_INSTRUCTIONS = (
     "EngramVault è il Vault Storico delle conversazioni (ChatGPT, Claude, Gemini, Ollama, Antigravity), "
-    "dei Fatti Verificati (inventario hardware/audio/software, configurazioni, preferenze) e delle Decisioni Architetturali di Gas.\n"
+    "dei Fatti Verificati (inventario hardware/software, configurazioni, preferenze) e delle Decisioni Architetturali dell'utente.\n"
     "Usa `memoria_get_context` come prima chiamata ad avvio sessione (o per il comando /context) per ottenere il profilo utente consolidato in < 50ms.\n"
     "Usa `memoria_search` per cercare rapidamente discussioni passate, fatti o decisioni su un argomento.\n"
     "Usa `memoria_get_conversation` per leggere i messaggi completi di una conversazione trovata.\n"
@@ -22,9 +22,9 @@ MCP_TOOLS_SCHEMA: List[Dict[str, Any]] = [
     {
         "name": "memoria_get_context",
         "description": (
-            "Recupera in tempi ultra-rapidi (< 50ms) il Profilo Utente consolidato e il contesto attivo dell'Homelab "
+            "Recupera in tempi ultra-rapidi (< 50ms) il Profilo Utente consolidato e il contesto attivo "
             "(fatti verificati attivi, configurazioni, hardware posseduto e decisioni architetturali). "
-            "Supporta filtraggio per categorie (es. 'audio', 'software', 'hardware_pc') e query semantica "
+            "Supporta filtraggio per categorie (es. 'homelab_infra', 'software', 'hardware_pc') e query "
             "per limitare il contesto a quanto pertinente alla sessione di lavoro. "
             "Ideale da richiamare all'inizio di una sessione di lavoro o per l'equivalente del comando /context."
         ),
@@ -33,11 +33,11 @@ MCP_TOOLS_SCHEMA: List[Dict[str, Any]] = [
             "properties": {
                 "query": {
                     "type": "string",
-                    "description": "Filtro semantico o tema della sessione (es. 'audiocassette', 'docker deployment', 'fastapi'). Se fornito, seleziona i fatti e decisioni più rilevanti.",
+                    "description": "Filtro semantico o tema della sessione (es. 'docker deployment', 'fastapi', 'proxmox'). Se fornito, seleziona solo i fatti e decisioni pertinenti.",
                 },
                 "categories": {
                     "type": "string",
-                    "description": "Filtro opzionale per categoria/e separate da virgola (es. 'audio', 'software,hardware').",
+                    "description": "Filtro opzionale per categoria/e separate da virgola (es. 'homelab_infra', 'software,hardware_pc').",
                 },
                 "max_facts": {
                     "type": "integer",
@@ -64,7 +64,7 @@ MCP_TOOLS_SCHEMA: List[Dict[str, Any]] = [
             "properties": {
                 "query": {
                     "type": "string",
-                    "description": "Termini di ricerca o domanda (es. 'audiocassette rock', 'Zen Go interfaccia audio', 'proxmox backup', 'docker buildx').",
+                    "description": "Termini di ricerca o domanda (es. 'proxmox backup', 'docker buildx', 'fastapi sqlite', 'wireguard vpn').",
                 },
                 "limit": {
                     "type": "integer",
@@ -73,7 +73,7 @@ MCP_TOOLS_SCHEMA: List[Dict[str, Any]] = [
                 },
                 "category": {
                     "type": "string",
-                    "description": "Filtro opzionale per categoria entità (es. 'audio', 'audiocassette', 'homelab', 'software', 'hardware').",
+                    "description": "Filtro opzionale per categoria entità (es. 'homelab_infra', 'software', 'hardware_pc', 'project').",
                 },
                 "provider": {
                     "type": "string",
@@ -139,7 +139,7 @@ MCP_TOOLS_SCHEMA: List[Dict[str, Any]] = [
             "properties": {
                 "subject": {
                     "type": "string",
-                    "description": "Soggetto o entità (es. 'Antelope Zen Go', 'TDK SA-X 90', 'Proxmox VM 103').",
+                    "description": "Soggetto o entità (es. 'ThinkPad T14', 'Proxmox VM 103', 'EngramVault').",
                 },
                 "predicate": {
                     "type": "string",
@@ -148,11 +148,11 @@ MCP_TOOLS_SCHEMA: List[Dict[str, Any]] = [
                 },
                 "object_value": {
                     "type": "string",
-                    "description": "Valore o stato dell'oggetto (es. 'true', 'localhost:5006', 'Interfaccia audio principale').",
+                    "description": "Valore o stato dell'oggetto (es. 'true', 'localhost:5006', 'SQLite').",
                 },
                 "category": {
                     "type": "string",
-                    "description": "Categoria dell'entità (es. 'audio', 'homelab', 'software', 'hardware').",
+                    "description": "Categoria dell'entità (es. 'homelab_infra', 'software', 'hardware_pc', 'project').",
                 },
                 "notes": {
                     "type": "string",

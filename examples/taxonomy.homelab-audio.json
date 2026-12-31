@@ -1,6 +1,25 @@
 {
   "merge": true,
   "category_keywords": {
+    "audio_interface": [
+      "audient", "zen go", "focusrite", "motu", "scarlett", "rme", "interfaccia audio", "scheda audio", "audio interface"
+    ],
+    "audio_pro_studio": [
+      "mixer", "preamp", "preamplificatore", "shure sm7b", "shure sm58", "monitor da studio",
+      "cuffie monitor", "microfono", "compressore", "outboard", "cavo bilanciato", "xlr", "akg",
+      "sennheiser", "beyerdynamic", "fonoassorbente", "acustico", "mastering"
+    ],
+    "audiocassette": [
+      "tdk", "maxell", "sony hf", "sony ufx", "sony ux", "basf", "cassetta", "audiocassetta",
+      "nastro magnetico", "type ii", "type i", "type iv", "metal tape", "avilyn", "ferrocromo", "c-60", "c-90"
+    ],
+    "hardware_deck": [
+      "nakamichi", "walkman", "teac", "tape deck", "piastra a cassette", "registratore a cassette",
+      "capstan", "pinch roller", "cinghia", "cinghie"
+    ],
+    "cooking": [
+      "ricetta", "impasto", "pizza", "lievito", "farina", "idratazione", "maturazione", "forno"
+    ],
     "ham_radio": [
       "yaesu", "icom", "kenwood", "radioamatore", "antenne", "balun", "dipolo", "accordatore",
       "hf", "vhf", "uhf", "nominativo", "qrz", "cw", "ssb", "ricetrasmettitore", "baofeng", "qso", "swr"
@@ -14,6 +33,10 @@
     "da faba"
   ],
   "semantic_concept_clusters": [
+    ["audio", "sound", "suono", "acustico", "acoustic", "fonoassorbente", "isolamento", "studio", "mixing", "mastering"],
+    ["interface", "scheda", "preamp", "preamplificatore", "converter", "convertitore", "adat", "xlr", "dsp", "fpga", "headroom", "latenza", "latency"],
+    ["tape", "cassetta", "cassette", "nastro", "bias", "chrome", "cromo", "ferro", "type", "saturazione", "saturation", "analog", "analogico", "deck", "portastudio"],
+    ["rock", "guitar", "chitarra", "drums", "batteria", "distortion", "distorsione", "band", "live", "brano", "track", "mix"],
     ["radio", "ham", "radioamatore", "antenna", "hf", "vhf", "uhf", "qso", "swr", "transceiver"]
   ]
 }

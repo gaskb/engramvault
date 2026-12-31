@@ -149,7 +149,7 @@ class LLMClient:
             "Estrai entità, fatti personali dichiarati dall'utente e decisioni da questa conversazione.\n"
             "Rispondi SOLO in formato JSON valido con questa struttura:\n"
             "{\n"
-            "  \"entities\": [{\"name\": \"...\", \"category\": \"audiocassette|audio_interface|software|...\"}],\n"
+            "  \"entities\": [{\"name\": \"...\", \"category\": \"software|hardware_pc|homelab_infra|project|personal_life|...\"}],\n"
             "  \"facts\": [{\"subject\": \"...\", \"predicate\": \"owned_by_user|preference|...\", \"object\": \"...\"}],\n"
             "  \"decisions\": [{\"topic\": \"...\", \"decision\": \"...\", \"status\": \"ADOPTED\"}]\n"
             "}"

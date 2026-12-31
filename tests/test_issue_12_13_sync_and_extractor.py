@@ -243,13 +243,12 @@ def test_multistage_category_lookup_db_and_centroids(tmp_path: Path):
     assert guess_category("Fujifilm X-T5", db=db) == "fotografia"
     assert guess_category("Obiettivo Fujifilm X-T5", db=db) == "fotografia"
 
-    # Stage 2: Static keywords
-    assert guess_category("TDK SA-X 90", db=db) == "audiocassette"
+    # Stage 2: Static keywords (generic default taxonomy)
+    assert guess_category("Proxmox VE", db=db) == "homelab_infra"
 
     # Stage 3: Semantic centroid matching for terms not in static CATEGORY_KEYWORDS list
-    # 'suono acustico fonoassorbente mastering' shares semantic cluster with audio_pro_studio / audio_interface
-    cat_sem = guess_category("Pannello fonoassorbente acustico per mastering studio", db=db)
-    assert cat_sem in ("audio_pro_studio", "audio_interface")
+    cat_sem = guess_category("Cluster selfhosted nodo container", db=db)
+    assert cat_sem == "homelab_infra"
 
 
 def test_jev_batch_candidate_validation_and_error_fallback(tmp_path: Path, monkeypatch):

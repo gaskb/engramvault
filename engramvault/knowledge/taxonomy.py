@@ -21,33 +21,14 @@ DEFAULT_CATEGORY_KEYWORDS: Dict[str, List[str]] = {
     ],
     "hardware_pc": [
         "cpu", "gpu", "rtx", "amd", "intel", "ram", "nvme", "ssd", "alimentatore", "motherboard",
-        "scheda madre", "vram", "pc fisso", "workstation", "thinkpad", "ryzen", "n100",
+        "scheda madre", "vram", "pc fisso", "workstation", "thinkpad", "ryzen", "n100", "mac mini", "laptop",
     ],
     "software": [
         "fastapi", "sqlite", "python", "docker compose", "react", "vue", "gitlab", "typescript",
         "javascript", "bash", "linux", "git", "css", "html", "pwa", "api", "rest", "sdk", "postgres", "redis",
     ],
     "project": [
-        "engramvault", "memoria", "repository", "microservice", "roadmap", "milestone",
-    ],
-    "audio_interface": [
-        "audient", "zen go", "focusrite", "motu", "scarlett", "rme", "interfaccia audio", "scheda audio", "audio interface",
-    ],
-    "audio_pro_studio": [
-        "mixer", "preamp", "preamplificatore", "shure sm7b", "shure sm58", "monitor da studio",
-        "cuffie monitor", "microfono", "compressore", "outboard", "cavo bilanciato", "xlr", "akg",
-        "sennheiser", "beyerdynamic", "fonoassorbente", "acustico", "mastering",
-    ],
-    "audiocassette": [
-        "tdk", "maxell", "sony hf", "sony ufx", "sony ux", "basf", "cassetta", "audiocassetta",
-        "nastro magnetico", "type ii", "type i", "type iv", "metal tape", "avilyn", "ferrocromo", "c-60", "c-90",
-    ],
-    "hardware_deck": [
-        "nakamichi", "walkman", "teac", "tape deck", "piastra a cassette", "registratore a cassette",
-        "capstan", "pinch roller", "cinghia", "cinghie",
-    ],
-    "cooking": [
-        "ricetta", "impasto", "pizza", "lievito", "farina", "idratazione", "maturazione", "forno",
+        "engramvault", "repository", "microservice", "roadmap", "milestone",
     ],
     "personal_life": [
         "viaggio", "vacanza", "salute", "casa", "auto", "spesa", "medico", "palestra",
@@ -63,13 +44,10 @@ DEFAULT_STOP_EXACT_SUBJECTS: Set[str] = {
 }
 
 DEFAULT_SEMANTIC_CONCEPT_CLUSTERS: List[List[str]] = [
-    ["audio", "sound", "suono", "acustico", "acoustic", "fonoassorbente", "isolamento", "studio", "mixing", "mastering"],
-    ["interface", "scheda", "preamp", "preamplificatore", "converter", "convertitore", "adat", "xlr", "dsp", "fpga", "headroom", "latenza", "latency"],
-    ["tape", "cassetta", "cassette", "nastro", "bias", "chrome", "cromo", "ferro", "type", "saturazione", "saturation", "analog", "analogico", "deck", "portastudio"],
-    ["rock", "guitar", "chitarra", "drums", "batteria", "distortion", "distorsione", "band", "live", "brano", "track", "mix"],
     ["homelab", "server", "proxmox", "vm", "lxc", "container", "docker", "compose", "node", "nodo", "selfhosted", "cluster"],
     ["network", "rete", "dns", "pihole", "https", "ssl", "tls", "certificato", "certificate", "proxy", "nginx", "vlan", "wireguard", "vpn", "lan"],
     ["storage", "nas", "disk", "disco", "ssd", "nvme", "raid", "zfs", "backup", "smb", "nfs", "terabyte", "archivio"],
+    ["software", "code", "codice", "python", "fastapi", "sqlite", "postgres", "api", "rest", "git", "linux", "script"],
     ["ai", "llm", "agent", "agente", "mcp", "prompt", "embedding", "vector", "rag", "memory", "memoria", "knowledge", "model", "modello", "token"],
     ["inventory", "inventario", "owned", "possiedo", "posseduto", "bought", "acquistato", "sold", "venduto", "setup", "gear", "hardware", "attrezzatura"],
     ["decision", "decisione", "scelta", "choice", "adopted", "adottato", "abandoned", "scartato", "architecture", "architettura", "valutazione"],

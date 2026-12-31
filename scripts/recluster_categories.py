@@ -28,20 +28,14 @@ logger = logging.getLogger("recluster")
 
 TAXONOMY_DESCRIPTION = """
 Categorie ammesse e descrizioni:
-- audiocassette: cassette a nastro, formulazioni, nastri magnetici (TDK, Maxell, Type I, II, IV, Avilyn, ecc.)
-- audio_interface: schede audio USB/Thunderbolt esterne (Audient, Scarlett, Focusrite, Zen Go, Motu, RME, ecc.)
-- hardware_deck: piastre di registrazione a cassette, tape deck, Walkman, componenti meccanici (capstan, cinghie, ecc.)
-- audio_pro_studio: microfoni da studio, mixer audio, monitor, preamplificatori, compressori, outboard, cuffie monitor
-- ham_radio: apparati radioamatoriali, ricetrasmettitori, antenne, balun, dipoli, accordatori, bande HF/VHF/UHF, nominativi (Yaesu, Icom, Kenwood, Baofeng, ecc.)
 - homelab_infra: server domestici, Proxmox, hypervisor, Docker, container, reverse proxy, reti, switch, router, NAS, storage, RAID, ZFS, Wireguard, Tailscale
-- hardware_pc: componenti hardware per PC/computer (CPU, GPU, RAM, SSD, schede madri, case, alimentatori, Ryzen, RTX, ThinkPad, ecc.)
+- hardware_pc: componenti hardware per PC/computer (CPU, GPU, RAM, SSD, schede madri, case, alimentatori, laptop, workstation, ecc.)
 - software: linguaggi di programmazione, librerie, framework web, tool di sviluppo, script, database, sistemi operativi Linux (Python, SQLite, FastAPI, Git, ecc.)
-- project: progetti personali e software proprietari di Gas (Livellatore, Quattrotracce, OpenStoryBox, CozyTabs, Digestly, Eggonomics, PingSentry, EngramVault, Memoria, CheckDNS, HyphenCheck, TruckSaveKit)
-- cooking: cucina, ricette, lieviti, farine, impasti, pizza, tecniche culinarie
+- project: progetti personali, repository, microservizi e software proprietari dell'utente
 - personal_life: vita privata, viaggi, vacanze, luoghi, salute, famiglia, impegni quotidiani
 - general: concetti generici, parole comuni, aggettivi o termini astratti che non appartengono a nessuna categoria sopra.
 
-Se un'entità appartiene a un altro dominio specialistico ben definito e ricorrente, puoi usare una nuova categoria sintetica in snake_case (es. 'fotografia', 'giardinaggio').
+Se un'entità appartiene a un altro dominio specialistico ben definito e ricorrente (es. 'audio_pro_studio', 'fotografia', 'domotica', 'ham_radio'), puoi usare una nuova categoria sintetica in snake_case.
 """
 
 

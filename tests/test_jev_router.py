@@ -20,13 +20,13 @@ def test_jev_disabled_by_default_and_local_fallback(tmp_path):
     assert status["active"] is False
 
     # 1. Query routing decision (local fallback)
-    d_struct = jev.route_query_decision("Cosa possiedo tra le audiocassette TDK?")
+    d_struct = jev.route_query_decision("Cosa possiedo nel mio homelab Proxmox?")
     assert d_struct["mode"] == "structured"
-    assert d_struct["category"] == "audiocassette"
+    assert d_struct["category"] == "homelab_infra"
     assert d_struct["strict_owned_only"] > 0.5
     assert d_struct["engine"] == "local_heuristic"
 
-    d_synth = jev.route_query_decision("Quale interfaccia audio mi consigli per registrare chitarra?")
+    d_synth = jev.route_query_decision("Quale framework Python mi consigli per API REST?")
     assert d_synth["mode"] == "synthetic"
     assert d_synth["engine"] == "local_heuristic"
 
@@ -47,16 +47,16 @@ def test_jev_remote_mock_and_circuit_breaker(tmp_path, monkeypatch):
         "_call_jev_primitives",
         lambda state, schema: {
             "mode": "synthetic",
-            "category": "audio_interface",
+            "category": "software",
             "strict_owned_only": 0.94,
             "is_decision_lookup": 0.12,
         },
     )
 
-    decision = jev.route_query_decision("Best preamp for electric guitar in my studio?")
+    decision = jev.route_query_decision("Best async Python framework for my API?")
     assert decision["engine"] == "jev_system_1"
     assert decision["mode"] == "synthetic"
-    assert decision["category"] == "audio_interface"
+    assert decision["category"] == "software"
     assert decision["strict_owned_only"] == 0.94
 
     # Gatekeeper filtering low-value debug chat
@@ -124,14 +124,14 @@ def test_jev_safe_float_and_resilient_parsing(tmp_path, monkeypatch):
         "_call_jev_primitives",
         lambda state, schema: {
             "mode": "extractive",
-            "category": "audio",  # synonym for audio_interface
+            "category": "homelab",  # synonym for homelab_infra
             "strict_owned_only": "true",
             "is_decision_lookup": "0.0",
         },
     )
-    res = jev.route_query_decision("test audio query")
+    res = jev.route_query_decision("test homelab query")
     assert res["engine"] == "jev_system_1"
-    assert res["category"] == "audio_interface"
+    assert res["category"] == "homelab_infra"
     assert res["strict_owned_only"] == 1.0
     assert res["is_decision_lookup"] == 0.0
 

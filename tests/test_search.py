@@ -47,8 +47,8 @@ def seeded_search_db(tmp_path: Path):
 
 def test_embedding_cosine():
     engine = EmbeddingEngine()
-    v1 = engine.embed_text("registrazione brano rock chitarre")
-    v2 = engine.embed_text("registrare chitarra elettrica rock nastro")
+    v1 = engine.embed_text("server docker container proxmox homelab")
+    v2 = engine.embed_text("nodo container docker compose proxmox")
     v3 = engine.embed_text("ricetta torta alle mele e farina")
 
     sim1_2 = engine.cosine_similarity(v1, v2)

@@ -3,14 +3,11 @@
             const localized = tr(key, null);
             if (localized && localized !== key) return localized;
             const fallbackMap = {
-                'audiocassette': 'Audio Cassettes',
-                'audio_interface': 'Audio Interfaces',
-                'hardware_deck': 'Decks & Recorders',
                 'software': 'Software & Code',
                 'project': 'Projects',
-                'homelab': 'Homelab & Infra',
-                'cooking': 'Cooking',
-                'hardware': 'Hardware',
+                'homelab_infra': 'Homelab & Infra',
+                'hardware_pc': 'Hardware',
+                'personal_life': 'Personal Life',
                 'general': 'General'
             };
             if (fallbackMap[cat]) return fallbackMap[cat];

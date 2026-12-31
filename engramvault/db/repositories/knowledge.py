@@ -16,7 +16,6 @@ _CANONICAL_CATEGORY_MAP = {
     "homelab_and_infra": "homelab_infra",
     "hardware": "hardware_pc",
     "hardware_pc": "hardware_pc",
-    "feature": "audio_interface",
 }
 
 
