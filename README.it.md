@@ -1,247 +1,186 @@
-# EngramVault — AI Memory Vault (`engramvault.net` · `engramvault.dev`) — v2.28.0
+# EngramVault — AI Memory Vault (`engramvault.net` · `engramvault.dev`) — v2.29.0
 
-> **Vault personale e self-hosted per conversazioni AI, Knowledge Graph epistemico (`FACT` / `CLAIM` / `DECISION`), Motore di ricerca ibrida e Server MCP nativo per Agenti AI.**
->
-> *Un punto centralizzato, leggero e intelligente per memorizzare, indicizzare e distillare conoscenza da migliaia di conversazioni con diverse AI (ChatGPT, Claude, Claude Code, Google Antigravity, Gemini, OpenWebUI/Ollama, Markdown).*
+> **Vault self-hosted e local-first per conversazioni AI, Knowledge Layer epistemico (`Core Memory Blocks` · `FACT` · `DECISION` · `CLAIM`), Motore di ricerca ibrida FTS5 + Vettori e Server MCP 2.0 nativo per Agenti AI.**
 
-[![Versione](https://img.shields.io/badge/EngramVault-v2.28.0-emerald.svg)](https://engramvault.net)
-[![REST API](https://img.shields.io/badge/REST_API-v1-teal.svg)](#agent-api--server-mcp-nativo)
-[![MCP Ready](https://img.shields.io/badge/MCP-2.0-indigo.svg)](#agent-api--server-mcp-nativo)
+[![Versione](https://img.shields.io/badge/EngramVault-v2.29.0-emerald.svg)](https://engramvault.net)
+[![REST API](https://img.shields.io/badge/REST_API-v1-teal.svg)](#agent-api--server-mcp-20-nativo)
+[![MCP Ready](https://img.shields.io/badge/MCP-2.0-indigo.svg)](#agent-api--server-mcp-20-nativo)
 [![Licenza: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![CI](https://github.com/gaskb/engramvault/actions/workflows/ci.yml/badge.svg)](https://github.com/gaskb/engramvault/actions)
 
-[🇬🇧 English](README.md) · **Italiano** · [📜 Changelog Completo (v2.0.0 → v2.28.0)](CHANGELOG.md)
+[🇬🇧 English](README.md) · **Italiano** · [🏗️ Architettura](ARCHITECTURE.md) · [🔐 Sicurezza](SECURITY.md) · [📊 Benchmark](benchmarks/README.md) · [📜 Changelog Completo](CHANGELOG.md)
 
 ---
 
-## ✨ Novità Recenti (`v2.16` → `v2.28`)
+## ✨ Novità Recenti (`v2.25` → `v2.29`)
 
-- **Core Memory Blocks & Tool MCP `engramvault_*` (`v2.28`, #37, #66)**: Blocchi di memoria persistenti con budget caratteri esplicito (`/api/memory-blocks`, vista Core Memory in UI, `engramvault_get_blocks`, `engramvault_update_block`) inclusi in testa a `/context`; tutti i tool MCP ora usano i nomi canonici `engramvault_*` mantenendo `memoria_*` come alias deprecati.
+- **UI Mobile-First & Allineamento Asset Vendored (`v2.29`, #67)**: Header compatto sticky con menu a cassetto su mobile, barra di navigazione fissa in basso per le 4 viste giornaliere, barre di ricerca/filtri/azioni responsive in tutte le tab, modali scorrevoli touch-friendly (`90dvh`), zero overflow orizzontale su smartphone 375px–430px (Dark & Light) e rigenerazione di `tailwind.css`.
+- **Core Memory Blocks & Tool MCP `engramvault_*` (`v2.28`, #37, #66)**: Blocchi di memoria persistenti con budget caratteri esplicito (`/api/memory-blocks`, vista Core Memory in UI, `engramvault_get_blocks`, `engramvault_update_block`) iniettati in testa a `/context`; tutti gli 11 tool MCP espongono i nomi canonici `engramvault_*` mantenendo `memoria_*` come alias `[DEPRECATED]`.
+- **Grafo Unificato & Ricerca Semantica sul Knowledge Layer (`v2.27`, #36, #64)**: Le relazioni sono unificate dentro `statements` (`object_entity_id`) con stato di verifica e storico SCD Type 2, affiancate da `engramvault_forget_fact` / `POST /api/v1/agent/forget` per l'invalidazione non distruttiva; `statements` e `decisions` salvano vettori FastEmbed per ricerca ibrida FTS5 + Vettori (RRF), deduplica cross-lingua e backfill in reindex.
+- **Igiene Semantica & Estrazione Selettiva (`v2.26`, #61–#63, #65)**: `/context` con `query` restituisce solo fatti/decisioni pertinenti senza backfill casuale; le regex euristiche sono saltate quando è configurato un LLM e finiscono in `PENDING` offline; i vecchi residui dominio-specifici sono stati spostati in `examples/taxonomy.homelab-audio.json`; l'estrazione `CLAIM` via LLM applica filtri rigidi di entity-grounding anti-banalità.
+- **Credenziali Scoped, Bootstrap Riservato & Asset Offline (`v2.25`, #51–#53)**: Credenziali agenti revocabili singolarmente (`memory:read`, `memory:write`, `memory:curate`, `admin`), bootstrap iniziale riservato al proprietario, politica esplicita Protetto vs LAN Aperta e Tailwind, Marked e DOMPurify 100% locali.
 
-- **Grafo Unificato & Ricerca Semantica sul Knowledge Layer (`v2.27`, #36, #64)**: Le relazioni sono ora unificate dentro `statements` (`object_entity_id`) con verifica e storico SCD Type 2 completi, insieme a `memoria_forget_fact` / `POST /api/v1/agent/forget` per l'invalidazione non distruttiva; `statements` e `decisions` salvano ora vettori FastEmbed per ricerca ibrida FTS5 + Vettori (RRF), deduplica semantica IT/EN e backfill in reindex.
-
-- **Igiene Semantica & Estrazione Selettiva (`v2.26`, #61–#63, #65)**: `/context` con `query` restituisce solo fatti/decisioni pertinenti senza backfill casuale; le regex di estrazione sono disattivate quando c'è un LLM configurato e finiscono sempre in `PENDING` offline; rimossi i residui cablati audio/personali dal codice core (spostati in `examples/taxonomy.homelab-audio.json`); estrazione `CLAIM` resa selettiva con filtro entity-grounding anti-banalità.
-
-- **Credenziali con permessi, configurazione protetta e asset offline (v2.25, #51–#53)**: Credenziali agenti revocabili singolarmente, bootstrap riservato al proprietario, politica esplicita per Agent REST/MCP e Tailwind, Marked e DOMPurify locali. Vedi [Sicurezza e onboarding](#sicurezza-e-onboarding-v225).
-- **Sintesi basata sulle evidenze e valutazione retrieval (v2.24, #48–#50)**: Contesto condiviso e limitato con fatti verificati, dati storici/in attesa/conflittuali, decisioni, relazioni con provenienza ed estratti. Le risposte espongono ID delle evidenze e conversazioni sorgente; citazioni non valide del provider attivano la sintesi locale. Configurare `ENGRAMVAULT_SYNTHESIS_CONTEXT_TOKENS` (default 8192, 1024–32768; budget conservativo in byte UTF-8). [Benchmark bilingue riproducibile e risultati misurati](benchmarks/README.md).
-- **Integrità degli embedding (v2.23, #45–#47)**: Provenienza per modello, ricerca lessicale durante i guasti del backend denso e reindicizzazione riprendibile nei Settings. Dopo la migrazione i vettori esistenti hanno provenienza sconosciuta; avviare Reindex per ricostruirli. API in background: `POST /api/embeddings/reindex?background=true`, progresso: `GET /api/embeddings/status`. Impostare `ENGRAMVAULT_EMBEDDING_REVISION` se un modello remoto cambia senza cambiare nome.
-- **Conoscenza verificata (`v2.22`, #39–#44)**: Stato di verifica indipendente, revisione tracciabile nella Review Queue esistente, proposte degli agenti, conflitti secondo la semantica dei predicati e sostituzione atomica dei fatti.
-
-- **Embedding Densi Locali FastEmbed ONNX di Default (`v2.20`)**: `fastembed` (`paraphrase-multilingual-MiniLM-L12-v2`, 384 dim) integrato nell'immagine Docker con cache persistente (`FASTEMBED_CACHE_PATH=/app/data/fastembed_cache`) e batching in ingestione/reindex.
-- **OpenRouter Nativo, Avvisi Errori LLM & Tooltip Modalità (`v2.21`)**: Provider OpenRouter nativo nei Settings, banner giallo in UI quando scatta il fallback locale su errori `401`/`402`/`403`, stop sicuro del Batch Enrich su errori di billing/auth e tooltip con esempi sui pulsanti di modalità (`Auto`, `Sintetica`, `Strutturata`, `Estrattiva`).
-- **Cifratura Segreti at-Rest & Migrazioni Versionate (`v2.17`)**: API key e token cifrati in SQLite con Fernet (`ENGRAMVAULT_MASTER_KEY` o keyfile esterno `0600` `.engramvault.key`), opzione `strip_secrets` nei backup e migrazioni atomiche via `PRAGMA user_version`.
-- **Curation Review Queue & Benchmark Retrieval (`v2.18`–`v2.19`)**: Nuova sotto-vista Review Queue in UI + `GET /api/curation/review-queue`, script benchmark locale Recall@5/MRR (`scripts/eval_retrieval.py`), tassonomia esternalizzata (`data/taxonomy.json`), HTTP security headers, protezione XSS e Service Worker con versione dinamica.
-- **Hardening MCP & Qualità del Codice (`v2.16`–`v2.19`)**: Conformità MCP Streamable HTTP (`GET /mcp` 405), pre-filtering numpy + invalidazione `PRAGMA data_version`, client HTTP unificato su `httpx` e **0 funzioni in Grado E/F** protette dal gate `ruff C901` in CI.
-
-Consulta **[CHANGELOG.md](CHANGELOG.md)** per lo storico completo di tutte le versioni dalla `v2.0.0`.
+Consulta **[CHANGELOG.md](CHANGELOG.md)** per lo storico completo delle versioni dalla `v2.0.0`.
 
 ---
 
-## 💡 Filosofia & Architettura
+## 🏗️ Architettura a Due Livelli
 
-Quando si lavora con molteplici assistenti e agenti di sviluppo (**ChatGPT**, **Claude**, **Claude Code**, **Google Antigravity**, **Gemini**, **Ollama**), il contesto personale e le decisioni tecniche tendono a frammentarsi in silos isolati.
+Lavorando con più assistenti e agenti AI (**Google Antigravity**, **Claude Code**, **ChatGPT**, **Claude**, **Gemini**, **Ollama**), contesto personale e decisioni tecniche si frammentano in silos isolati.
 
-`EngramVault` unifica l'intera cronologia di conversazioni AI in una singola istanza **SQLite (`vault.db`)** strutturata su 4 livelli:
+`EngramVault` unifica tutta la cronologia AI in un singolo database **SQLite (`vault.db`)** organizzato su **due livelli complementari**:
 
 ```mermaid
 flowchart LR
-    subgraph Fonti["Esportazioni AI & Sincronizzazione Live"]
-        A1["JSON da ChatGPT / Claude / Gemini"]
-        A2["JSONL da Claude Code & Antigravity"]
-        A3["Auto-Watcher su cartella Drop-Folder"]
+    subgraph Fonti["Esportazioni AI & Sync Live"]
+        A1["ChatGPT / Claude / Gemini JSON"]
+        A2["Antigravity & Claude Code JSONL"]
+        A3["Drop-Folder Watcher & Markdown"]
     end
-    subgraph Vault["EngramVault (SQLite + FTS5 + Vettori a 384 dim)"]
-        B1["Vault Immutabile delle Conversazioni (SHA-256)"]
-        B2["Grafo Epistemico (FACT · CLAIM · DECISION · TIMELINE)"]
-        B3["Ricerca Ibrida (BM25 + Vettori Semantici + RRF)"]
+    subgraph Vault["EngramVault (SQLite WAL + FTS5 + FastEmbed 384d)"]
+        B1["Livello 1: Archivio Conversazioni Immutabile (chunk SHA-256)"]
+        B2["Livello 2: Knowledge Layer Epistemico\nCore Blocks · FACT (+ Grafo) · DECISION · CLAIM"]
+        B3["Retrieval Ibrido FTS5 + Vettori (RRF) & Sintesi Citata"]
     end
-    subgraph Agenti["System 1/2 & Client MCP"]
-        C1["Router System 1 Jev opzionale (~100ms)"]
-        C2["Server Nativo MCP 2.0 (/mcp)"]
-        C3["REST Agent API (/api/v1/agent/*)"]
+    subgraph Client["Web UI & Agenti AI"]
+        C1["Server Nativo MCP 2.0 (/mcp)"]
+        C2["REST Agent API (/api/v1/agent/*)"]
+        C3["Web UI Responsive & PWA"]
     end
-    Fonti --> Vault --> Agenti
+    Fonti --> Vault --> Client
 ```
 
-1. **Vault delle Conversazioni**: Archivio normalizzato, immutabile e deduplicato tramite hash SHA-256 di tutti i dialoghi e delle trascrizioni degli agenti.
-2. **Ricerca Ibrida Multi-Backend (`FTS5 BM25` + `Vettori Semantici a 384 dim` + `RRF`)**:
-   - Supporto per **API di Embedding Esterne** (Google Gemini `text-embedding-004`, Ollama `nomic-embed-text`, OpenAI `/v1/embeddings`), **FastEmbed ONNX**, e un vettorizzatore integrato a latenza zero **Multilingual Concept-Cluster (IT/EN)** (`multilingual-concept-hash-384`), con re-indicizzazione globale con un click (`POST /api/embeddings/reindex`).
-3. **Livello di Conoscenza Epistemica (`FACT` vs `CLAIM` vs `DECISION` + `TIMELINE`)**:
-   - **`FACT`**: Inventario utente verificato, hardware e software posseduti, e configurazioni stabili (`owned_by_user`, `specs`, `configured_with`).
-   - **`CLAIM`**: Informazioni e consigli tecnici estratti dalle risposte dei modelli AI.
-   - **`DECISION`**: Scelte architetturali, tecniche o di acquisto esplicite (`ADOPTED`, `EVALUATING`, `ABANDONED`).
-   - **`TIMELINE`**: Tracciamento temporale di validità con approccio SCD Type 2 (`valid_from`, `valid_until`, `is_current`).
-4. **Sintesi System 1 (Jev Opzionale) + System 2 (LLM)**:
-   - **Motore Decisionale Rapido System 1 (Opzionale — TypeSafe Jev / OpenRouter `typesafe/jev-1.13` o Locale `jev-system1-local` su CPU)**: Valuta le primitive `Choice`, `Noul` e `Score` in ~100ms (cloud) o ~1.5s (CPU locale con Qwen 2.5 1.5B quantizzato su `llama.cpp:server`) per routing delle query, filtraggio per categoria, riduzione del rumore e reranking—con fallback automatico euristico locale a zero latenza quando disabilitato o offline.
-   - **Sintesi System 2**: Sintetizza risposte complesse e multi-hop usando il provider LLM configurato (Gemini, Anthropic, OpenAI, OpenRouter, Groq, o Ollama locale).
+### Livello 1 — Archivio Conversazioni Immutabile
+- **Trascrizioni Integrali**: Dialoghi e sessioni di agenti deduplicati tramite SHA-256. Nulla viene sovrascritto o scartato silenziosamente.
+- **Ricerca Ibrida (`FTS5 BM25` + `FastEmbed ONNX 384d` + `RRF`)**: Include `fastembed` su CPU locale (`paraphrase-multilingual-MiniLM-L12-v2`, 384 dim) con cache persistente (`FASTEMBED_CACHE_PATH=/app/data/fastembed_cache`), tracciamento della provenienza del modello, fallback lessicale automatico e reindicizzazione riprendibile in background (`POST /api/embeddings/reindex?background=true`). Supporta anche Ollama, Gemini, OpenAI o vettori nativi zero-dipendenze.
 
----
+### Livello 2 — Knowledge Layer Epistemico
+A differenza dei sistemi RAG tradizionali che si fidano ciecamente dei riassunti generati dagli LLM, EngramVault separa il **tipo epistemico** dallo **stato di verifica**:
 
-## 🧠 Gerarchia Epistemica & Estrazione AI (Human-in-the-Loop)
+- **Core Memory Blocks**: Riepiloghi persistenti in Markdown con budget caratteri esplicito (es. `core_profile`, `homelab_topology`, `active_projects`), iniettati sempre in testa a `/context` in `< 50ms`.
+- **`FACT` (con Grafo Unificato & SCD Type 2)**: Fatti verificati e relazioni dirette tipizzate (`runs_on`, `connected_to`, `depends_on`, `uses`, `part_of`, `installed_on`, …) memorizzati nell'unica tabella `statements` (`object_entity_id`) con validità temporale (`valid_from`, `valid_until`, `is_current`, `supersedes_id`), attraversamento BFS a 1–2 hop e invalidazione non distruttiva (`forget`).
+- **`DECISION`**: Scelte architetturali, tecniche o di tooling esplicite (`ADOPTED`, `EVALUATING`, `ABANDONED`) con motivazione e provenienza.
+- **`CLAIM`**: Osservazioni tecniche selettive estratte da LLM, ancorate a entità note e filtrate contro le banalità.
+- **Flusso di Verifica Indipendente**: Ogni statement o decisione ha un proprio `verification_status` (`USER_CONFIRMED`, `SOURCE_VERIFIED`, `AUTHORIZED_AGENT`, `PENDING`, `DISPUTED`, `REJECTED`). Solo i record attivi e fidati alimentano la memoria verificata; le proposte degli agenti e i casi ambigui passano dalla **Review Queue** per la revisione umana tracciabile.
+- **Retrieval Ibrido sul Knowledge Layer & Sintesi Citata**: Sia `statements` che `decisions` salvano vettori FastEmbed accanto agli indici FTS5 per ricerca cross-lingua IT/EN e deduplica semantica. La sintesi (`ENGRAMVAULT_SYNTHESIS_CONTEXT_TOKENS`, default `8192`) allega citazioni esplicite ai record e link alle conversazioni sorgente, con router rapido System 1 opzionale (TypeSafe Jev / OpenRouter) e fallback locale automatico.
 
-A differenza dei tradizionali sistemi RAG o delle app per appunti che si fidano ciecamente dei riassunti generati dai modelli, **EngramVault impone una rigorosa gerarchia epistemica**:
-
-* **`EVIDENCE` (Verità Immutabile)**: Le trascrizioni originali e grezze di ChatGPT, Claude, Antigravity o Gemini. Nulla viene mai alterato, allucinato o scartato.
-* **`CLAIM` / Relazioni Estratte (Assistite da AI)**: Concetti, affermazioni e relazioni distillati dalle conversazioni tramite LLM o euristiche locali. Le estrazioni AI mantengono il tipo epistemico e uno stato di verifica separato, in attesa di revisione.
-* **`FACT` (Affermazione fattuale)**: Fatti confermati, promossi o inseriti direttamente dall'utente (specifiche hardware, topologia di rete, configurazioni testate). Preservati con validità temporale SCD Type 2 (`valid_from`, `valid_until`, `is_current`, `supersedes_id`).
-* **`DECISION` (Scelte Esplicite)**: Decisioni architetturali o tecniche registrate con motivazione, stato (`ADOPTED`, `EVALUATING`, `ABANDONED`) e riferimenti alle fonti.
-
-### Flusso di verifica (v2.22)
-
-- La Review Queue esistente (tab Conoscenza) supporta fatti da verificare, conflitti, bassa confidenza e decisioni in sospeso. Modifica mantiene lo stato in sospeso, conferma e rifiuto sono disponibili anche in blocco. Le revisioni registrano azione, revisore, data e stato risultante.
-- `verification_status` è indipendente da `statement_type`: `PENDING`, `DISPUTED`, `REJECTED`, `USER_CONFIRMED` (umano), `SOURCE_VERIFIED` (estrazione da dichiarazione esplicita dell'utente), `AUTHORIZED_AGENT` (credenziale delegata facoltativa). Solo i FACT attivi e verificati alimentano la memoria affidabile, mentre l'inventario include solo il possesso positivo. I fatti manuali espliciti e le affermazioni riconvalidate esattamente sul messaggio utente mantengono lo stato fidato; i dati ambigui restano in attesa e i valori attuali conflittuali richiedono revisione. Eseguire un backup prima di aggiornare.
-- Le chiamate REST/MCP remember conservano i campi e aggiungono `verification_status`: gli agenti ordinari e gli upload autenticati solo con credenziale agente propongono conoscenza. Fonti locali fidate e import Web autenticati possono verificare dichiarazioni esplicite dell'utente. La sincronizzazione con credenziali agente può aggiungere messaggi ma non sovrascrivere quelli esistenti; le modifiche fidate invalidano la verifica delle evidenze coinvolte fino a revisione. La variabile facoltativa `ENGRAMVAULT_TRUSTED_WRITE_TOKEN` (lato server, distinta dal token API) autorizza fatti non conflittuali e decisioni tramite header `X-EngramVault-Trusted-Write-Token`. Le sostituzioni in conflitto richiedono conferma umana. Le proposte fidate con credenziali scoped richiedono anche `memory:curate`. La revisione richiede una credenziale curator o una sessione Web autenticata; l’accesso Web anonimo legacy conserva il comportamento precedente fino alla configurazione. La nuova modalità LAN aperta agenti consente soltanto lettura e scrittura agenti anonime.
-- `GET /api/curation/review-queue?item_type=pending_verification` restituisce elementi paginati; `POST /api/curation/review` accetta `action` e `items` (`kind`, `id`, `value` opzionale per modifica). La tassonomia `predicate_policies` associa predicati a `singleton`, `boolean`, `multiple` o `unknown` (revisione conservativa). La sostituzione di valori singoli o booleani è atomica.
-
-### Modalità di Estrazione e Privacy:
-* **100% Offline / Local-First (Predefinito)**: EngramVault opera interamente nella tua rete locale. L'estrazione euristica e il clustering semantico girano in locale senza inviare dati ad API cloud esterne.
-* **Distillazione tramite LLM (Opzionale)**: Se configuri una chiave API (Ollama, Gemini, Anthropic, OpenAI, DeepSeek, Groq), l'arricchitore sfrutta il modello per strutturare grafi di entità complessi. Mantieni sempre il controllo completo tramite il **Curation Studio** per verificare, promuovere o scartare i claim suggeriti.
+Per dettagli interni, migrazioni dello schema e risultati misurati consulta **[ARCHITECTURE.md](ARCHITECTURE.md)** e **[benchmarks/README.md](benchmarks/README.md)**.
 
 ---
 
 ## 🚀 Avvio Rapido in 60 Secondi
 
 ```bash
-docker run -d --name engramvault -p 5006:8080 -v engramvault_data:/app/data gaskb/engramvault:latest
+docker run -d --name engramvault \
+  -p 5006:8080 \
+  -v engramvault_data:/app/data \
+  gaskb/engramvault:v2.29.0
 ```
 
-Per un nuovo Vault, leggi la credenziale con `docker exec engramvault cat /app/data/vault.db.bootstrap` e completa il bootstrap sicuro su **`http://localhost:5006`**.
-1. **Wizard Primo Avvio (`🚀 Quickstart & MCP`)**: Ti guida automaticamente su una nuova istanza (o in qualsiasi momento dal pulsante nella testata):
-   - **Passo 1**: Collega un **Ollama** locale o una chiave API cloud (la ricerca semantica multilingue a 384 dimensioni funziona subito a configurazione zero).
-   - **Passo 2**: Trascina il file di esportazione `conversations.json` OPPURE clicca su **`✨ Carica Dataset Demo`** per popolare immediatamente 6 conversazioni di esempio, inventario `FACT` verificato e record `DECISION`.
-   - **Passo 3**: Clicca su **`📋 Copia Configurazione MCP JSON`** per incollare la configurazione del tuo server attivo (con segnaposto credenziale se protetto) in **Google Antigravity**, **Claude Code**, **Claude Desktop** o **Cursor**.
+1. **Bootstrap Sicuro al Primo Avvio**: Su un nuovo vault, leggi il token monouso generato nel volume host:
+   ```bash
+   docker exec engramvault cat /app/data/vault.db.bootstrap
+   ```
+   Apri **`http://localhost:5006`**, inserisci il token di bootstrap, imposta una password amministratore (almeno 12 caratteri) e scegli **Protetto** (predefinito) oppure **LAN aperta** per Agent REST/MCP.
+2. **Popola il Vault**: Usa il **Wizard Quickstart** per importare un export di ChatGPT/Claude/Gemini/Antigravity, oppure clicca su **Carica Dataset Demo** per provare subito Ricerca Ibrida, Core Memory Blocks, Fatti, Decisioni e Relazioni.
+3. **Collega i tuoi Agenti AI via MCP 2.0**: Crea una credenziale scoped in **Impostazioni → Sicurezza**, poi configura **Google Antigravity**, **Claude Code**, **Claude Desktop** o **Cursor**:
+   ```json
+   {
+     "mcpServers": {
+       "engramvault": {
+         "serverUrl": "http://localhost:5006/mcp",
+         "headers": {
+           "Authorization": "Bearer <TUO_TOKEN_SCOPED>"
+         }
+       }
+     }
+   }
+   ```
 
 ---
 
-## 🎨 Motore Multi-Tema & Custom Theme Studio (`gaskb-style` M3)
+## 🤖 Agent API & Server MCP 2.0 Nativo
 
-- **5 Palette M3 Integrate (modalità `Dark` e `Light`)**: Passa istantaneamente dalla testata tra **🟢 Emerald Cyber**, **🟠 Amber Gold**, **🟣 Indigo Deep**, **🔴 Ruby Crimson** e **⚪ Slate Minimal**.
-- **Custom Theme Studio (`+ Crea Tema Personalizzato`)**: Seleziona colori personalizzati per Primario, Secondario, Sfondo e Superficie con anteprima in tempo reale, salva su SQLite (`POST /api/themes`) ed esporta/importa configurazioni JSON.
+Tutti gli 11 tool MCP usano i nomi canonici `engramvault_*`. I vecchi nomi `memoria_*` restano disponibili come alias `[DEPRECATED]` per retrocompatibilità.
 
----
-
-## 🔐 Sicurezza, Bearer Token, Protezione Web & Upload (v2.9.1)
-
-- **Politica di accesso Web API**: Le installazioni protette richiedono una sessione Web o una credenziale con il permesso appropriato. La configurazione amministrativa richiede una sessione amministrativa o il permesso admin.
-- **Bearer Token per API / MCP (`MEMORIA_API_TOKEN`)**: Protegge `/api/v1/agent/*` e `/mcp` con `Authorization: Bearer <token>`. Supportato in modo trasparente in `ClaudeCodeSyncer`, `AntigravitySyncer` e nel proxy stdio MCP. Creazione di credenziali scoped con segreto monouso, revoca e compatibilità legacy in **⚙️ Impostazioni → Sicurezza**.
-- **Upload Streaming Sicuro & Limiti sulle Risorse (`MEMORIA_MAX_UPLOAD_MB`)**:
-  - Lista bianca rigida per le estensioni consentite (`.json`, `.jsonl`, `.zip`, `.md`, `.txt`), con rifiuto immediato dei formati non autorizzati (`400 Bad Request`).
-  - Streaming a blocchi con tetto massimo configurabile (predefinito: `100MB`), restituendo `413 Payload Too Large` in caso di superamento.
-  - Esecuzione del parsing, chunking e calcolo degli embedding delegata a `asyncio.to_thread` per mantenere reattivo l'event loop asincrono.
-- **Validazione Rigida dello Schema (Pydantic Literals)**: Gli endpoint per agenti e curation validano stati e tipologie tramite Pydantic Literals, rispondendo con errori puliti `422 Unprocessable Entity`.
-- **Difesa da XSS Stored**: Tutto il rendering Markdown e l'interpolazione delle card sono igienizzati tramite **DOMPurify** ed escaping delle entità HTML.
-- **Privacy delle Chiavi API**: Le chiavi API per Google Gemini sono inviate tramite header HTTP ufficiale `x-goog-api-key` anziché parametri di query nell'URL, prevenendo l'esposizione nei log dei reverse proxy.
-
----
-
-## 📲 Progressive Web App (PWA) & Integrazione Mobile (v2.4.0)
-
-EngramVault può essere installato direttamente su qualsiasi smartphone (Android e iOS) come **Progressive Web App**:
-
-- **Esperienza Standalone Nativa**: Si avvia a schermo intero senza barre di navigazione del browser, con icone ad alta definizione personalizzate (192x192, 512x512, maskable e 180x180 Apple Touch Icon).
-- **Web Share Target (Android)**: Si integra direttamente con il menu di condivisione di sistema. Condividi testo, link ad articoli, video YouTube o note da Chrome, WhatsApp o altre app direttamente verso EngramVault per avviare una ricerca ibrida immediata o salvare un `FACT` o `DECISION`.
-- **Service Worker & Offline Shell**: Gli asset statici (design system CSS, temi, icone, shell principale) sono memorizzati nella cache locale tramite `service-worker.js` con strategia stale-while-revalidate per caricamenti istantanei.
-
-### Come Installare su Smartphone:
-- **Android (Chrome / Brave / Edge)**: Apri l'URL della tua istanza (es. `http://localhost:5006` o `https://vault.example.com`) $\rightarrow$ tocca il menu del browser (⋮) $\rightarrow$ seleziona **"Installa app"** o **"Aggiungi a schermata Home"**.
-- **iOS (Safari)**: Apri l'URL della tua istanza $\rightarrow$ tocca il pulsante Condividi (⎋) $\rightarrow$ seleziona **"Aggiungi alla schermata Home"**.
+| Tool MCP Canonico | Endpoint REST (`v1`) | Descrizione |
+|---|---|---|
+| `engramvault_get_context` | `GET\|POST /api/v1/agent/context` | Contesto sessione in `< 50ms`: Core Memory Blocks + `FACT` e `DECISION` verificati filtrati per query o categorie. |
+| `engramvault_get_blocks` | `GET /api/memory-blocks` | Elenca i Core Memory Blocks attivi (filtrabili per categoria o label). |
+| `engramvault_update_block` | `PUT /api/memory-blocks/{label}` | Crea o aggiorna un Core Memory Block rispettando il budget caratteri configurato. |
+| `engramvault_search` | `GET /api/v1/agent/search?q=...` | Ricerca ibrida FTS5 + Vettori (RRF) su `FACT`, `CLAIM`, `DECISION`, relazioni del grafo e chunk di conversazioni. |
+| `engramvault_ask` | `POST /api/v1/agent/ask` | Sintesi multi-hop basata sulle evidenze: fatti verificati, topologia del grafo, decisioni ed estratti con citazioni. |
+| `engramvault_get_conversation` | `GET /api/v1/agent/conversation/{id}` | Recupera la trascrizione cronologica completa di una conversazione tramite `conversation_id`. |
+| `engramvault_get_entity_graph` | `GET /api/v1/agent/graph/{entity}` | Attraversa gli archi uscenti ed entranti nel Knowledge Graph (1–2 hop) per un'entità. |
+| `engramvault_remember_fact` | `POST /api/v1/agent/remember` | Propone un `FACT` o `CLAIM` nel Knowledge Layer (inviato in Review Queue se non autorizzato). |
+| `engramvault_forget_fact` | `POST /api/v1/agent/forget` | Invalida in modo non distruttivo (`is_current=0`, `valid_until=now`) un fatto obsoleto per ID o `(subject, predicate)`. |
+| `engramvault_remember_decision` | `POST /api/v1/agent/remember` | Registra o propone una `DECISION` tecnica/architetturale (`ADOPTED`, `EVALUATING`, `ABANDONED`). |
+| `engramvault_remember_relation` | `POST /api/v1/agent/relation` | Collega due entità con un arco diretto tipizzato (`from_entity`, `relation_type`, `to_entity`) nel grafo unificato. |
 
 ---
 
-## 🕸️ Knowledge Graph & Ragionamento Multi-Hop (v2.9.0)
+## 🎨 Web UI, Curation Studio & PWA Mobile (`gaskb-style` M3)
 
-EngramVault modella topologie di rete, stack software, setup hardware e dipendenze tra progetti tramite un **Knowledge Graph** epistemico:
-
-- **Archi Diretti e Tipizzati**: Relazioni tra entità con predicati semantici:
-  - `connected_to` (es. `Focusrite Scarlett 2i2` $\rightarrow$ `MacBook Pro M1`)
-  - `runs_on` / `installed_on` (es. `EngramVault` $\rightarrow$ `Docker Server 10.0.0.5`)
-  - `depends_on` / `uses` (es. `Home Assistant` $\rightarrow$ `Zigbee2MQTT`)
-  - `part_of` / `subproject_of` (es. `Agent Curation UI` $\rightarrow$ `Engram AI`)
-  - `compatible_with`, `created_by`, `configured_with`.
-- **Attraversamento Multi-Hop (BFS)**:
-  - Espansione del grafo a 1 e 2 hop integrata nel database engine (`Database.get_entity_graph`).
-  - Interroga automaticamente le connessioni uscenti ed entranti durante le ricerche agentiche (`memoria_search`) e sintetizza il contesto relazionale in `memoria_ask`.
-- **Esploratore Relazioni Interattivo nella UI**:
-  - Griglia filtrabile delle relazioni direttamente nella scheda **Entità & Fatti**.
-  - Modale interattiva di creazione (`+ Aggiungi Relazione`) e rimozione rapida.
+- **6 Viste Integrate**:
+  1. **Ask & Search**: Barra di ricerca universale (`⌘K`), card KPI, 4 modalità (`Auto`, `Sintetica`, `Strutturata`, `Estrattiva`) con tooltip ed esempi, e risposte Markdown citate.
+  2. **Fatti & Entità**: Sotto-viste per **Entità & Fatti**, **Relazioni Knowledge Graph**, **Review Queue** (approva/rifiuta/modifica anche in blocco) e **Core Memory**.
+  3. **Decisioni & Timeline**: Registro decisioni filtrabile affiancato dalla timeline temporale SCD Type 2.
+  4. **Vault Conversazioni**: Vista Master/Detail con filtri per provider e modale a tutto schermo.
+  5. **Importa & Arricchisci**: Upload streaming drag-and-drop, scansione drop-folder, stato live del Batch Enrich LLM e reindicizzazione embedding.
+  6. **Admin & Impostazioni**: Configurazione multi-provider LLM (Ollama, OpenRouter, Gemini, Anthropic, OpenAI, DeepSeek, Grok), router System 1 Jev opzionale e gestione Sicurezza/Credenziali Scoped.
+- **Mobile-Friendly & PWA Installabile**: Header compatto sticky con menu a cassetto + barra di navigazione fissa in basso per le 4 viste principali su mobile (`< 768px`), controlli touch-friendly, modali scorrevoli, **Web Share Target** Android e shell offline.
+- **Temi & i18n**: 5 palette Material 3 (`Emerald`, `Amber`, `Indigo`, `Ruby`, `Slate`) in modalità Dark & Light + **Custom Theme Studio** (export/import JSON), interfaccia bilingue **EN / IT** (`engramvault/i18n/locales/*.json`) e **asset 100% locali offline** (Tailwind CSS, Marked, DOMPurify, icone SVG pure).
 
 ---
 
-## 🏷️ Tassonomia Open-World & Auto-Discovery delle Categorie (v2.8.0)
+## 🔐 Sicurezza, Credenziali Scoped & Privacy
 
-- **Auto-Discovery Dinamica delle Categorie**: L'arricchitore include dinamicamente le categorie note nei prompt di estrazione. Quando individua entità in nuovi ambiti specialistici (es. `ham_radio`, `homelab_infra`, `audio_pro_studio`, `hardware_pc`, `cooking`), genera categorie snake_case concise senza appiattirle in contenitori generici.
-- **Normalizzazione Categorie & Alias Canonici (v2.9.2)**: `Database.upsert_entity` normalizza le categorie in snake_case e unifica varianti frammentate (es. `homelab`, `infrastruttura`, e `homelab & infra` $\rightarrow$ `homelab_infra`).
-- **CLI di Raggruppamento in Batch (`scripts/recluster_categories.py`)**: Migra le entità esistenti dalla categoria `general` a categorie specifiche tramite un processo a due stadi:
-  1. *Stadio 1 (Euristiche a latenza zero)*: Corrispondenza immediata su parole chiave di dominio.
-  2. *Stadio 2 (Mappatura LLM in batch)*: Raggruppa le entità in payload indicizzati da 50 elementi per una classificazione rapida tramite `deepseek-chat` o modelli locali.
+- **100% Local-First**: Gira interamente nella tua LAN con SQLite locale ed embedding ONNX su CPU locale. Le chiamate a LLM esterni sono sempre facoltative.
+- **Credenziali Scoped Revocabili**: Gestisci token Bearer a privilegi minimi in **Impostazioni → Sicurezza** (`POST/GET /api/security/credentials`, `DELETE /api/security/credentials/{id}`):
+  - `memory:read` — Ricerca, `/context`, `/ask`, grafo e lettura conversazioni via REST/MCP.
+  - `memory:write` — Proposte agenti (`remember`, `relation`, `forget`) e sync/upload non verificati.
+  - `memory:curate` — Approvazioni, modifiche ed eliminazioni dalla Review Queue.
+  - `admin` — Configurazione sicurezza, ciclo di vita credenziali e impostazioni provider.
+- **Segreti Cifrati & Hardening Input**: Chiavi API e token sono cifrati con Fernet in SQLite (`ENGRAMVAULT_MASTER_KEY` o file `.engramvault.key` `0600`); gli upload applicano allowlist di estensioni e limiti streaming (`ENGRAMVAULT_MAX_UPLOAD_MB`); tutto il Markdown renderizzato è sanitizzato con DOMPurify; le credenziali in query string sono rifiutate.
+- **Esclusione Workspace Sensibili**: Inserisci un file sentinella `.no-vault`, `.no-engramvault` o `.engramvaultignore` in qualsiasi repo riservato (o configura `ENGRAMVAULT_SYNC_EXCLUDE` / `~/.engramvault/sync_ignore.txt`) per escluderlo dai syncer Antigravity e Claude Code.
 
----
-
-## ⚡ Concorrenza, CLI & Ottimizzazioni UX (v2.3.0)
-
-- **Event Loop Asincrono Non Bloccante**: Tutte le operazioni sincrone SQLite, BM25, matrici di embedding e query LLM sono delegate a `asyncio.to_thread` per garantire risposte sub-millisecondo sotto carico.
-- **Protezione Reshape dei BLOB Vettoriali**: Valida l'integrità del buffer float a 384 dimensioni (`1536` byte) in `_ensure_vector_cache`, ignorando in modo sicuro record corrotti.
-- **Tracker Conversazioni Non Arricchite**: La vista "Importa & Arricchisci" mostra contatori in tempo reale delle conversazioni non ancora analizzate (`X in attesa / Y totali`).
-- **CLI Robusta**: Suite completa di test unitari per i comandi della CLI `engramvault` (`init`, `seed`, `stats`, `search`, `ask`, `entities`, `decisions`, `timeline`) con supporto per il posizionamento globale del parametro `--db`.
+Consulta **[SECURITY.md](SECURITY.md)** per l'architettura di sicurezza completa e le note di migrazione.
 
 ---
 
-## 🔒 Esclusione Workspace Sensibili & File Sentinella (v2.12.6)
+## ⚙️ Variabili d'Ambiente
 
-Evita che progetti confidenziali, repository con NDA o workspace privati vengano sincronizzati con EngramVault da **Google Antigravity** e **Claude Code**:
+Tutte le variabili usano il prefisso `ENGRAMVAULT_` (i prefissi legacy `MEMORIA_` restano supportati come fallback):
 
-- **File Sentinella**: È sufficiente creare un file `.no-vault`, `.no-engramvault` o `.engramvaultignore` nella cartella radice di qualsiasi progetto riservato. Entrambi i sincronizzatori risalgono l'albero delle directory ed escludono automaticamente le relative sessioni.
-- **Pattern di Esclusione**: Usa l'opzione CLI `--exclude "*pattern1*,*pattern2*"`, la variabile d'ambiente `ENGRAMVAULT_SYNC_EXCLUDE`, oppure inserisci i pattern in `~/.engramvault/sync_ignore.txt`.
-- **Zero Overhead**: Le sessioni escluse vengono memorizzate con `ignored: true` nel file di stato della sincronizzazione, evitando scansioni e log ripetuti.
-
----
-
-## 🤖 Agent API & Server MCP Nativo
-
-| Strumento MCP / Endpoint REST | Descrizione |
-|---|---|
-| `memoria_get_context` (`GET|POST /api/v1/agent/context`) | Profilo utente ultra-rapido (< 50ms) e riassunto del contesto homelab per prompt injection di agenti (`/context`), con filtro categorie (`categories=...`) e focus semantico (`q=...` / `query=...`). |
-| `memoria_search` (`GET /api/v1/agent/search?q=...`) | Ricerca ibrida su `FACT`, `CLAIM`, `DECISION`, relazioni del grafo e oltre 80.000 chunk di conversazione in `< 30ms`. |
-| `memoria_get_conversation` (`GET /api/v1/agent/conversation/{id}`) | Recupera la trascrizione cronologica completa di qualsiasi conversazione tramite `conversation_id`. |
-| `memoria_get_entity_graph` (`GET /api/v1/agent/graph/{entity}`) | Attraversa le connessioni entranti e uscenti nel Knowledge Graph (1 o 2 hop) per qualsiasi entità. |
-| `memoria_ask` (`POST /api/v1/agent/ask`) | Esegue la sintesi multi-hop sull'inventario verificato (`FACT`), sulla topologia del grafo e sulle discussioni passate. |
-| `memoria_remember_fact` (`POST /api/v1/agent/remember`) | Propone un `FACT` o `CLAIM` nel Knowledge Layer per la verifica. |
-| `memoria_remember_decision` (`POST /api/v1/agent/remember`) | Registra una `DECISION` tecnica o architetturale nel registro permanente. |
-| `memoria_remember_relation` (`POST /api/v1/agent/relation`) | Collega due entità con un arco diretto tipizzato (`from_entity`, `relation_type`, `to_entity`). |
+```env
+ENGRAMVAULT_DEFAULT_LANG=en                 # en | it
+ENGRAMVAULT_DEFAULT_THEME=emerald           # emerald | amber | indigo | ruby | slate
+ENGRAMVAULT_EMBEDDING_BACKEND=auto          # auto | fastembed | api | gemini | ollama | native
+ENGRAMVAULT_SYNTHESIS_CONTEXT_TOKENS=8192   # 1024..32768 (budget contesto sintesi)
+ENGRAMVAULT_WEB_PASSWORD=                   # Password admin Web UI opzionale (salta il file bootstrap)
+ENGRAMVAULT_API_TOKEN=                      # Token Bearer globale legacy opzionale
+ENGRAMVAULT_TRUSTED_WRITE_TOKEN=            # Token scrittura fidata opzionale (X-EngramVault-Trusted-Write-Token)
+ENGRAMVAULT_MASTER_KEY=                     # Chiave Fernet opzionale per segreti cifrati at-rest
+ENGRAMVAULT_MAX_UPLOAD_MB=100               # Limite massimo upload streaming
+ENGRAMVAULT_LLM_PROVIDER=                   # Opzionale: ollama | openrouter | gemini | anthropic | openai | deepseek | grok
+ENGRAMVAULT_JEV_ENABLED=false               # Router System 1 Jev opzionale (true | false)
+ENGRAMVAULT_JEV_MODEL=typesafe/jev-1.13     # ID modello Jev
+ENGRAMVAULT_JEV_TIMEOUT=5.0                 # Timeout (s) prima del fallback euristico locale
+```
 
 ---
 
-## 🌐 Internazionalizzazione (`i18n`) & Variabili d'Ambiente
-
-- **`i18n` Modulare (`engramvault/i18n/locales/*.json`)**: Include **Inglese (`en`)** come predefinito e supporto completo per l'**Italiano (`it`)** su tutte le 6 schede, finestre modali e card dinamiche. Per aggiungere una lingua basta inserire `<lang>.json` nella cartella `engramvault/i18n/locales/`.
-- **Variabili d'Ambiente**:
-  Tutte le variabili supportano il prefisso `ENGRAMVAULT_` (con fallback automatico ai prefissi legacy `MEMORIA_`):
-  ```env
-  ENGRAMVAULT_DEFAULT_LANG=en
-  ENGRAMVAULT_DEFAULT_THEME=emerald       # emerald | amber | indigo | ruby | slate
-  ENGRAMVAULT_API_TOKEN=                  # Bearer token opzionale per /api/v1/agent/* e /mcp
-  ENGRAMVAULT_WEB_PASSWORD=               # Password opzionale per la schermata di login Web
-  ENGRAMVAULT_EMBEDDING_BACKEND=auto      # auto | api | gemini | ollama | fastembed | native
-  ENGRAMVAULT_LLM_PROVIDER=               # Provider LLM opzionale: openai | anthropic | gemini | grok | deepseek | qwen
-  ENGRAMVAULT_JEV_ENABLED=false           # Motore System 1 Jev opzionale (true | false)
-  ENGRAMVAULT_JEV_MODEL=typesafe/jev-1.13 # typesafe/jev-1.13 o qwen2.5-1.5b locale
-  ENGRAMVAULT_JEV_BASE_URL=https://openrouter.ai/api/v1
-  ENGRAMVAULT_JEV_TIMEOUT=5.0             # Timeout in secondi prima del fallback su euristica locale
-  ```
-
----
-
-## 🎨 UI & Design System (`gaskb_style`)
-
-- **Iconografia Vettoriale SVG**: Zero emoji di sistema nei menu, card e azioni; set completo di icone vettoriali SVG scalabili ad alta definizione con ereditarietà di colore `currentColor` per una visualizzazione nitida su qualsiasi densità di pixel.
-- **Motore Multi-Tema (M3 Dark & Light)**: 5 palette integrate (`emerald`, `amber`, `indigo`, `ruby`, `slate`) con Custom Theme Studio per creare, esportare e importare temi personalizzati.
-
----
-
-## 🧪 Esecuzione dei Test
+## 🧪 Sviluppo, Build Frontend & Test
 
 ```bash
+# Esegui la suite di test Python
 pytest
+
+# Rigenera gli asset frontend offline versionati (Tailwind CSS + Marked/DOMPurify)
+cd frontend && npm ci && npm run build
+
+# Esegui il benchmark bilingue riproducibile di retrieval
+python scripts/eval_retrieval.py
 ```
 
 ---
@@ -250,30 +189,4 @@ pytest
 
 Rilasciato sotto licenza **MIT**. Consulta [LICENSE](LICENSE) per tutti i dettagli.
 
-*EngramVault crea una memoria privata e self-hosted per i tuoi workflow con l'AI ed è distribuito gratuitamente. Se ti è utile, sentiti libero di [offrirmi un caffè su Ko-fi ☕](https://ko-fi.com/gaskb).*
-
-
-## Sicurezza e onboarding (v2.25)
-
-I nuovi database richiedono autenticazione. Al primo avvio, leggere sul server la credenziale monouso nel file riservato al proprietario `<percorso-db>.bootstrap` (Docker: `/app/data/vault.db.bootstrap`).
-
-```bash
-docker compose exec engramvault cat /app/data/vault.db.bootstrap
-```
-
-Aprire l’interfaccia, inserire la credenziale, scegliere una password di almeno 12 caratteri e selezionare **Protetto** (predefinito) o **LAN aperta** per Agent REST/MCP. La LAN aperta consente lettura e scrittura agenti anonime; Web e impostazioni amministrative restano protette. Il file viene rimosso dopo il bootstrap. In alternativa configurare `ENGRAMVAULT_WEB_PASSWORD`. Un `ENGRAMVAULT_API_TOKEN` esplicitamente configurato mantiene la compatibilità legacy e, in assenza di password Web, può autenticare le API amministrative per impostarla tramite `POST /api/security/config`.
-
-I Vault esistenti migrano automaticamente conservando la precedente esposizione Web/agent e i token già configurati. Un’installazione LAN aperta deve completare il bootstrap tramite il banner o `/login` prima di modificare le impostazioni amministrative. L’accesso LAN agenti precedente è preservato finché non viene modificato esplicitamente. Disabilitare la compatibilità token globale nei Settings dopo la migrazione dei client; il token configurato tramite variabile d’ambiente ha precedenza.
-
-| Permesso | Autorizzazione |
-|---|---|
-| `memory:read` | Ricerca, contesto, lettura, query e grafo via REST e MCP |
-| `memory:write` | Proposte di conoscenza, relazioni e importazione non verificata; nessuna approvazione |
-| `memory:curate` | Revisione, modifica e cancellazione via REST |
-| `admin` | Credenziali, provider e gestione amministrativa via REST |
-
-I permessi sono indipendenti; combinare quelli necessari. Le credenziali si creano e revocano nei Settings o tramite `POST/GET /api/security/credentials` e `DELETE /api/security/credentials/{id}`. Il segreto è mostrato una sola volta, viene salvato come digest e la revoca è effettiva dalla richiesta successiva. Usare l’header `Authorization: Bearer <credenziale>` (proxy stdio: `ENGRAMVAULT_API_TOKEN`). Le credenziali in query string non sono più accettate.
-
-### Frontend offline
-
-CSS, parser Markdown, sanitizzatore e font di sistema sono locali. La PWA memorizza soltanto asset statici esplicitamente elencati e una pagina offline priva di dati sensibili. Login, HTML autenticato e API non vengono memorizzati. Il service worker richiede un contesto sicuro (HTTPS o localhost); l’interfaccia funziona comunque senza Internet quando il server locale è raggiungibile. Per rigenerare gli asset versionati: `cd frontend && npm ci && npm run build`. Licenze in `engramvault/web/static/vendor`.
+*EngramVault è gratuito e open source. Se ti è utile, sentiti libero di [offrirmi un caffè su Ko-fi ☕](https://ko-fi.com/gaskb).*
