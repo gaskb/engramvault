@@ -1,4 +1,4 @@
-"""MCP Server metadata, instructions, and JSON Schema tool definitions."""
+"""MCP Server metadata, instructions, and JSON Schema tool definitions (#37, #66)."""
 
 from typing import Any, Dict, List
 
@@ -11,22 +11,23 @@ MCP_SERVER_INFO = {
 
 MCP_INSTRUCTIONS = (
     "EngramVault è il Vault Storico delle conversazioni (ChatGPT, Claude, Gemini, Ollama, Antigravity), "
-    "dei Fatti Verificati (inventario hardware/software, configurazioni, preferenze) e delle Decisioni Architetturali dell'utente.\n"
-    "Usa `memoria_get_context` come prima chiamata ad avvio sessione (o per il comando /context) per ottenere il profilo utente consolidato in < 50ms.\n"
-    "Usa `memoria_search` per cercare rapidamente discussioni passate, fatti o decisioni su un argomento.\n"
-    "Usa `memoria_get_conversation` per leggere i messaggi completi di una conversazione trovata.\n"
-    "Usa `memoria_remember_fact` o `memoria_remember_decision` per salvare nuove decisioni o fatti emersi durante la sessione."
+    "dei Core Memory Blocks, dei Fatti Verificati (inventario hardware/software, configurazioni, preferenze) "
+    "e delle Decisioni Architetturali dell'utente.\n"
+    "Usa `engramvault_get_context` come prima chiamata ad avvio sessione (o per il comando /context) per ottenere il profilo utente consolidato e i Core Memory Blocks in < 50ms.\n"
+    "Usa `engramvault_search` per cercare rapidamente discussioni passate, fatti o decisioni su un argomento.\n"
+    "Usa `engramvault_get_conversation` per leggere i messaggi completi di una conversazione trovata.\n"
+    "Usa `engramvault_remember_fact`, `engramvault_remember_decision` o `engramvault_update_block` per salvare nuove conoscenze emerse durante la sessione.\n"
+    "Nota: i tool con prefisso `memoria_*` restano disponibili come alias deprecati per retrocompatibilità."
 )
 
-MCP_TOOLS_SCHEMA: List[Dict[str, Any]] = [
+_CANONICAL_MCP_TOOLS: List[Dict[str, Any]] = [
     {
-        "name": "memoria_get_context",
+        "name": "engramvault_get_context",
         "description": (
-            "Recupera in tempi ultra-rapidi (< 50ms) il Profilo Utente consolidato e il contesto attivo "
-            "(fatti verificati attivi, configurazioni, hardware posseduto e decisioni architetturali). "
-            "Supporta filtraggio per categorie (es. 'homelab_infra', 'software', 'hardware_pc') e query "
-            "per limitare il contesto a quanto pertinente alla sessione di lavoro. "
-            "Ideale da richiamare all'inizio di una sessione di lavoro o per l'equivalente del comando /context."
+            "Recupera in tempi ultra-rapidi (< 50ms) i Core Memory Blocks attivi, il Profilo Utente consolidato "
+            "e il contesto attivo (fatti verificati attivi, configurazioni, hardware posseduto e decisioni architetturali). "
+            "Supporta filtraggio per categorie (es. 'homelab_infra', 'software', 'hardware_pc'), blocchi ('blocks') e query "
+            "per limitare il contesto a quanto pertinente alla sessione di lavoro."
         ),
         "inputSchema": {
             "type": "object",
@@ -38,6 +39,10 @@ MCP_TOOLS_SCHEMA: List[Dict[str, Any]] = [
                 "categories": {
                     "type": "string",
                     "description": "Filtro opzionale per categoria/e separate da virgola (es. 'homelab_infra', 'software,hardware_pc').",
+                },
+                "blocks": {
+                    "type": "string",
+                    "description": "Filtro opzionale per label di Core Memory Blocks separati da virgola (es. 'homelab_topology,coding_standards').",
                 },
                 "max_facts": {
                     "type": "integer",
@@ -53,10 +58,10 @@ MCP_TOOLS_SCHEMA: List[Dict[str, Any]] = [
         },
     },
     {
-        "name": "memoria_search",
+        "name": "engramvault_search",
         "description": (
             "Ricerca ibrida ultra-veloce (< 30ms) nel Vault di EngramVault (Fatti verificati, Claims, Decisioni storiche "
-            "e oltre 39.000 messaggi di conversazioni passate su ChatGPT, Claude, Gemini, Ollama e Antigravity). "
+            "e chunk di conversazioni passate su ChatGPT, Claude, Gemini, Ollama e Antigravity). "
             "Restituisce sia un riassunto Markdown pronto per l'agente sia i dati strutturati con conversation_id."
         ),
         "inputSchema": {
@@ -84,7 +89,7 @@ MCP_TOOLS_SCHEMA: List[Dict[str, Any]] = [
         },
     },
     {
-        "name": "memoria_get_conversation",
+        "name": "engramvault_get_conversation",
         "description": (
             "Recupera i dettagli completi, i fatti/decisioni estratti e la trascrizione dei messaggi di una specifica "
             "conversazione passata tramite il suo `conversation_id`."
@@ -106,7 +111,7 @@ MCP_TOOLS_SCHEMA: List[Dict[str, Any]] = [
         },
     },
     {
-        "name": "memoria_ask",
+        "name": "engramvault_ask",
         "description": (
             "Interroga il motore di sintesi LLM di EngramVault per ottenere una risposta ragionata multi-hop "
             "combinando l'inventario utente (FACT), i claims tecnici e le fonti storiche."
@@ -129,7 +134,7 @@ MCP_TOOLS_SCHEMA: List[Dict[str, Any]] = [
         },
     },
     {
-        "name": "memoria_remember_fact",
+        "name": "engramvault_remember_fact",
         "description": (
             "Propone un nuovo fatto (FACT) o preferenza, in attesa di verifica salvo autorizzazione esplicita, nel Knowledge Layer di EngramVault "
             "(es. possesso di un componente hardware/software, configurazione scelta, preferenza tecnica)."
@@ -163,7 +168,7 @@ MCP_TOOLS_SCHEMA: List[Dict[str, Any]] = [
         },
     },
     {
-        "name": "memoria_remember_decision",
+        "name": "engramvault_remember_decision",
         "description": (
             "Propone una Decisione Architetturale o Tecnica da verificare nel registro decisionale di EngramVault."
         ),
@@ -188,7 +193,7 @@ MCP_TOOLS_SCHEMA: List[Dict[str, Any]] = [
         },
     },
     {
-        "name": "memoria_get_entity_graph",
+        "name": "engramvault_get_entity_graph",
         "description": (
             "Esplora il grafo di conoscenza (Knowledge Graph) intorno a un'entità fino a una profondità indicata (1 o 2 salti), "
             "restituendo le relazioni semantiche/fisiche connesse (es. 'connected_to', 'runs_on', 'part_of', 'depends_on', 'uses'), "
@@ -199,7 +204,7 @@ MCP_TOOLS_SCHEMA: List[Dict[str, Any]] = [
             "properties": {
                 "entity": {
                     "type": "string",
-                    "description": "Nome dell'entità o UUID da esplorare nel grafo (es. 'Yaesu FT-891', 'EngramVault', 'Docker', 'Proxmox').",
+                    "description": "Nome dell'entità o UUID da esplorare nel grafo (es. 'EngramVault', 'Docker', 'Proxmox').",
                 },
                 "depth": {
                     "type": "integer",
@@ -211,10 +216,10 @@ MCP_TOOLS_SCHEMA: List[Dict[str, Any]] = [
         },
     },
     {
-        "name": "memoria_remember_relation",
+        "name": "engramvault_remember_relation",
         "description": (
             "Collega semanticamente due entità nel Knowledge Graph creando una relazione diretta "
-            "(es. 'Yaesu FT-891' connected_to 'Antenna Dipolo', 'EngramVault' runs_on 'Docker')."
+            "(es. 'EngramVault' runs_on 'Docker', 'Shure SM58' connected_to 'Audient iD24')."
         ),
         "inputSchema": {
             "type": "object",
@@ -230,7 +235,7 @@ MCP_TOOLS_SCHEMA: List[Dict[str, Any]] = [
         },
     },
     {
-        "name": "memoria_forget_fact",
+        "name": "engramvault_forget_fact",
         "description": (
             "Invalida in modo non distruttivo (SCD Type 2: is_current=0, valid_until=now) un fatto o una relazione "
             "del Knowledge Graph non più attuali (es. hardware venduto, servizio dismesso, cavo spostato). "
@@ -262,4 +267,79 @@ MCP_TOOLS_SCHEMA: List[Dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "engramvault_get_blocks",
+        "description": (
+            "Legge l'elenco dei Core Memory Blocks o un singolo blocco per `label`, inclusi `used_chars` e `max_chars` residui. "
+            "Utile prima di eseguire un `engramvault_update_block`."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "label": {
+                    "type": "string",
+                    "description": "Label opzionale di un singolo blocco (es. 'homelab_topology'). Se omessa, elenca i blocchi.",
+                },
+                "include_inactive": {
+                    "type": "boolean",
+                    "description": "Include anche i blocchi disattivati (default: false).",
+                    "default": False,
+                },
+            },
+        },
+    },
+    {
+        "name": "engramvault_update_block",
+        "description": (
+            "Aggiorna il contenuto di un Core Memory Block esistente (`replace` o `append`) rispettando il budget `max_chars`. "
+            "Restituisce errore esplicito con caratteri usati/disponibili se il budget viene superato."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "label": {
+                    "type": "string",
+                    "description": "Label del blocco da aggiornare (es. 'homelab_topology', 'coding_standards').",
+                },
+                "content": {
+                    "type": "string",
+                    "description": "Nuovo testo da sostituire (`replace`) o accodare (`append`).",
+                },
+                "operation": {
+                    "type": "string",
+                    "enum": ["replace", "append"],
+                    "description": "Modalità di aggiornamento: 'replace' (default) o 'append'.",
+                    "default": "replace",
+                },
+                "title": {
+                    "type": "string",
+                    "description": "Titolo opzionale aggiornato del blocco.",
+                },
+            },
+            "required": ["label", "content"],
+        },
+    },
 ]
+
+
+def _build_legacy_aliases(canonical_tools: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    aliases: List[Dict[str, Any]] = []
+    for tool in canonical_tools:
+        canonical_name = tool["name"]
+        legacy_name = canonical_name.replace("engramvault_", "memoria_", 1)
+        aliases.append(
+            {
+                "name": legacy_name,
+                "description": f"[DEPRECATED: use `{canonical_name}` instead] {tool['description']}",
+                "inputSchema": tool["inputSchema"],
+            }
+        )
+    return aliases
+
+
+CANONICAL_TOOL_NAMES = frozenset(t["name"] for t in _CANONICAL_MCP_TOOLS)
+LEGACY_TO_CANONICAL_TOOL = {
+    t["name"].replace("engramvault_", "memoria_", 1): t["name"] for t in _CANONICAL_MCP_TOOLS
+}
+
+MCP_TOOLS_SCHEMA: List[Dict[str, Any]] = _CANONICAL_MCP_TOOLS + _build_legacy_aliases(_CANONICAL_MCP_TOOLS)

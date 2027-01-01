@@ -9,7 +9,9 @@ from pydantic import ValidationError
 
 from engramvault.db.engine import Database
 from engramvault.db.models import RelationRecord
+from engramvault.db.repositories.memory_blocks import BlockBudgetExceededError
 from engramvault.knowledge.remember import RememberRequest, remember
+from engramvault.mcp.schemas import LEGACY_TO_CANONICAL_TOOL
 from engramvault.verification import statement_label
 from engramvault.knowledge.extractor import guess_category
 from engramvault.knowledge.query_planner import QueryPlanner
@@ -28,8 +30,12 @@ def handle_mcp_tool_call(
     trusted_write: bool = False,
 ) -> Dict[str, Any]:
     """Executes an MCP tool call in-process against Database & QueryPlanner."""
+    canonical = LEGACY_TO_CANONICAL_TOOL.get(name, name)
+    if name in LEGACY_TO_CANONICAL_TOOL:
+        logger.warning("Deprecated MCP tool '%s' called; migrate to '%s'", name, canonical)
+
     try:
-        if name == "memoria_search":
+        if canonical == "engramvault_search":
             res = build_agent_search_response(
                 db=db,
                 planner=planner,
@@ -41,7 +47,7 @@ def handle_mcp_tool_call(
             )
             return {"content": [{"type": "text", "text": res["markdown_brief"]}], "structuredContent": res}
 
-        if name == "memoria_get_conversation":
+        if canonical == "engramvault_get_conversation":
             conv_id = str(arguments.get("conversation_id", "")).strip()
             res = build_agent_conversation_response(
                 db=db,
@@ -53,39 +59,56 @@ def handle_mcp_tool_call(
                 return {"isError": True, "content": [{"type": "text", "text": f"Conversazione `{conv_id}` non trovata nel Vault."}]}
             return {"content": [{"type": "text", "text": res["markdown_transcript"]}], "structuredContent": res}
 
-        if name == "memoria_ask":
+        if canonical == "engramvault_ask":
             res = planner.route_query(str(arguments.get("query", "")).strip(), mode=str(arguments.get("mode", "auto")))
             answer_md = res.get("answer") or json.dumps(res, ensure_ascii=False, indent=2)
             return {"content": [{"type": "text", "text": answer_md}], "structuredContent": res}
 
-        if name == "memoria_get_context":
+        if canonical == "engramvault_get_context":
             ctx = db.build_agent_context(
                 query=arguments.get("query") or arguments.get("q"),
                 categories=arguments.get("categories") or arguments.get("category"),
                 max_facts=int(arguments.get("max_facts", 50)),
                 max_decisions=int(arguments.get("max_decisions", 20)),
+                blocks=arguments.get("blocks"),
             )
             return {"content": [{"type": "text", "text": ctx["context_markdown"]}], "structuredContent": ctx}
 
-        if name == "memoria_remember_fact":
+        if canonical == "engramvault_remember_fact":
             return _handle_remember(arguments, db, "fact", trusted_write)
 
-        if name == "memoria_remember_decision":
+        if canonical == "engramvault_remember_decision":
             return _handle_remember(arguments, db, "decision", trusted_write)
 
-        if name == "memoria_get_entity_graph":
+        if canonical == "engramvault_get_entity_graph":
             return _handle_get_entity_graph(arguments, db)
 
-        if name == "memoria_remember_relation":
+        if canonical == "engramvault_remember_relation":
             return _handle_remember_relation(arguments, db, trusted_write)
 
-        if name == "memoria_forget_fact":
+        if canonical == "engramvault_forget_fact":
             return _handle_forget_fact(arguments, db)
+
+        if canonical == "engramvault_get_blocks":
+            return _handle_get_blocks(arguments, db)
+
+        if canonical == "engramvault_update_block":
+            return _handle_update_block(arguments, db)
 
         return {"isError": True, "content": [{"type": "text", "text": f"Tool MCP sconosciuto: `{name}`"}]}
     except ValidationError:
         return {"isError": True, "content": [{"type": "text", "text": "Invalid tool arguments"}]}
-    except ValueError as exc:
+    except BlockBudgetExceededError as exc:
+        return {
+            "isError": True,
+            "content": [{"type": "text", "text": str(exc)}],
+            "structuredContent": {
+                "error": "budget_exceeded",
+                "used_chars": exc.used_chars,
+                "max_chars": exc.max_chars,
+            },
+        }
+    except (ValueError, LookupError) as exc:
         return {"isError": True, "content": [{"type": "text", "text": str(exc)}]}
     except Exception:
         logger.exception("MCP tool execution failed")
@@ -197,3 +220,54 @@ def _handle_forget_fact(arguments: Dict[str, Any], db: Database) -> Dict[str, An
         ],
         "structuredContent": res,
     }
+
+
+def _handle_get_blocks(arguments: Dict[str, Any], db: Database) -> Dict[str, Any]:
+    label = (arguments.get("label") or "").strip()
+    include_inactive = bool(arguments.get("include_inactive", False))
+    if label:
+        block = db.get_memory_block(label)
+        if not block:
+            return {"isError": True, "content": [{"type": "text", "text": f"Core Memory Block `{label}` non trovato."}]}
+        md = (
+            f"### `{block['label']}` — {block['title']} ({block['used_chars']}/{block['max_chars']} chars, "
+            f"active={block['is_active']})\n\n{block['content']}"
+        )
+        return {"content": [{"type": "text", "text": md}], "structuredContent": block}
+
+    blocks = db.list_memory_blocks(include_inactive=include_inactive)
+    if not blocks:
+        return {
+            "content": [{"type": "text", "text": "_Nessun Core Memory Block registrato._"}],
+            "structuredContent": {"blocks": []},
+        }
+    lines = [f"## 🧠 Core Memory Blocks ({len(blocks)})", ""]
+    for b in blocks:
+        cat = b.get("category") or "global"
+        st = "active" if b["is_active"] else "inactive"
+        lines.append(
+            f"- **`{b['label']}`** ({b['title']}) — `{b['used_chars']}/{b['max_chars']}` chars · `{cat}` · `{st}`"
+        )
+    return {"content": [{"type": "text", "text": "\n".join(lines)}], "structuredContent": {"blocks": blocks}}
+
+
+def _handle_update_block(arguments: Dict[str, Any], db: Database) -> Dict[str, Any]:
+    label = str(arguments.get("label", "")).strip()
+    if not label:
+        return {"isError": True, "content": [{"type": "text", "text": "label è obbligatorio."}]}
+    content = arguments.get("content")
+    if content is None:
+        return {"isError": True, "content": [{"type": "text", "text": "content è obbligatorio."}]}
+    operation = str(arguments.get("operation", "replace")).strip().lower()
+    title = arguments.get("title")
+    updated = db.update_memory_block(
+        label=label,
+        content=str(content),
+        title=str(title) if title is not None else None,
+        operation=operation,
+    )
+    msg = (
+        f"Core Memory Block `{updated['label']}` aggiornato ({operation}): "
+        f"`{updated['used_chars']}/{updated['max_chars']}` chars (`{updated['remaining_chars']}` residui)."
+    )
+    return {"content": [{"type": "text", "text": msg}], "structuredContent": updated}
