@@ -1,23 +1,23 @@
     <!-- Modal: View Full Conversation -->
-    <div id="conv-modal" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
-        <div class="bg-cardbg border border-cardborder rounded-2xl max-w-3xl w-full max-h-[85vh] flex flex-col shadow-2xl">
-            <div class="p-4 border-b border-cardborder flex items-center justify-between">
-                <div>
-                    <h3 id="modal-title" class="font-bold text-white text-base" data-i18n="modal_conv_title">{{ i18n.get('modal_conv_title', 'Conversation Title') }}</h3>
-                    <p id="modal-meta" class="text-xs text-slate-400"></p>
+    <div id="conv-modal" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 hidden flex items-center justify-center p-3 sm:p-4">
+        <div class="bg-cardbg border border-cardborder rounded-2xl max-w-3xl w-full max-h-[90dvh] flex flex-col shadow-2xl">
+            <div class="p-3.5 sm:p-4 border-b border-cardborder flex items-center justify-between gap-2">
+                <div class="min-w-0">
+                    <h3 id="modal-title" class="font-bold text-white text-base truncate" data-i18n="modal_conv_title">{{ i18n.get('modal_conv_title', 'Conversation Title') }}</h3>
+                    <p id="modal-meta" class="text-xs text-slate-400 truncate"></p>
                 </div>
-                <button onclick="closeModal('conv-modal')" class="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800" title="Chiudi"><svg class="w-4 h-4"><use href="#icon-x"></use></svg></button>
+                <button onclick="closeModal('conv-modal')" class="text-slate-400 hover:text-white p-2 rounded-lg hover:bg-slate-800 shrink-0" title="Chiudi"><svg class="w-4 h-4"><use href="#icon-x"></use></svg></button>
             </div>
-            <div id="modal-messages" class="p-4 overflow-y-auto space-y-4 flex-1 text-sm"></div>
+            <div id="modal-messages" class="p-3.5 sm:p-4 overflow-y-auto space-y-4 flex-1 text-sm"></div>
         </div>
     </div>
 
     <!-- Modal: New Decision -->
-    <div id="decision-modal" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
-        <div class="bg-cardbg border border-cardborder rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4">
+    <div id="decision-modal" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 hidden flex items-center justify-center p-3 sm:p-4">
+        <div class="bg-cardbg border border-cardborder rounded-2xl max-w-md w-full max-h-[90dvh] overflow-y-auto p-4 sm:p-6 shadow-2xl space-y-4">
             <div class="flex justify-between items-center border-b border-cardborder pb-3">
                 <h3 class="text-base font-bold text-white" data-i18n="modal_dec_title">{{ i18n.get('modal_dec_title', 'New Personal / Technical Decision') }}</h3>
-                <button onclick="closeModal('decision-modal')" class="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800" title="Chiudi"><svg class="w-4 h-4"><use href="#icon-x"></use></svg></button>
+                <button onclick="closeModal('decision-modal')" class="text-slate-400 hover:text-white p-2 rounded-lg hover:bg-slate-800" title="Chiudi"><svg class="w-4 h-4"><use href="#icon-x"></use></svg></button>
             </div>
             <form id="decision-form" onsubmit="handleCreateDecision(event)" class="space-y-3 text-xs">
                 <div>
@@ -47,11 +47,11 @@
     </div>
 
     <!-- Modal: New Statement / Fact -->
-    <div id="statement-modal" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
-        <div class="bg-cardbg border border-cardborder rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4">
+    <div id="statement-modal" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 hidden flex items-center justify-center p-3 sm:p-4">
+        <div class="bg-cardbg border border-cardborder rounded-2xl max-w-md w-full max-h-[90dvh] overflow-y-auto p-4 sm:p-6 shadow-2xl space-y-4">
             <div class="flex justify-between items-center border-b border-cardborder pb-3">
                 <h3 class="text-base font-bold text-white" data-i18n="modal_stmt_title">{{ i18n.get('modal_stmt_title', 'New Manual Fact / Claim') }}</h3>
-                <button onclick="closeModal('statement-modal')" class="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800" title="Chiudi"><svg class="w-4 h-4"><use href="#icon-x"></use></svg></button>
+                <button onclick="closeModal('statement-modal')" class="text-slate-400 hover:text-white p-2 rounded-lg hover:bg-slate-800" title="Chiudi"><svg class="w-4 h-4"><use href="#icon-x"></use></svg></button>
             </div>
             <form id="statement-form" onsubmit="handleCreateStatement(event)" class="space-y-3 text-xs">
                 <div>
@@ -59,7 +59,7 @@
                     <input type="text" id="new-stmt-subject" required data-i18n-placeholder="modal_stmt_subject_placeholder" placeholder="{{ i18n.get('modal_stmt_subject_placeholder', 'E.g., Docker, Proxmox VM 103, ThinkPad T14') }}"
                            class="w-full bg-[#10141d] border border-cardborder rounded-xl px-3 py-2 text-white focus:outline-none focus:ring-1 focus:ring-emerald-500">
                 </div>
-                <div class="grid grid-cols-2 gap-2">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <div>
                         <label class="block text-slate-300 font-semibold mb-1" data-i18n="modal_stmt_pred_label">{{ i18n.get('modal_stmt_pred_label', 'Property / Predicate:') }}</label>
                         <input type="text" id="new-stmt-predicate" required value="owned_by_user" data-i18n-placeholder="modal_stmt_pred_placeholder" placeholder="{{ i18n.get('modal_stmt_pred_placeholder', 'E.g., owned_by_user, uses') }}"
@@ -71,7 +71,7 @@
                                class="w-full bg-[#10141d] border border-cardborder rounded-xl px-3 py-2 text-white focus:outline-none">
                     </div>
                 </div>
-                <div class="grid grid-cols-2 gap-2">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <div>
                         <label class="block text-slate-300 font-semibold mb-1" data-i18n="modal_stmt_type_label">{{ i18n.get('modal_stmt_type_label', 'Type:') }}</label>
                         <select id="new-stmt-type" class="w-full bg-[#10141d] border border-cardborder rounded-xl px-3 py-2 text-white">
@@ -100,14 +100,14 @@
     </div>
 
     <!-- Modal: New Knowledge Graph Relation -->
-    <div id="relation-modal" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
-        <div class="bg-cardbg border border-cardborder rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4">
+    <div id="relation-modal" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 hidden flex items-center justify-center p-3 sm:p-4">
+        <div class="bg-cardbg border border-cardborder rounded-2xl max-w-md w-full max-h-[90dvh] overflow-y-auto p-4 sm:p-6 shadow-2xl space-y-4">
             <div class="flex justify-between items-center border-b border-cardborder pb-3">
                 <h3 class="text-base font-bold text-white flex items-center gap-2">
-                    <svg class="w-4 h-4 text-indigo-400"><use href="#icon-network"></use></svg>
+                    <svg class="w-4 h-4 text-indigo-400 shrink-0"><use href="#icon-network"></use></svg>
                     <span data-i18n="modal_rel_title">{{ i18n.get('modal_rel_title', 'New Knowledge Graph Relation') }}</span>
                 </h3>
-                <button onclick="closeModal('relation-modal')" class="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800" title="Chiudi"><svg class="w-4 h-4"><use href="#icon-x"></use></svg></button>
+                <button onclick="closeModal('relation-modal')" class="text-slate-400 hover:text-white p-2 rounded-lg hover:bg-slate-800" title="Chiudi"><svg class="w-4 h-4"><use href="#icon-x"></use></svg></button>
             </div>
             <form id="relation-form" onsubmit="handleCreateRelation(event)" class="space-y-3 text-xs">
                 <div>
@@ -144,15 +144,15 @@
     </div>
 
     <!-- Modal: Create / Edit Core Memory Block (#37) -->
-    <div id="memory-block-modal" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
-        <div class="bg-cardbg border border-cardborder rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4">
+    <div id="memory-block-modal" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 hidden flex items-center justify-center p-3 sm:p-4">
+        <div class="bg-cardbg border border-cardborder rounded-2xl max-w-lg w-full max-h-[90dvh] overflow-y-auto p-4 sm:p-6 shadow-2xl space-y-4">
             <div class="flex justify-between items-center border-b border-cardborder pb-3">
                 <h3 id="block-modal-heading" class="text-base font-bold text-white" data-i18n="modal_block_title">{{ i18n.get('modal_block_title', 'Core Memory Block') }}</h3>
-                <button onclick="closeModal('memory-block-modal')" class="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800" title="Chiudi"><svg class="w-4 h-4"><use href="#icon-x"></use></svg></button>
+                <button onclick="closeModal('memory-block-modal')" class="text-slate-400 hover:text-white p-2 rounded-lg hover:bg-slate-800" title="Chiudi"><svg class="w-4 h-4"><use href="#icon-x"></use></svg></button>
             </div>
             <form id="memory-block-form" onsubmit="handleSaveMemoryBlock(event)" class="space-y-3 text-xs">
                 <input type="hidden" id="block-edit-mode" value="create">
-                <div class="grid grid-cols-2 gap-2">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <div>
                         <label class="block text-slate-300 font-semibold mb-1" data-i18n="modal_block_label">{{ i18n.get('modal_block_label', 'Label (snake_case):') }}</label>
                         <input type="text" id="block-label" required placeholder="homelab_topology"
@@ -164,8 +164,8 @@
                                class="w-full bg-[#10141d] border border-cardborder rounded-xl px-3 py-2 text-white focus:outline-none focus:ring-1 focus:ring-teal-500">
                     </div>
                 </div>
-                <div class="grid grid-cols-3 gap-2">
-                    <div class="col-span-2">
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <div class="sm:col-span-2">
                         <label class="block text-slate-300 font-semibold mb-1" data-i18n="modal_block_title_label">{{ i18n.get('modal_block_title_label', 'Title:') }}</label>
                         <input type="text" id="block-title" required placeholder="Homelab Topology"
                                class="w-full bg-[#10141d] border border-cardborder rounded-xl px-3 py-2 text-white focus:outline-none focus:ring-1 focus:ring-teal-500">

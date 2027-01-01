@@ -49,6 +49,7 @@
             margin: 0 !important;
             padding: 0 !important;
             box-sizing: border-box;
+            overflow-x: clip;
         }
 
         body {
@@ -180,7 +181,8 @@
         .markdown-content em { color: var(--memoria-text-secondary); font-style: italic; }
         .markdown-content blockquote { border-left: 3px solid var(--theme-primary); padding-left: 0.75rem; color: var(--memoria-text-muted); margin: 0.75rem 0; font-style: italic; }
         .markdown-content hr { border-color: var(--memoria-card-border); margin: 1.25rem 0; }
-        .markdown-content table { width: 100%; border-collapse: collapse; margin: 0.75rem 0; font-size: 0.8rem; }
+        .markdown-content { overflow-wrap: anywhere; word-break: break-word; }
+        .markdown-content table { width: 100%; border-collapse: collapse; margin: 0.75rem 0; font-size: 0.8rem; display: block; overflow-x: auto; }
         .markdown-content th, .markdown-content td { border: 1px solid var(--memoria-card-border); padding: 0.4rem 0.6rem; text-align: left; }
         .markdown-content th { background-color: var(--memoria-card-bg); color: var(--memoria-text-primary); font-weight: 600; }
         .markdown-content code { background-color: var(--memoria-inner-bg); color: var(--theme-primary); padding: 0.1rem 0.35rem; border-radius: 0.25rem; font-family: monospace; font-size: 0.85em; }
@@ -256,4 +258,56 @@
     opacity: 1;
     visibility: visible;
     transform: translateY(0);
+}
+
+/* Mobile Bottom Navigation & Touch Ergonomics (Issue #67) */
+.mobile-bottom-nav {
+    padding-bottom: max(0.35rem, env(safe-area-inset-bottom));
+}
+.mobile-nav-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.2rem;
+    min-height: 48px;
+    padding: 0.35rem 0.25rem;
+    border-radius: 0.75rem;
+    font-size: 0.68rem;
+    font-weight: 500;
+    color: var(--memoria-text-muted);
+    transition: color 0.16s ease, background-color 0.16s ease;
+    cursor: pointer;
+    min-width: 0;
+}
+.mobile-nav-item.active {
+    color: var(--theme-primary);
+    background-color: rgba(var(--theme-primary-rgb), 0.14);
+    font-weight: 600;
+}
+
+@media (hover: none) {
+    .mode-tip-wrap:hover .mode-tip-popover {
+        opacity: 0;
+        visibility: hidden;
+    }
+}
+
+@media (max-width: 767px) {
+    #app-sidebar.collapsed {
+        width: 100% !important;
+    }
+    #app-sidebar.collapsed .sidebar-label {
+        display: flex !important;
+    }
+    #app-sidebar.collapsed .sidebar-item {
+        justify-content: flex-start;
+        padding: 0.65rem 0.9rem;
+    }
+    .sidebar-item {
+        min-height: 44px;
+    }
+    .mode-tip-popover {
+        max-width: calc(100vw - 2rem);
+    }
 }

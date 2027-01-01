@@ -50,6 +50,17 @@
             localStorage.setItem('gaskb_sidebar_collapsed', isCollapsed ? '1' : '0');
         }
 
+        function toggleMobileNav(forceOpen) {
+            const panel = document.getElementById('sidebar-nav-panel');
+            const toggleBtn = document.getElementById('mobile-nav-toggle');
+            const icon = document.getElementById('mobile-nav-icon');
+            if (!panel) return;
+            const shouldOpen = typeof forceOpen === 'boolean' ? forceOpen : panel.classList.contains('hidden');
+            panel.classList.toggle('hidden', !shouldOpen);
+            if (toggleBtn) toggleBtn.setAttribute('aria-expanded', shouldOpen ? 'true' : 'false');
+            if (icon) icon.innerHTML = shouldOpen ? '<use href="#icon-x"></use>' : '<use href="#icon-menu"></use>';
+        }
+
         window.addEventListener('keydown', (e) => {
             if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
                 e.preventDefault();
@@ -94,6 +105,11 @@
                 btn.classList.add('active');
                 btn.classList.remove('text-slate-400');
             }
+
+            document.querySelectorAll('.mobile-nav-item').forEach(el => el.classList.remove('active'));
+            const mobileBtn = document.getElementById(`mobile-tab-btn-${tabId}`);
+            if (mobileBtn) mobileBtn.classList.add('active');
+            toggleMobileNav(false);
 
             if (tabId === 'knowledge') loadEntities();
             if (tabId === 'decisions') { loadDecisions(); loadTimeline(); }
