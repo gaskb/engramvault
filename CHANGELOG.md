@@ -4,6 +4,17 @@ All notable changes to **EngramVault** from `v2.0.0` onwards are documented in t
 
 ---
 
+## [v2.29.0] — 2027-01-01
+### Changed
+- Improved mobile responsive layout and touch usability across all 6 views (375px–430px viewports, Dark & Light themes): compact sticky mobile header with collapsible drawer, fixed 4-tab bottom navigation bar for daily views, responsive wrapping on Ask/Knowledge/Decisions/Vault/Ingest/Settings toolbars, scrollable `90dvh` modals, and `overflow-x: clip` (#67).
+- Rebuilt vendored `engramvault/web/static/css/tailwind.css` via `frontend` build pipeline so CI `frontend` asset sync passes cleanly (fixing the `v2.28.0` CI frontend diff failure).
+- Rewrote bilingual `README.md` and `README.it.md` to reflect the current `v2.28+` two-layer architecture, Core Memory Blocks, unified Knowledge Graph, canonical `engramvault_*` MCP 2.0 tool surface, scoped credentials, and mobile PWA (#55).
+
+### Italiano
+- Migliorati layout responsive mobile e usabilità touch su tutte le 6 viste (viewport 375px–430px, temi Dark e Light): header mobile compatto sticky con menu a cassetto, barra fissa in basso per le 4 viste giornaliere, wrapping responsive su barre di ricerca/filtri/azioni, modali scorrevoli `90dvh` e `overflow-x: clip` (#67).
+- Rigenerato l'asset vendored `engramvault/web/static/css/tailwind.css` tramite la build `frontend`, risolvendo il fallimento del job CI `frontend` su `v2.28.0`.
+- Riscritti `README.md` e `README.it.md` per rispecchiare fedelmente l'architettura attuale a due livelli (`v2.28+`), Core Memory Blocks, Grafo Unificato, tutti gli 11 tool MCP canonici `engramvault_*`, credenziali scoped e PWA mobile (#55).
+
 ## [v2.28.0] — 2027-01-01
 ### Added
 - Core Memory Blocks (`memory_blocks`, SQLite migration v7) with explicit per-block `max_chars` budget validation (`422` on overflow in both `replace` and `append`), REST CRUD `/api/memory-blocks`, automatic injection at the top of `/api/v1/agent/context` (supporting `blocks` and `categories` + global blocks), MCP tools `engramvault_get_blocks` / `engramvault_update_block`, and bilingual Core Memory UI with live character counter (#37).
