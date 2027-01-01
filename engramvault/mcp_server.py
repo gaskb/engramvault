@@ -20,23 +20,20 @@ from engramvault.knowledge.query_planner import QueryPlanner
 from engramvault.mcp.builders import build_agent_conversation_response, build_agent_search_response
 from engramvault.mcp.handlers import handle_mcp_tool_call
 from engramvault.mcp.schemas import MCP_INSTRUCTIONS, MCP_SERVER_INFO, MCP_TOOLS_SCHEMA
-from engramvault.security.credentials import READ, WRITE
+from engramvault.security.credentials import CURATE, READ, WRITE
 
 
 def tool_scope(name: str) -> str:
     canonical = name.replace("memoria_", "engramvault_", 1) if name.startswith("memoria_") else name
-    return (
-        WRITE
-        if canonical
-        in {
-            "engramvault_remember_fact",
-            "engramvault_remember_decision",
-            "engramvault_remember_relation",
-            "engramvault_forget_fact",
-            "engramvault_update_block",
-        }
-        else READ
-    )
+    if canonical in {"engramvault_forget_fact", "engramvault_update_block"}:
+        return CURATE
+    if canonical in {
+        "engramvault_remember_fact",
+        "engramvault_remember_decision",
+        "engramvault_remember_relation",
+    }:
+        return WRITE
+    return READ
 
 DEFAULT_REMOTE_URL = (
     os.environ.get("ENGRAMVAULT_API_URL")
@@ -96,6 +93,7 @@ def handle_mcp_jsonrpc(
             planner=planner,
             base_url=base_url,
             trusted_write=trusted_write,
+            can_curate=(scopes is None or CURATE in scopes),
         )
         return {"jsonrpc": "2.0", "id": req_id, "result": call_result}
 

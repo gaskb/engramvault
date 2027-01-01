@@ -153,8 +153,10 @@ class KnowledgeRepository:
         predicate: Optional[str] = None,
         object_value: Optional[str] = None,
         reason: Optional[str] = None,
+        allow_trusted_invalidation: bool = True,
+        reviewer: str = "user",
     ) -> Dict[str, Any]:
-        """Non-destructively invalidates an active statement (attribute or graph edge) with safe disambiguation (#36)."""
+        """Non-destructively invalidates an active statement (attribute or graph edge) with safe disambiguation (#36, #68)."""
         sid = (statement_id or "").strip()
         subj = (subject or "").strip()
         pred = (predicate or "").strip()
@@ -169,13 +171,15 @@ class KnowledgeRepository:
                 matches = [
                     dict(r)
                     for r in conn.execute(
-                        "SELECT id, subject, predicate, object, notes, is_current FROM statements WHERE id = ? AND is_current = 1",
+                        "SELECT id, subject, predicate, object, notes, is_current, verification_status "
+                        "FROM statements WHERE id = ? AND is_current = 1",
                         (sid,),
                     ).fetchall()
                 ]
             else:
                 sql = (
-                    "SELECT id, subject, predicate, object, notes, is_current FROM statements "
+                    "SELECT id, subject, predicate, object, notes, is_current, verification_status "
+                    "FROM statements "
                     "WHERE is_current = 1 AND verification_status <> 'REJECTED' "
                     "AND LOWER(subject) = LOWER(?) AND LOWER(predicate) = LOWER(?)"
                 )
@@ -206,6 +210,13 @@ class KnowledgeRepository:
                 }
 
             target = matches[0]
+            prev_status = target.get("verification_status") or "PENDING"
+            if prev_status in TRUSTED_STATES and not allow_trusted_invalidation:
+                conn.commit()
+                raise PermissionError(
+                    "Invalidating a verified statement requires memory:curate authorization"
+                )
+
             existing_notes = (target.get("notes") or "").strip()
             clean_reason = (reason or "").strip()
             if clean_reason:
@@ -216,6 +227,12 @@ class KnowledgeRepository:
             conn.execute(
                 "UPDATE statements SET is_current = 0, valid_until = ?, notes = ? WHERE id = ?",
                 (now_iso, new_notes, target["id"]),
+            )
+            conn.execute(
+                """INSERT INTO verification_events(
+                    record_kind, record_id, action, reviewer, reviewed_at, previous_status, resulting_status
+                ) VALUES ('statement', ?, 'forget', ?, ?, ?, ?)""",
+                (target["id"], reviewer, now_iso, prev_status, prev_status),
             )
             conn.commit()
             return {

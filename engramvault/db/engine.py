@@ -318,6 +318,8 @@ class Database:
         predicate: Optional[str] = None,
         object_value: Optional[str] = None,
         reason: Optional[str] = None,
+        allow_trusted_invalidation: bool = True,
+        reviewer: str = "user",
     ) -> Dict[str, Any]:
         return self._knowledge.forget_statement(
             statement_id=statement_id,
@@ -325,6 +327,8 @@ class Database:
             predicate=predicate,
             object_value=object_value,
             reason=reason,
+            allow_trusted_invalidation=allow_trusted_invalidation,
+            reviewer=reviewer,
         )
 
     # --- Graph ---

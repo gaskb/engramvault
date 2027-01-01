@@ -24,7 +24,7 @@ from engramvault.mcp_server import (
     handle_mcp_jsonrpc,
 )
 from engramvault.security.auth import trusted_write_authorized
-from engramvault.security.credentials import READ, WRITE
+from engramvault.security.credentials import CURATE, READ, WRITE
 from engramvault.mcp_server import tool_scope
 from engramvault.knowledge.remember import RememberRequest as AgentRememberRequest, remember
 
@@ -90,6 +90,9 @@ def build_agent_router(db: Database, planner: QueryPlanner) -> APIRouter:  # noq
 
     def require_agent_write(request: Request) -> None:
         require_scope(request, WRITE)
+
+    def require_agent_curate(request: Request) -> None:
+        require_scope(request, CURATE)
 
     def require_mcp_auth(request: Request) -> None:
         require_scope(request, None)
@@ -218,7 +221,7 @@ def build_agent_router(db: Database, planner: QueryPlanner) -> APIRouter:  # noq
             raise HTTPException(status_code=404, detail=f"Entità '{entity}' non trovata nel Knowledge Graph.")
         return res
 
-    @router.post("/api/v1/agent/forget", dependencies=[Depends(require_agent_write)])
+    @router.post("/api/v1/agent/forget", dependencies=[Depends(require_agent_curate)])
     def agent_forget(payload: AgentForgetRequest):
         try:
             res = db.forget_statement(
@@ -227,9 +230,13 @@ def build_agent_router(db: Database, planner: QueryPlanner) -> APIRouter:  # noq
                 predicate=payload.predicate,
                 object_value=payload.object_value,
                 reason=payload.reason,
+                allow_trusted_invalidation=True,
+                reviewer="authorized_agent",
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
         if res["status"] == "not_found":
             raise HTTPException(status_code=404, detail=res["message"])
         if res["status"] == "ambiguous":

@@ -9,7 +9,7 @@ from engramvault.db.engine import Database
 from engramvault.knowledge.query_planner import QueryPlanner
 from engramvault.mcp.schemas import CANONICAL_TOOL_NAMES, LEGACY_TO_CANONICAL_TOOL, MCP_TOOLS_SCHEMA
 from engramvault.mcp_server import handle_mcp_jsonrpc, tool_scope
-from engramvault.security.credentials import READ, WRITE
+from engramvault.security.credentials import CURATE, READ, WRITE
 from legacy_app_fixture import ADMIN_HEADERS, create_legacy_app as create_app
 
 
@@ -134,8 +134,8 @@ def test_mcp_block_tools_and_engramvault_canonical_aliases(tmp_path: Path, caplo
         assert tool_scope(legacy) == tool_scope(canonical)
 
     assert tool_scope("engramvault_get_blocks") == READ
-    assert tool_scope("engramvault_update_block") == WRITE
-    assert tool_scope("engramvault_forget_fact") == WRITE
+    assert tool_scope("engramvault_update_block") == CURATE
+    assert tool_scope("engramvault_forget_fact") == CURATE
 
     # 2. Canonical engramvault_get_blocks & engramvault_update_block
     r_get = handle_mcp_jsonrpc(

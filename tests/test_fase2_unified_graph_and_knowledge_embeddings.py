@@ -145,10 +145,16 @@ def test_forget_rest_endpoint_disambiguates_multiple_matches(tmp_path: Path):
     )
 
     app = create_app(db_path)
+    curate_cred = app.state.security_mgr.credentials.create("curator-test", ["memory:curate"])
+    curate_headers = {"Authorization": f"Bearer {curate_cred['token']}"}
     client = TestClient(app)
 
     # Ambiguous without object_value -> 409 with candidates, nothing modified
-    r_amb = client.post("/api/v1/agent/forget", json={"subject": "EngramVault", "predicate": "uses"})
+    r_amb = client.post(
+        "/api/v1/agent/forget",
+        json={"subject": "EngramVault", "predicate": "uses"},
+        headers=curate_headers,
+    )
     assert r_amb.status_code == 409
     assert r_amb.json()["status"] == "ambiguous"
     assert len(r_amb.json()["candidates"]) == 2
@@ -157,6 +163,7 @@ def test_forget_rest_endpoint_disambiguates_multiple_matches(tmp_path: Path):
     r_ok = client.post(
         "/api/v1/agent/forget",
         json={"subject": "EngramVault", "predicate": "uses", "object_value": "MCP", "reason": "Test"},
+        headers=curate_headers,
     )
     assert r_ok.status_code == 200
     assert r_ok.json()["id"] == "s-mcp"

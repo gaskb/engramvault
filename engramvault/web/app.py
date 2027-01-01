@@ -175,6 +175,8 @@ def create_app(db_path: Path | str = DEFAULT_DB_PATH) -> FastAPI:  # noqa: C901 
         public_api = path == "/api/i18n" or (path == "/api/themes" and method == "GET")
         if path.startswith("/api/") and not public_api:
             principal = await asyncio.to_thread(security_mgr.web_principal, request)
+            if principal is None and method == "GET" and path.startswith("/api/memory-blocks"):
+                principal = await asyncio.to_thread(security_mgr.agent_principal, request)
             scope = web_api_scope(path, method)
             if principal is None:
                 return _apply_headers(JSONResponse(status_code=401, content={"detail": "Authentication required"}, headers={"Cache-Control": "no-store"}))

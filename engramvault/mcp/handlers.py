@@ -28,6 +28,7 @@ def handle_mcp_tool_call(
     planner: QueryPlanner,
     base_url: str = "http://localhost:8080",
     trusted_write: bool = False,
+    can_curate: bool = True,
 ) -> Dict[str, Any]:
     """Executes an MCP tool call in-process against Database & QueryPlanner."""
     canonical = LEGACY_TO_CANONICAL_TOOL.get(name, name)
@@ -87,13 +88,13 @@ def handle_mcp_tool_call(
             return _handle_remember_relation(arguments, db, trusted_write)
 
         if canonical == "engramvault_forget_fact":
-            return _handle_forget_fact(arguments, db)
+            return _handle_forget_fact(arguments, db, can_curate=can_curate)
 
         if canonical == "engramvault_get_blocks":
             return _handle_get_blocks(arguments, db)
 
         if canonical == "engramvault_update_block":
-            return _handle_update_block(arguments, db)
+            return _handle_update_block(arguments, db, can_curate=can_curate)
 
         return {"isError": True, "content": [{"type": "text", "text": f"Tool MCP sconosciuto: `{name}`"}]}
     except ValidationError:
@@ -108,7 +109,7 @@ def handle_mcp_tool_call(
                 "max_chars": exc.max_chars,
             },
         }
-    except (ValueError, LookupError) as exc:
+    except (ValueError, LookupError, PermissionError) as exc:
         return {"isError": True, "content": [{"type": "text", "text": str(exc)}]}
     except Exception:
         logger.exception("MCP tool execution failed")
@@ -196,13 +197,19 @@ def _handle_remember_relation(arguments: Dict[str, Any], db: Database, trusted: 
     }
 
 
-def _handle_forget_fact(arguments: Dict[str, Any], db: Database) -> Dict[str, Any]:
+def _handle_forget_fact(
+    arguments: Dict[str, Any],
+    db: Database,
+    can_curate: bool = True,
+) -> Dict[str, Any]:
     res = db.forget_statement(
         statement_id=arguments.get("statement_id") or arguments.get("id"),
         subject=arguments.get("subject"),
         predicate=arguments.get("predicate"),
         object_value=arguments.get("object_value") or arguments.get("object"),
         reason=arguments.get("reason"),
+        allow_trusted_invalidation=can_curate,
+        reviewer="authorized_agent" if can_curate else "agent",
     )
     if res["status"] == "not_found":
         return {"isError": True, "content": [{"type": "text", "text": res["message"]}], "structuredContent": res}
@@ -251,7 +258,13 @@ def _handle_get_blocks(arguments: Dict[str, Any], db: Database) -> Dict[str, Any
     return {"content": [{"type": "text", "text": "\n".join(lines)}], "structuredContent": {"blocks": blocks}}
 
 
-def _handle_update_block(arguments: Dict[str, Any], db: Database) -> Dict[str, Any]:
+def _handle_update_block(
+    arguments: Dict[str, Any],
+    db: Database,
+    can_curate: bool = True,
+) -> Dict[str, Any]:
+    if not can_curate:
+        raise PermissionError("Core Memory Block updates require memory:curate scope")
     label = str(arguments.get("label", "")).strip()
     if not label:
         return {"isError": True, "content": [{"type": "text", "text": "label è obbligatorio."}]}
