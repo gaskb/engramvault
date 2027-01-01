@@ -4,6 +4,15 @@ All notable changes to **EngramVault** from `v2.0.0` onwards are documented in t
 
 ---
 
+## [v2.28.0] — 2027-01-01
+### Added
+- Core Memory Blocks (`memory_blocks`, SQLite migration v7) with explicit per-block `max_chars` budget validation (`422` on overflow in both `replace` and `append`), REST CRUD `/api/memory-blocks`, automatic injection at the top of `/api/v1/agent/context` (supporting `blocks` and `categories` + global blocks), MCP tools `engramvault_get_blocks` / `engramvault_update_block`, and bilingual Core Memory UI with live character counter (#37).
+- Canonical `engramvault_*` MCP tool names across the entire tool surface, preserving legacy `memoria_*` names as backwards-compatible `[DEPRECATED]` aliases with deprecation warning logs (#66).
+
+### Italiano
+- Core Memory Blocks (`memory_blocks`, migrazione SQLite v7) con budget caratteri `max_chars` esplicito (`422` in caso di sforamento su `replace` e `append`), CRUD REST `/api/memory-blocks`, inclusione automatica in testa a `/api/v1/agent/context` (con filtro `blocks` e `categories` + blocchi globali), tool MCP `engramvault_get_blocks` / `engramvault_update_block` e vista UI bilingue con contatore live (#37).
+- Nomi canonici `engramvault_*` per tutti i tool MCP, mantenendo i precedenti `memoria_*` come alias `[DEPRECATED]` retrocompatibili con warning nei log (#66).
+
 ## [v2.27.0] — 2026-12-31
 ### Added
 - Unified Knowledge Graph relations directly into `statements` via `object_entity_id` (SQLite migration v5), giving graph edges full `verification_status`, SCD Type 2 temporal history, and conflict/review support while migrating legacy `relations` rows safely as `PENDING` (#36).
