@@ -43,6 +43,7 @@ class AgentContextRequest(BaseModel):
     category: Optional[str] = Field(default=None, max_length=128)
     max_facts: int = Field(default=50, ge=1, le=500)
     max_decisions: int = Field(default=20, ge=1, le=200)
+    blocks: Optional[Union[str, List[str]]] = None
     format: str = Field(default="json", max_length=16)
 
 
@@ -149,6 +150,7 @@ def build_agent_router(db: Database, planner: QueryPlanner) -> APIRouter:  # noq
         query: Optional[str] = None,
         categories: Optional[str] = None,
         category: Optional[str] = None,
+        blocks: Optional[str] = None,
         max_facts: int = 50,
         max_decisions: int = 20,
         format: str = "json",
@@ -161,6 +163,7 @@ def build_agent_router(db: Database, planner: QueryPlanner) -> APIRouter:  # noq
             categories=cat_filter,
             max_facts=max_facts,
             max_decisions=max_decisions,
+            blocks=blocks,
         )
         if format.lower() in ("markdown", "text", "md"):
             return Response(content=ctx["context_markdown"], media_type="text/markdown")
@@ -176,6 +179,7 @@ def build_agent_router(db: Database, planner: QueryPlanner) -> APIRouter:  # noq
             categories=cat_filter,
             max_facts=payload.max_facts,
             max_decisions=payload.max_decisions,
+            blocks=payload.blocks,
         )
         if payload.format.lower() in ("markdown", "text", "md"):
             return Response(content=ctx["context_markdown"], media_type="text/markdown")

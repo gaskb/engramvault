@@ -270,6 +270,25 @@ def _m006_knowledge_layer_embeddings(conn: sqlite3.Connection) -> None:
         )
 
 
+def _m007_memory_blocks(conn: sqlite3.Connection) -> None:
+    """Issue #37: Core Memory Blocks with explicit character budgets."""
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS memory_blocks (
+            id TEXT PRIMARY KEY,
+            label TEXT NOT NULL UNIQUE,
+            title TEXT NOT NULL,
+            content TEXT NOT NULL DEFAULT '',
+            max_chars INTEGER NOT NULL DEFAULT 2000 CHECK(max_chars >= 100 AND max_chars <= 50000),
+            category TEXT,
+            is_active INTEGER NOT NULL DEFAULT 1,
+            updated_at TEXT NOT NULL
+        )
+        """
+    )
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_memory_blocks_active ON memory_blocks(is_active, label)")
+
+
 MIGRATIONS: List[Migration] = [
     Migration(
         version=1,
@@ -281,6 +300,7 @@ MIGRATIONS: List[Migration] = [
     Migration(4, "scoped_agent_credentials", _m004_agent_credentials),
     Migration(5, "unify_relations_into_statements", _m005_unify_relations_into_statements),
     Migration(6, "knowledge_layer_embeddings", _m006_knowledge_layer_embeddings),
+    Migration(7, "core_memory_blocks", _m007_memory_blocks),
 ]
 
 LATEST_SCHEMA_VERSION: int = MIGRATIONS[-1].version if MIGRATIONS else 0

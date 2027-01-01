@@ -203,6 +203,8 @@ def create_app(db_path: Path | str = DEFAULT_DB_PATH) -> FastAPI:  # noqa: C901 
     )
     app.include_router(build_curation_router(db=db, enricher=enricher))
     app.include_router(build_agent_router(db=db, planner=planner))
+    from engramvault.web.routes.memory_blocks import build_memory_blocks_router
+    app.include_router(build_memory_blocks_router(db=db))
 
     @app.get("/health")
     @app.get("/api/health")

@@ -5,6 +5,7 @@ from engramvault.db.repositories.knowledge import KnowledgeRepository
 from engramvault.db.repositories.graph import GraphRepository
 from engramvault.db.repositories.search import KnowledgeSearchRepository
 from engramvault.db.repositories.context import ContextRepository
+from engramvault.db.repositories.memory_blocks import MemoryBlocksRepository
 
 __all__ = [
     "ConversationRepository",
@@ -12,4 +13,5 @@ __all__ = [
     "GraphRepository",
     "KnowledgeSearchRepository",
     "ContextRepository",
+    "MemoryBlocksRepository",
 ]

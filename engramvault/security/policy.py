@@ -10,6 +10,7 @@ _CURATE_PREFIXES = (
     "/api/relations",
     "/api/conversations",
     "/api/curation",
+    "/api/memory-blocks",
 )
 _READ_POSTS = frozenset({"/api/query", "/api/statements/check-conflict"})
 

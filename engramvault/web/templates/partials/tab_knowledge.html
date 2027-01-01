@@ -17,6 +17,9 @@
                             <span data-i18n="review_title">{{ i18n.get('review_title', 'Review Queue') }}</span>
                             <span id="review-queue-badge" class="hidden px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30">0</span>
                         </button>
+                        <button id="btn-view-blocks" onclick="switchKnowledgeView('blocks')" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-800 text-slate-400 border border-transparent hover:text-white transition flex items-center gap-1.5">
+                            <span data-i18n="tab_blocks_sub">{{ i18n.get('tab_blocks_sub', 'Core Memory') }}</span>
+                        </button>
                     </div>
                 </div>
                 <div class="flex items-center gap-2">
@@ -25,6 +28,9 @@
                     </button>
                     <button id="btn-add-relation" onclick="openNewRelationModal()" class="hidden bg-indigo-600 hover:bg-indigo-500 text-white px-3 py-1.5 rounded-lg text-xs font-medium transition flex items-center gap-1">
                         <span data-i18n="btn_add_relation">{{ i18n.get('btn_add_relation', '+ New Relation') }}</span>
+                    </button>
+                    <button id="btn-add-block" onclick="openMemoryBlockModal()" class="hidden bg-teal-600 hover:bg-teal-500 text-white px-3 py-1.5 rounded-lg text-xs font-medium transition flex items-center gap-1">
+                        <span data-i18n="btn_add_block">{{ i18n.get('btn_add_block', '+ New Block') }}</span>
                     </button>
                     <select id="entity-cat-filter" onchange="loadEntities()" class="bg-[#10141d] border border-cardborder rounded-lg px-3 py-1.5 text-xs text-white">
                         <option value="" data-i18n="cat_all">{{ i18n.get('cat_all', 'All categories') }}</option>
@@ -41,6 +47,7 @@
             <div id="entities-container" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
             <div id="relations-container" class="hidden grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
             <div id="review-queue-container" class="hidden space-y-4"></div>
+            <div id="memory-blocks-container" class="hidden grid grid-cols-1 md:grid-cols-2 gap-4"></div>
         </section>
 
         <!-- TAB 3: DECISIONS & TIMELINE -->

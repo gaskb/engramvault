@@ -56,6 +56,9 @@ _EXPECTED_WEB_API_SCOPES = {
     ("POST", "/api/statements"): CURATE,
     ("DELETE", "/api/statements/{stmt_id}"): CURATE,
     ("PATCH", "/api/statements/{stmt_id}"): CURATE,
+    ("POST", "/api/memory-blocks"): CURATE,
+    ("PATCH", "/api/memory-blocks/{label}"): CURATE,
+    ("DELETE", "/api/memory-blocks/{label}"): CURATE,
     # Read endpoints
     ("GET", "/api/categories"): READ,
     ("GET", "/api/conversations"): READ,
@@ -66,6 +69,8 @@ _EXPECTED_WEB_API_SCOPES = {
     ("GET", "/api/embeddings/status"): READ,
     ("GET", "/api/enrich/status"): READ,
     ("GET", "/api/entities"): READ,
+    ("GET", "/api/memory-blocks"): READ,
+    ("GET", "/api/memory-blocks/{label}"): READ,
     ("POST", "/api/query"): READ,
     ("GET", "/api/relations"): READ,
     ("POST", "/api/statements/check-conflict"): READ,

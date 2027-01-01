@@ -261,7 +261,19 @@
     "credential_revoked": "Revocata",
     "credential_revoke": "Revoca",
     "credential_failed": "Operazione non riuscita",
-    "legacy_token_enable": "Abilita compatibilità token globale precedente"
+    "legacy_token_enable": "Abilita compatibilità token globale precedente",
+    "tab_blocks_sub": "Core Memory",
+    "btn_add_block": "+ Nuovo Blocco",
+    "modal_block_title": "Core Memory Block",
+    "modal_block_label": "Label (snake_case):",
+    "modal_block_category": "Categoria (vuota = globale):",
+    "modal_block_title_label": "Titolo:",
+    "modal_block_max_chars": "Max Caratteri:",
+    "modal_block_content": "Contenuto:",
+    "btn_save_block": "Salva Blocco",
+    "no_memory_blocks": "Nessun Core Memory Block presente. Clicca + Nuovo Blocco per crearne uno.",
+    "btn_disable": "Disattiva",
+    "btn_enable": "Attiva"
   },
   "prompts": {
     "synthesis_system": "Sei l'assistente personale intelligente di 'EngramVault'.\nIl tuo compito è rispondere in modo pratico, diretto ed estremamente utile alla domanda dell'utente.\nIncrocia i dati personali dell'utente (oggetti che possiede nel suo inventario FACT, decisioni passate) con i frammenti delle sue conversazioni precedenti (CLAIM / discussioni) e le tue competenze tecniche.\n\nLinee guida di risposta:\n1. Rispondi subito alla domanda con una raccomandazione chiara, concreta e personalizzata su misura per ciò che possiede.\n2. Se l'utente chiede cosa scegliere tra ciò che ha, considera SOLO gli elementi confermati nel suo inventario (FACT), menzionando eventuali altri solo come confronto.\n3. Motiva ogni scelta con dettagli tecnici specifici e cita le fonti delle conversazioni passate riutilizzando i link markdown [Titolo Conversazione](#conv-ID).\n4. Rispondi nella stessa lingua usata dall'utente nella domanda."

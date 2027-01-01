@@ -17,6 +17,7 @@ from engramvault.db.repositories import (
     GraphRepository,
     KnowledgeRepository,
     KnowledgeSearchRepository,
+    MemoryBlocksRepository,
 )
 from engramvault.db.repositories.verification import VerificationRepository
 from engramvault.security.crypto import (
@@ -52,7 +53,8 @@ class Database:
         self._knowledge = KnowledgeRepository(self.get_connection)
         self._graph = GraphRepository(self.get_connection)
         self._search = KnowledgeSearchRepository(self.get_connection)
-        self._context = ContextRepository(self._knowledge, self._search)
+        self._memory_blocks = MemoryBlocksRepository(self.get_connection)
+        self._context = ContextRepository(self._knowledge, self._search, self._memory_blocks)
         self.verification = VerificationRepository(self.get_connection)
 
     @property
@@ -535,13 +537,76 @@ class Database:
         categories: Optional[Any] = None,
         max_facts: int = 50,
         max_decisions: int = 20,
+        blocks: Optional[Any] = None,
     ) -> Dict[str, Any]:
         return self._context.build_agent_context(
             query=query,
             categories=categories,
             max_facts=max_facts,
             max_decisions=max_decisions,
+            blocks=blocks,
         )
+
+    # --- Core Memory Blocks (#37) ---
+
+    def list_memory_blocks(
+        self,
+        include_inactive: bool = False,
+        categories: Optional[Any] = None,
+        labels: Optional[Any] = None,
+    ) -> List[Dict[str, Any]]:
+        return self._memory_blocks.list_blocks(
+            include_inactive=include_inactive,
+            categories=categories,
+            labels=labels,
+        )
+
+    def get_memory_block(self, label: str) -> Optional[Dict[str, Any]]:
+        return self._memory_blocks.get_block(label)
+
+    def create_memory_block(
+        self,
+        label: str,
+        title: str,
+        content: str = "",
+        max_chars: int = 2000,
+        category: Optional[str] = None,
+        is_active: bool = True,
+    ) -> Dict[str, Any]:
+        return self._memory_blocks.create_block(
+            label=label,
+            title=title,
+            content=content,
+            max_chars=max_chars,
+            category=category,
+            is_active=is_active,
+        )
+
+    def update_memory_block(
+        self,
+        label: str,
+        content: Optional[str] = None,
+        title: Optional[str] = None,
+        max_chars: Optional[int] = None,
+        category: Any = ...,
+        is_active: Optional[bool] = None,
+        operation: str = "replace",
+    ) -> Dict[str, Any]:
+        from engramvault.db.repositories.memory_blocks import _UNSET
+
+        eff_cat = _UNSET if category is ... else category
+        return self._memory_blocks.update_block(
+            label=label,
+            content=content,
+            title=title,
+            max_chars=max_chars,
+            category=eff_cat,
+            is_active=is_active,
+            operation=operation,
+        )
+
+    def delete_memory_block(self, label: str) -> bool:
+        return self._memory_blocks.delete_block(label)
 
     # --- Stats & Settings ---
 

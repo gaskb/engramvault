@@ -219,22 +219,28 @@
             const btnEntities = document.getElementById('btn-view-entities');
             const btnRelations = document.getElementById('btn-view-relations');
             const btnReview = document.getElementById('btn-view-review');
+            const btnBlocks = document.getElementById('btn-view-blocks');
             const entContainer = document.getElementById('entities-container');
             const relContainer = document.getElementById('relations-container');
             const revContainer = document.getElementById('review-queue-container');
+            const blkContainer = document.getElementById('memory-blocks-container');
             const btnAddFact = document.getElementById('btn-add-fact');
             const btnAddRel = document.getElementById('btn-add-relation');
+            const btnAddBlk = document.getElementById('btn-add-block');
             const catFilter = document.getElementById('entity-cat-filter');
 
             const inactiveCls = 'px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-800 text-slate-400 border border-transparent hover:text-white transition flex items-center gap-1.5';
             if (btnEntities) btnEntities.className = inactiveCls;
             if (btnRelations) btnRelations.className = inactiveCls;
             if (btnReview) btnReview.className = inactiveCls;
+            if (btnBlocks) btnBlocks.className = inactiveCls;
             if (entContainer) entContainer.classList.add('hidden');
             if (relContainer) relContainer.classList.add('hidden');
             if (revContainer) revContainer.classList.add('hidden');
+            if (blkContainer) blkContainer.classList.add('hidden');
             if (btnAddFact) btnAddFact.classList.add('hidden');
             if (btnAddRel) btnAddRel.classList.add('hidden');
+            if (btnAddBlk) btnAddBlk.classList.add('hidden');
             if (catFilter) catFilter.classList.add('hidden');
 
             if (view === 'relations') {
@@ -246,6 +252,11 @@
                 if (btnReview) btnReview.className = 'px-2.5 py-1 rounded-lg text-xs font-semibold bg-amber-600/30 text-amber-300 border border-amber-500/30 transition flex items-center gap-1.5';
                 if (revContainer) revContainer.classList.remove('hidden');
                 loadReviewQueue(activeReviewFilter);
+            } else if (view === 'blocks') {
+                if (btnBlocks) btnBlocks.className = 'px-2.5 py-1 rounded-lg text-xs font-semibold bg-teal-600/30 text-teal-300 border border-teal-500/30 transition flex items-center gap-1.5';
+                if (blkContainer) blkContainer.classList.remove('hidden');
+                if (btnAddBlk) btnAddBlk.classList.remove('hidden');
+                loadMemoryBlocks();
             } else {
                 if (btnEntities) btnEntities.className = 'px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-600/30 text-emerald-400 border border-emerald-500/30 transition flex items-center gap-1.5';
                 if (entContainer) entContainer.classList.remove('hidden');
@@ -253,6 +264,134 @@
                 if (catFilter) catFilter.classList.remove('hidden');
                 loadEntities();
             }
+        }
+
+        let loadedMemoryBlocks = [];
+
+        async function loadMemoryBlocks() {
+            const c = document.getElementById('memory-blocks-container');
+            if (!c) return;
+            try {
+                const res = await fetch('/api/memory-blocks?include_inactive=true');
+                if (!res.ok) return;
+                loadedMemoryBlocks = await res.json();
+                c.innerHTML = '';
+                if (!loadedMemoryBlocks.length) {
+                    c.innerHTML = `<p class="text-xs text-slate-500 col-span-2">${tr('no_memory_blocks', 'No Core Memory Blocks yet. Click + New Block to create one.')}</p>`;
+                    return;
+                }
+                loadedMemoryBlocks.forEach(b => {
+                    const ratio = b.max_chars > 0 ? b.used_chars / b.max_chars : 0;
+                    const barColor = ratio >= 0.9 ? 'text-rose-400' : (ratio >= 0.75 ? 'text-amber-400' : 'text-emerald-400');
+                    const catLabel = b.category ? escapeHtml(b.category) : 'global';
+                    const card = document.createElement('div');
+                    card.className = `glass-panel p-4 rounded-xl border ${b.is_active ? 'border-cardborder' : 'border-slate-700/40 opacity-60'} space-y-2`;
+                    card.innerHTML = `
+                        <div class="flex items-start justify-between gap-2">
+                            <div>
+                                <div class="text-sm font-bold text-white">${escapeHtml(b.title)}</div>
+                                <div class="text-[11px] text-slate-400 font-mono">${escapeHtml(b.label)} · ${catLabel}</div>
+                            </div>
+                            <span class="text-[11px] font-mono ${barColor}">${b.used_chars}/${b.max_chars}</span>
+                        </div>
+                        <pre class="text-xs text-slate-300 bg-[#10141d] border border-cardborder rounded-lg p-2.5 whitespace-pre-wrap max-h-40 overflow-y-auto">${escapeHtml(b.content || '')}</pre>
+                        <div class="flex items-center justify-end gap-2 pt-1 text-xs">
+                            <button onclick="openMemoryBlockModal('${escapeHtml(b.label)}')" class="px-2.5 py-1 rounded bg-slate-800 text-slate-200 hover:text-white">${tr('btn_edit', 'Edit')}</button>
+                            <button onclick="toggleMemoryBlockActive('${escapeHtml(b.label)}', ${!b.is_active})" class="px-2.5 py-1 rounded bg-slate-800 text-slate-200 hover:text-white">${b.is_active ? tr('btn_disable', 'Disable') : tr('btn_enable', 'Enable')}</button>
+                            <button onclick="deleteMemoryBlock('${escapeHtml(b.label)}')" class="px-2.5 py-1 rounded bg-rose-900/40 text-rose-300 hover:bg-rose-800/60">${tr('btn_delete', 'Delete')}</button>
+                        </div>
+                    `;
+                    c.appendChild(card);
+                });
+            } catch (e) {
+                console.error('Failed to load memory blocks:', e);
+            }
+        }
+
+        function updateBlockCharCounter() {
+            const contentEl = document.getElementById('block-content');
+            const maxEl = document.getElementById('block-max-chars');
+            const counter = document.getElementById('block-char-counter');
+            if (!contentEl || !maxEl || !counter) return;
+            const used = contentEl.value.length;
+            const max = Math.max(100, parseInt(maxEl.value || '2000', 10));
+            counter.textContent = `${used} / ${max}`;
+            counter.className = used > max
+                ? 'text-[11px] font-mono text-rose-400 font-bold'
+                : (used / max >= 0.8 ? 'text-[11px] font-mono text-amber-400' : 'text-[11px] font-mono text-emerald-400');
+        }
+
+        function openMemoryBlockModal(editLabel = null) {
+            const modal = document.getElementById('memory-block-modal');
+            const modeEl = document.getElementById('block-edit-mode');
+            const labelEl = document.getElementById('block-label');
+            const titleEl = document.getElementById('block-title');
+            const catEl = document.getElementById('block-category');
+            const maxEl = document.getElementById('block-max-chars');
+            const contentEl = document.getElementById('block-content');
+            if (!modal) return;
+            const existing = editLabel ? loadedMemoryBlocks.find(b => b.label === editLabel) : null;
+            if (existing) {
+                modeEl.value = 'edit';
+                labelEl.value = existing.label;
+                labelEl.disabled = true;
+                titleEl.value = existing.title;
+                catEl.value = existing.category || '';
+                maxEl.value = existing.max_chars;
+                contentEl.value = existing.content || '';
+            } else {
+                modeEl.value = 'create';
+                labelEl.value = '';
+                labelEl.disabled = false;
+                titleEl.value = '';
+                catEl.value = '';
+                maxEl.value = 2000;
+                contentEl.value = '';
+            }
+            updateBlockCharCounter();
+            modal.classList.remove('hidden');
+        }
+
+        async function handleSaveMemoryBlock(ev) {
+            ev.preventDefault();
+            const mode = document.getElementById('block-edit-mode').value;
+            const label = document.getElementById('block-label').value.trim();
+            const payload = {
+                title: document.getElementById('block-title').value.trim(),
+                category: document.getElementById('block-category').value.trim() || null,
+                max_chars: parseInt(document.getElementById('block-max-chars').value || '2000', 10),
+                content: document.getElementById('block-content').value,
+            };
+            const url = mode === 'edit' ? `/api/memory-blocks/${encodeURIComponent(label)}` : '/api/memory-blocks';
+            const method = mode === 'edit' ? 'PATCH' : 'POST';
+            if (mode === 'create') payload.label = label;
+            const res = await fetch(url, {
+                method,
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload),
+            });
+            if (!res.ok) {
+                const err = await res.json().catch(() => ({}));
+                alert(typeof err.detail === 'object' ? (err.detail.message || 'Budget exceeded') : (err.detail || 'Save failed'));
+                return;
+            }
+            closeModal('memory-block-modal');
+            loadMemoryBlocks();
+        }
+
+        async function toggleMemoryBlockActive(label, nextActive) {
+            await fetch(`/api/memory-blocks/${encodeURIComponent(label)}`, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ is_active: nextActive }),
+            });
+            loadMemoryBlocks();
+        }
+
+        async function deleteMemoryBlock(label) {
+            if (!confirm(`Delete memory block '${label}'?`)) return;
+            await fetch(`/api/memory-blocks/${encodeURIComponent(label)}`, { method: 'DELETE' });
+            loadMemoryBlocks();
         }
 
         let reviewItems = [];

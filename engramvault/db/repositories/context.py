@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 from engramvault.db.repositories.knowledge import KnowledgeRepository
+from engramvault.db.repositories.memory_blocks import MemoryBlocksRepository
 from engramvault.db.repositories.search import KnowledgeSearchRepository
 from engramvault.verification import is_trusted_fact, is_verified
 
@@ -60,12 +61,28 @@ def _render_facts_markdown(facts: List[Dict[str, Any]]) -> List[str]:
     return lines
 
 
+def _render_memory_blocks_markdown(blocks: List[Dict[str, Any]]) -> List[str]:
+    if not blocks:
+        return []
+    lines = ["", "## 🧠 Core Memory Blocks"]
+    for b in blocks:
+        cat_tag = f" · `{b['category']}`" if b.get("category") else " · `global`"
+        lines.append(
+            f"### `{b['label']}` — {b['title']} ({b['used_chars']}/{b['max_chars']} chars{cat_tag})"
+        )
+        content = (b.get("content") or "").strip()
+        lines.append(content if content else "_(vuoto)_")
+        lines.append("")
+    return lines
+
+
 def _render_context_markdown(
     now_iso: str,
     clean_query: str,
     clean_cats: Optional[set[str]],
     facts: List[Dict[str, Any]],
     active_decisions: List[Dict[str, Any]],
+    memory_blocks: Optional[List[Dict[str, Any]]] = None,
 ) -> str:
     md_lines = [
         "# Profilo Utente & Contesto Homelab (EngramVault)",
@@ -73,10 +90,15 @@ def _render_context_markdown(
         f"- **Fatti Verificati Attivi**: {len(facts)}",
         f"- **Decisioni Attive**: {len(active_decisions)}",
     ]
+    if memory_blocks:
+        md_lines.append(f"- **Core Memory Blocks Attivi**: {len(memory_blocks)}")
     if clean_query:
         md_lines.append(f"- **Focus Semantico**: `{clean_query}`")
     if clean_cats:
         md_lines.append(f"- **Filtro Categorie**: `{', '.join(sorted(clean_cats))}`")
+
+    if memory_blocks:
+        md_lines.extend(_render_memory_blocks_markdown(memory_blocks))
 
     md_lines.extend(["", "## 🖥️ Fatti Verificati & Inventario Attivo"])
     md_lines.extend(_render_facts_markdown(facts))
@@ -95,9 +117,15 @@ def _render_context_markdown(
 class ContextRepository:
     """Builds compacted user/homelab context summaries for LLM prompt injection."""
 
-    def __init__(self, knowledge: KnowledgeRepository, search: KnowledgeSearchRepository):
+    def __init__(
+        self,
+        knowledge: KnowledgeRepository,
+        search: KnowledgeSearchRepository,
+        memory_blocks: Optional[MemoryBlocksRepository] = None,
+    ):
         self._knowledge = knowledge
         self._search = search
+        self._memory_blocks = memory_blocks
 
     def _collect_active_decisions(
         self,
@@ -136,11 +164,21 @@ class ContextRepository:
         categories: Optional[Any] = None,
         max_facts: int = 50,
         max_decisions: int = 20,
+        blocks: Optional[Any] = None,
     ) -> Dict[str, Any]:
         """Builds a high-speed (<50ms), compacted user and homelab context summary."""
         now_iso = _utc_now_iso()
         clean_cats = _normalize_categories(categories)
+        clean_blocks = _normalize_categories(blocks)
         clean_query = (query or "").strip()
+
+        active_blocks: List[Dict[str, Any]] = []
+        if self._memory_blocks is not None:
+            active_blocks = self._memory_blocks.list_blocks(
+                include_inactive=False,
+                categories=sorted(clean_cats) if clean_cats else None,
+                labels=sorted(clean_blocks) if clean_blocks else None,
+            )
 
         if clean_query:
             facts, active_decisions = self._collect_query_context(
@@ -158,11 +196,13 @@ class ContextRepository:
             "generated_at": now_iso,
             "query": clean_query or None,
             "categories": sorted(clean_cats) if clean_cats else None,
+            "blocks_count": len(active_blocks),
+            "memory_blocks": active_blocks,
             "facts_count": len(facts),
             "decisions_count": len(active_decisions),
             "facts": facts,
             "decisions": active_decisions,
             "context_markdown": _render_context_markdown(
-                now_iso, clean_query, clean_cats, facts, active_decisions
+                now_iso, clean_query, clean_cats, facts, active_decisions, active_blocks
             ),
         }
