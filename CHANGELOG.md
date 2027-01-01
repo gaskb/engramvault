@@ -4,6 +4,17 @@ All notable changes to **EngramVault** from `v2.0.0` onwards are documented in t
 
 ---
 
+## [v2.29.1] — 2027-01-01
+### Security
+- Enforced `memory:curate` scope and `verification_events` audit logging on `POST /api/v1/agent/forget`, MCP `engramvault_forget_fact`, and MCP `engramvault_update_block`, blocking untrusted `memory:write` tokens from invalidating verified facts or overwriting curated Core Memory Blocks, while aligning Open LAN read access on `GET /api/memory-blocks` (#68).
+- Eliminated Stored and DOM XSS vectors across custom themes (`/api/themes` strict hex/ID validation + DOM-safe menu rendering), Admin Settings LLM cards/connection test output, and inline `onclick` handlers across `knowledge.js` and `decisions_vault.js` (migrated to delegated `data-*` event handlers) (#69).
+- Extended zip-bomb validation (`validate_zip_archive` + bounded streaming `read_safe_zip_member`) to ChatGPT, Claude, and Gemini ZIP adapters; fixed `.no-vault` privacy leaks by replacing raw `conversation_summaries.db` uploads in `AntigravitySyncer` with batch-filtered `summaries.json`, fixing quoted URI detection, fixing `ClaudeCodeSyncer` `subagents/*.jsonl` and hyphenated workspace path resolution, and merging all existing `SyncFilter` default ignore files (#70).
+
+### Italiano
+- Applicato lo scope `memory:curate` e il tracciamento in `verification_events` su `POST /api/v1/agent/forget`, MCP `engramvault_forget_fact` e MCP `engramvault_update_block`, impedendo a token `memory:write` non fidati di invalidare fatti verificati o sovrascrivere i Core Memory Blocks, e allineato l'accesso in lettura Open LAN su `GET /api/memory-blocks` (#68).
+- Eliminati vettori Stored e DOM XSS su temi custom (validazione rigorosa hex/ID in `/api/themes` e rendering DOM sicuro nel menu temi), card/test connessione LLM in Impostazioni Admin e handler `onclick` inline in `knowledge.js` e `decisions_vault.js` (migrati a listener delegati `data-*`) (#69).
+- Estesa la protezione anti zip-bomb (`validate_zip_archive` + lettura streaming limitata `read_safe_zip_member`) agli adapter ZIP di ChatGPT, Claude e Gemini; chiusi i leak di privacy `.no-vault` sostituendo l'invio integrale di `conversation_summaries.db` in `AntigravitySyncer` con `summaries.json` filtrato sul batch, correggendo la scansione URI nei JSONL, la risoluzione `subagents/*.jsonl` e path con trattini in `ClaudeCodeSyncer`, e il merge di tutti i file ignore predefiniti in `SyncFilter` (#70).
+
 ## [v2.29.0] — 2027-01-01
 ### Changed
 - Improved mobile responsive layout and touch usability across all 6 views (375px–430px viewports, Dark & Light themes): compact sticky mobile header with collapsible drawer, fixed 4-tab bottom navigation bar for daily views, responsive wrapping on Ask/Knowledge/Decisions/Vault/Ingest/Settings toolbars, scrollable `90dvh` modals, and `overflow-x: clip` (#67).

@@ -1,8 +1,8 @@
-# EngramVault — AI Memory Vault (`engramvault.net` · `engramvault.dev`) — v2.29.0
+# EngramVault — AI Memory Vault (`engramvault.net` · `engramvault.dev`) — v2.29.1
 
 > **Self-hosted, local-first AI Conversation Vault, Epistemic Knowledge Layer (`Core Memory Blocks` · `FACT` · `DECISION` · `CLAIM`), Hybrid FTS5 + Vector Search Engine, and Native MCP 2.0 Server for AI Agents.**
 
-[![Version](https://img.shields.io/badge/EngramVault-v2.29.0-emerald.svg)](https://engramvault.net)
+[![Version](https://img.shields.io/badge/EngramVault-v2.29.1-emerald.svg)](https://engramvault.net)
 [![REST API](https://img.shields.io/badge/REST_API-v1-teal.svg)](#agent-api--native-mcp-20-server)
 [![MCP Ready](https://img.shields.io/badge/MCP-2.0-indigo.svg)](#agent-api--native-mcp-20-server)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
@@ -14,6 +14,7 @@
 
 ## ✨ What's New (`v2.25` → `v2.29`)
 
+- **Security & Epistemic Hardening (`v2.29.1`, #68–#70)**: Enforced `memory:curate` scope and `verification_events` auditing on `forget_fact` and `update_block` (REST + MCP); eliminated Stored/DOM XSS across custom themes, Admin Settings, and delegated UI actions; added bounded zip-bomb checks to ChatGPT/Claude/Gemini adapters and fixed `.no-vault` privacy leaks in Antigravity and Claude Code syncers.
 - **Mobile-First Responsive UI & Vendored Asset Sync (`v2.29`, #67)**: Compact sticky mobile header with collapsible drawer, fixed bottom navigation bar for the 4 daily views, responsive search/filter/action bars across all tabs, scrollable touch-friendly modals (`90dvh`), zero horizontal overflow on 375px–430px viewports (Dark & Light), and rebuilt vendored `tailwind.css`.
 - **Core Memory Blocks & Canonical `engramvault_*` MCP Tools (`v2.28`, #37, #66)**: Persistent, budget-bounded Core Memory Blocks (`/api/memory-blocks`, Core Memory UI, `engramvault_get_blocks`, `engramvault_update_block`) always injected at the top of `/context`; all 11 MCP tools expose canonical `engramvault_*` names while retaining `memoria_*` as `[DEPRECATED]` aliases.
 - **Unified Knowledge Graph & Semantic Knowledge Layer (`v2.27`, #36, #64)**: Relations are unified inside `statements` (`object_entity_id`) with verification status and SCD Type 2 history, paired with `engramvault_forget_fact` / `POST /api/v1/agent/forget` for non-destructive invalidation; `statements` and `decisions` persist FastEmbed vectors for hybrid FTS5 + Vector (RRF) retrieval, cross-lingual dedup, and reindex backfill.
@@ -74,7 +75,7 @@ For deeper internals, schema migrations, and retrieval benchmarks, see **[ARCHIT
 docker run -d --name engramvault \
   -p 5006:8080 \
   -v engramvault_data:/app/data \
-  gaskb/engramvault:v2.29.0
+  gaskb/engramvault:v2.29.1
 ```
 
 1. **Owner-Only First-Run Bootstrap**: On a brand-new vault, read the one-time setup token from the host volume:
