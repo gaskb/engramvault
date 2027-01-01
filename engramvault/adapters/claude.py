@@ -3,7 +3,13 @@ import zipfile
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Union
 
-from engramvault.adapters.base import NormalizedConversation, NormalizedMessage, format_iso_timestamp
+from engramvault.adapters.base import (
+    NormalizedConversation,
+    NormalizedMessage,
+    format_iso_timestamp,
+    read_safe_zip_member,
+    validate_zip_archive,
+)
 
 
 def _load_claude_raw_data(source: Union[str, Path, bytes, List[Dict[str, Any]]]) -> Optional[Any]:
@@ -24,10 +30,10 @@ def _load_claude_raw_data(source: Union[str, Path, bytes, List[Dict[str, Any]]])
             return json.load(f)
     if suffix == ".zip":
         with zipfile.ZipFile(p, "r") as z:
+            validate_zip_archive(z)
             for name in z.namelist():
                 if name.endswith("conversations.json"):
-                    with z.open(name) as f:
-                        return json.load(f)
+                    return json.loads(read_safe_zip_member(z, name).decode("utf-8"))
     return None
 
 

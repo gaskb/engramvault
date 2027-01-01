@@ -1,6 +1,7 @@
 import json
 import logging
 import os
+import re
 import tempfile
 import zipfile
 from pathlib import Path
@@ -92,17 +93,17 @@ class AntigravitySyncer:
                     return True
 
         # 3. Check for workspace info in transcript first lines if not in db
+        uri_re = re.compile(r'file://[^\s"\'<>\]}]+|/(?:home|Users|var|opt|srv|mnt|dati)/[^\s"\'<>\]}]+')
         try:
             with open(file_path, "r", encoding="utf-8") as f:
                 for idx, line in enumerate(f):
-                    if idx > 30:
+                    if idx > 50:
                         break
-                    if "workspace" in line.lower() or "file://" in line:
-                        for token in line.split():
-                            if token.startswith("file://") or token.startswith("/"):
-                                clean_token = token.strip('"\' ,;[]')
-                                if self.sync_filter.is_workspace_ignored(clean_token):
-                                    return True
+                    if "workspace" in line.lower() or "file://" in line or "/" in line:
+                        for match in uri_re.findall(line):
+                            clean_token = match.strip('"\' ,;[]()')
+                            if self.sync_filter.is_workspace_ignored(clean_token):
+                                return True
         except Exception:
             pass
 
@@ -217,21 +218,35 @@ class AntigravitySyncer:
 
         synced_count = 0
         error_count = 0
-        db_summaries_file = self.antigravity_dir / "conversation_summaries.db"
+        summaries = self.load_conversation_summaries()
+
+        def _extract_cid(fp: Path) -> str:
+            for parent in fp.parents:
+                if parent.parent.name == "brain":
+                    return parent.name
+            return fp.stem
 
         # Process in batches
         for i in range(0, len(changed_files), max_batch_size):
             batch = changed_files[i : i + max_batch_size]
 
             if self.remote_url:
-                # Pack batch into temporary zip file preserving structure and summaries db
+                # Pack batch into temporary zip file with sanitized metadata ONLY for included sessions (#70)
                 with tempfile.NamedTemporaryFile(suffix=".zip", delete=False) as tmp_zip:
                     tmp_zip_path = Path(tmp_zip.name)
 
                 try:
+                    batch_summaries = {}
+                    for f in batch:
+                        cid = _extract_cid(f)
+                        if cid in summaries:
+                            batch_summaries[cid] = summaries[cid]
                     with zipfile.ZipFile(tmp_zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
-                        if db_summaries_file.is_file():
-                            zf.write(db_summaries_file, arcname="conversation_summaries.db")
+                        if batch_summaries:
+                            zf.writestr(
+                                "summaries.json",
+                                json.dumps(batch_summaries, ensure_ascii=False),
+                            )
                         for f in batch:
                             rel_name = str(f.relative_to(self.antigravity_dir))
                             zf.write(f, arcname=rel_name)

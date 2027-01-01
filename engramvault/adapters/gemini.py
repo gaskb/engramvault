@@ -3,7 +3,13 @@ import zipfile
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Union
 
-from engramvault.adapters.base import NormalizedConversation, NormalizedMessage, format_iso_timestamp
+from engramvault.adapters.base import (
+    NormalizedConversation,
+    NormalizedMessage,
+    format_iso_timestamp,
+    read_safe_zip_member,
+    validate_zip_archive,
+)
 
 
 def _load_gemini_raw_data(source: Union[str, Path, bytes, List[Dict[str, Any]]]) -> Optional[Any]:
@@ -24,15 +30,17 @@ def _load_gemini_raw_data(source: Union[str, Path, bytes, List[Dict[str, Any]]])
             return json.load(f)
     if suffix == ".zip":
         with zipfile.ZipFile(p, "r") as z:
+            validate_zip_archive(z)
             for name in z.namelist():
                 if name.endswith(".json") and not name.startswith("__MACOSX"):
-                    with z.open(name) as f:
-                        try:
-                            loaded = json.load(f)
-                            if isinstance(loaded, list):
-                                return loaded
-                        except Exception:
-                            continue
+                    try:
+                        loaded = json.loads(read_safe_zip_member(z, name).decode("utf-8"))
+                        if isinstance(loaded, list):
+                            return loaded
+                    except ValueError:
+                        raise
+                    except Exception:
+                        continue
     return None
 
 

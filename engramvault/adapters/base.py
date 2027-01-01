@@ -74,20 +74,18 @@ MAX_ZIP_MEMBERS = 10_000
 MAX_ZIP_RATIO = 100
 
 
-def safe_extract_zip(
+def validate_zip_archive(
     zf: Any,
-    target_dir: Any,
     *,
+    target_dir: Any = None,
     max_total_bytes: int = MAX_ZIP_TOTAL_BYTES,
     max_members: int = MAX_ZIP_MEMBERS,
     max_ratio: float = MAX_ZIP_RATIO,
 ) -> None:
-    """Safely extracts all members of a ZipFile into target_dir preventing Zip Slip and zip bombs."""
+    """Validates all ZIP members against zip-bomb limits and optional path traversal."""
     from pathlib import Path
-    dest = Path(target_dir).resolve()
-    dest.mkdir(parents=True, exist_ok=True)
 
-    # First validate all members explicitly before extracting anything
+    dest = Path(target_dir).resolve() if target_dir is not None else None
     members = zf.infolist()
     if len(members) > max_members:
         raise ValueError(f"Archivio ZIP non sicuro: troppi file ({len(members)} > {max_members})")
@@ -107,9 +105,57 @@ def safe_extract_zip(
             raise ValueError(
                 f"Archivio ZIP non sicuro: rapporto di compressione eccessivo per '{member.filename}'"
             )
-        target_path = (dest / member.filename).resolve()
-        if not (target_path == dest or dest in target_path.parents):
-            raise ValueError(f"Archivio ZIP non sicuro: tentativo di path traversal rilevato ('{member.filename}')")
+        if dest is not None:
+            target_path = (dest / member.filename).resolve()
+            if not (target_path == dest or dest in target_path.parents):
+                raise ValueError(
+                    f"Archivio ZIP non sicuro: tentativo di path traversal rilevato ('{member.filename}')"
+                )
+
+
+def read_safe_zip_member(
+    zf: Any,
+    member_name: str,
+    *,
+    max_bytes: int = MAX_ZIP_TOTAL_BYTES,
+) -> bytes:
+    """Reads a ZIP member with a hard streaming byte limit to guard against spoofed headers."""
+    chunks: List[bytes] = []
+    total = 0
+    with zf.open(member_name) as handle:
+        while True:
+            chunk = handle.read(64 * 1024)
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > max_bytes:
+                raise ValueError(
+                    f"Archivio ZIP non sicuro: dimensione decompressa oltre il limite ({max_bytes} byte)"
+                )
+            chunks.append(chunk)
+    return b"".join(chunks)
+
+
+def safe_extract_zip(
+    zf: Any,
+    target_dir: Any,
+    *,
+    max_total_bytes: int = MAX_ZIP_TOTAL_BYTES,
+    max_members: int = MAX_ZIP_MEMBERS,
+    max_ratio: float = MAX_ZIP_RATIO,
+) -> None:
+    """Safely extracts all members of a ZipFile into target_dir preventing Zip Slip and zip bombs."""
+    from pathlib import Path
+    dest = Path(target_dir).resolve()
+    dest.mkdir(parents=True, exist_ok=True)
+
+    validate_zip_archive(
+        zf,
+        target_dir=dest,
+        max_total_bytes=max_total_bytes,
+        max_members=max_members,
+        max_ratio=max_ratio,
+    )
 
     # If Python supports PEP 706 filter='data'
     try:

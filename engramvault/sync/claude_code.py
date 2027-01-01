@@ -82,11 +82,38 @@ class ClaudeCodeSyncer:
         self.db = db
         self.sync_filter = SyncFilter(patterns=exclude_patterns, ignore_file=ignore_file)
 
+    @staticmethod
+    def _resolve_encoded_project_path(encoded_name: str) -> Optional[Path]:
+        """Reconstructs a real filesystem path from Claude Code's `-` encoded folder name, preserving hyphens."""
+        if not encoded_name or not encoded_name.startswith("-"):
+            return None
+        parts = [p for p in encoded_name.lstrip("-").split("-") if p]
+        if not parts:
+            return None
+
+        def _walk(curr: Path, idx: int) -> Optional[Path]:
+            if idx == len(parts):
+                return curr if curr.exists() else None
+            # Try longest matching hyphenated segment first when directory exists
+            for end in range(len(parts), idx, -1):
+                candidate = curr / "-".join(parts[idx:end])
+                if candidate.exists():
+                    found = _walk(candidate, end)
+                    if found is not None:
+                        return found
+            return None
+
+        return _walk(Path("/"), 0)
+
     def _is_session_ignored(self, file_path: Path) -> bool:
         """Checks if a Claude Code session file belongs to an ignored workspace."""
-        project_folder_name = file_path.parent.name if file_path.parent else ""
+        try:
+            rel_parts = file_path.relative_to(self.projects_dir).parts
+            project_folder_name = rel_parts[0] if len(rel_parts) > 1 else (file_path.parent.name if file_path.parent else "")
+        except ValueError:
+            project_folder_name = file_path.parent.name if file_path.parent else ""
 
-        # 1. Match project folder name against patterns
+        # 1. Match top-level project folder name against patterns (also covers subagents/*.jsonl)
         if project_folder_name and self.sync_filter.matches_pattern(project_folder_name):
             return True
 
@@ -94,12 +121,12 @@ class ClaudeCodeSyncer:
         try:
             with open(file_path, "r", encoding="utf-8") as f:
                 for idx, line in enumerate(f):
-                    if idx > 25:
+                    if idx > 200:
                         break
                     if "cwd" in line:
                         try:
                             data = json.loads(line)
-                            cwd = data.get("cwd") or data.get("message", {}).get("cwd")
+                            cwd = data.get("cwd") or (data.get("message") or {}).get("cwd")
                             if cwd and self.sync_filter.is_workspace_ignored(cwd):
                                 return True
                         except Exception:
@@ -107,8 +134,11 @@ class ClaudeCodeSyncer:
         except Exception:
             pass
 
-        # 3. If project folder matches encoded path (e.g. -Users-gas-dev-stipendio)
+        # 3. Reconstruct real path on disk (handling hyphenated folder names) and fallback naive path
         if project_folder_name.startswith("-"):
+            resolved = self._resolve_encoded_project_path(project_folder_name)
+            if resolved is not None and self.sync_filter.is_workspace_ignored(resolved):
+                return True
             reconstructed = "/" + project_folder_name.lstrip("-").replace("-", "/")
             if self.sync_filter.is_workspace_ignored(reconstructed):
                 return True

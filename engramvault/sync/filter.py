@@ -40,14 +40,13 @@ class SyncFilter:
         self.patterns: List[str] = []
         self._checked_dirs_cache: dict[str, bool] = {}
 
-        # 1. Load patterns from explicit or default ignore file
+        # 1. Load patterns from explicit or all existing default ignore files
         if ignore_file:
             self.load_ignore_file(Path(ignore_file))
         else:
             for cand in DEFAULT_IGNORE_FILES:
                 if cand.is_file():
                     self.load_ignore_file(cand)
-                    break
 
         # 2. Add patterns from env var
         env_excludes = os.environ.get("ENGRAMVAULT_SYNC_EXCLUDE", os.environ.get("MEMORIA_SYNC_EXCLUDE", ""))

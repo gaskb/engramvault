@@ -32,8 +32,8 @@ def _clean_user_request(raw_text: str) -> str:
     return text.strip()
 
 
-def _find_antigravity_db(start_path: Path) -> Optional[Path]:
-    """Looks for conversation_summaries.db nearby or in default ~/.gemini/antigravity location."""
+def _find_antigravity_db(start_path: Path, allow_home_fallback: bool = True) -> Optional[Path]:
+    """Looks for conversation_summaries.db nearby or (optionally) in default ~/.gemini/antigravity location."""
     # Check parent directories
     curr = start_path.resolve()
     for _ in range(5):
@@ -44,12 +44,26 @@ def _find_antigravity_db(start_path: Path) -> Optional[Path]:
             break
         curr = curr.parent
 
-    # Default user directory
-    default_db = Path.home() / ".gemini" / "antigravity" / "conversation_summaries.db"
-    if default_db.is_file():
-        return default_db
+    if allow_home_fallback:
+        default_db = Path.home() / ".gemini" / "antigravity" / "conversation_summaries.db"
+        if default_db.is_file():
+            return default_db
 
     return None
+
+
+def _load_json_summaries(root: Path) -> Dict[str, Dict[str, Any]]:
+    """Loads sanitized summaries.json produced by remote AntigravitySyncer batches (#70)."""
+    cand = (root if root.is_dir() else root.parent) / "summaries.json"
+    if not cand.is_file():
+        return {}
+    try:
+        data = json.loads(cand.read_text(encoding="utf-8"))
+        if isinstance(data, dict):
+            return {str(k): v for k, v in data.items() if isinstance(v, dict)}
+    except Exception:
+        pass
+    return {}
 
 
 def _load_db_summaries(db_path: Optional[Path]) -> Dict[str, Dict[str, Any]]:
@@ -173,7 +187,7 @@ def parse_antigravity_session(
     )
 
 
-def parse_antigravity(source: Union[str, Path]) -> List[NormalizedConversation]:
+def parse_antigravity(source: Union[str, Path], *, _from_zip: bool = False) -> List[NormalizedConversation]:
     """
     Parses Antigravity data from:
     1. Single transcript file (.jsonl)
@@ -188,10 +202,12 @@ def parse_antigravity(source: Union[str, Path]) -> List[NormalizedConversation]:
         with tempfile.TemporaryDirectory() as tmp_dir:
             with zipfile.ZipFile(p, "r") as zf:
                 safe_extract_zip(zf, tmp_dir)
-            return parse_antigravity(Path(tmp_dir))
+            return parse_antigravity(Path(tmp_dir), _from_zip=True)
 
-    db_path = _find_antigravity_db(p)
-    summaries_map = _load_db_summaries(db_path)
+    summaries_map = _load_json_summaries(p)
+    if not summaries_map:
+        db_path = _find_antigravity_db(p, allow_home_fallback=not _from_zip)
+        summaries_map = _load_db_summaries(db_path)
 
     conversations: List[NormalizedConversation] = []
 

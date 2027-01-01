@@ -2,7 +2,13 @@ import json
 import zipfile
 from pathlib import Path
 from typing import List, Dict, Any, Union
-from engramvault.adapters.base import NormalizedConversation, NormalizedMessage, format_iso_timestamp
+from engramvault.adapters.base import (
+    NormalizedConversation,
+    NormalizedMessage,
+    format_iso_timestamp,
+    read_safe_zip_member,
+    validate_zip_archive,
+)
 
 
 def _extract_chatgpt_messages(mapping: Dict[str, Any], current_node: str | None) -> List[NormalizedMessage]:
@@ -77,10 +83,10 @@ def parse_chatgpt(source: Union[str, Path, bytes, List[Dict[str, Any]]]) -> List
         if p.is_file():
             if p.suffix.lower() == ".zip":
                 with zipfile.ZipFile(p, "r") as z:
+                    validate_zip_archive(z)
                     for name in z.namelist():
                         if name.endswith("conversations.json"):
-                            with z.open(name) as f:
-                                raw_data = json.load(f)
+                            raw_data = json.loads(read_safe_zip_member(z, name).decode("utf-8"))
                             break
             elif p.suffix.lower() == ".json":
                 with open(p, "r", encoding="utf-8") as f:
