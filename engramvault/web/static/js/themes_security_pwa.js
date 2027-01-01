@@ -60,17 +60,41 @@
             const list = document.getElementById('theme-presets-list');
             if (!list) return;
             list.innerHTML = '';
+            const safeHex = (val) => (/^#[0-9a-fA-F]{6}$/.test(String(val || '')) ? val : '#10b981');
             window.allThemesCatalog.forEach(t => {
                 const isSelected = t.id === activeId;
                 const row = document.createElement('div');
                 row.className = `flex items-center justify-between px-2.5 py-1.5 rounded-xl cursor-pointer transition ${isSelected ? 'bg-emerald-500/20 border border-emerald-500/40 text-white font-semibold' : 'hover:bg-[#10141d] text-slate-300'}`;
-                row.innerHTML = `
-                    <div class="flex items-center gap-2 flex-1" onclick="selectThemePalette('${t.id}')">
-                        <span class="w-3 h-3 rounded-full inline-block border border-white/20 shrink-0 shadow-sm" style="background:${t.primary}"></span>
-                        <span class="text-xs">${t.name}</span>
-                    </div>
-                    ${!t.builtin ? `<button type="button" onclick="deleteCustomTheme('${t.id}')" class="text-slate-500 hover:text-rose-400 p-0.5" title="Delete custom theme">${svgIcon('x', 'w-3 h-3')}</button>` : ''}
-                `;
+
+                const selectWrap = document.createElement('div');
+                selectWrap.className = 'flex items-center gap-2 flex-1';
+                selectWrap.addEventListener('click', () => selectThemePalette(t.id));
+
+                const dot = document.createElement('span');
+                dot.className = 'w-3 h-3 rounded-full inline-block border border-white/20 shrink-0 shadow-sm';
+                dot.style.backgroundColor = safeHex(t.primary);
+
+                const nameEl = document.createElement('span');
+                nameEl.className = 'text-xs';
+                nameEl.textContent = String(t.name || t.id || 'Theme');
+
+                selectWrap.appendChild(dot);
+                selectWrap.appendChild(nameEl);
+                row.appendChild(selectWrap);
+
+                if (!t.builtin) {
+                    const delBtn = document.createElement('button');
+                    delBtn.type = 'button';
+                    delBtn.className = 'text-slate-500 hover:text-rose-400 p-0.5';
+                    delBtn.title = 'Delete custom theme';
+                    delBtn.innerHTML = svgIcon('x', 'w-3 h-3');
+                    delBtn.addEventListener('click', (ev) => {
+                        ev.stopPropagation();
+                        deleteCustomTheme(t.id);
+                    });
+                    row.appendChild(delBtn);
+                }
+
                 list.appendChild(row);
             });
         }

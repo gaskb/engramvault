@@ -95,17 +95,17 @@
                     stmtsHtml += `
                     <div class="text-xs p-2.5 rounded-lg bg-[#10141d] border border-cardborder/50 group relative">
                         <div class="flex items-center justify-between mb-1.5">
-                            <button onclick="toggleStatementType('${s.id}', '${s.statement_type}')" title="Click to toggle FACT/CLAIM"
+                            <button type="button" data-action="toggle-stmt-type" data-id="${escapeHtml(s.id)}" data-type="${escapeHtml(s.statement_type)}" title="Click to toggle FACT/CLAIM"
                                     class="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase transition cursor-pointer ${badgeClass}">
                                 ${escapeHtml(s.statement_type)} · ${escapeHtml(s.verification_status || "PENDING")} ⇄
                             </button>
                             <div class="flex items-center gap-2">
-                                <button onclick="toggleStatementStatus('${s.id}', ${s.is_current})" title="Click to toggle active/past status"
+                                <button type="button" data-action="toggle-stmt-status" data-id="${escapeHtml(s.id)}" data-current="${s.is_current ? '1' : '0'}" title="Click to toggle active/past status"
                                         class="${currColor} font-mono text-[10px] hover:underline cursor-pointer">
                                     ${currText}
                                 </button>
-                                <button onclick="deleteStatement('${s.id}')" title="Delete statement"
-                                        class="text-slate-500 hover:text-rose-400 transition p-0.5" title="Delete statement">
+                                <button type="button" data-action="delete-stmt" data-id="${escapeHtml(s.id)}" title="Delete statement"
+                                        class="text-slate-500 hover:text-rose-400 transition p-0.5">
                                     ${svgIcon('x', 'w-3 h-3')}
                                 </button>
                             </div>
@@ -126,7 +126,7 @@
                         </h4>
                         <div class="flex items-center gap-1">
                             <span class="text-[10px] px-2 py-0.5 rounded bg-slate-800 text-slate-400 uppercase font-mono">${escapeHtml(e.category)}</span>
-                            <button onclick="deleteEntity('${escapeHtml(e.id)}', '${escapeHtml(e.name)}')" title="Delete entity" class="text-slate-500 hover:text-rose-400 p-0.5">${svgIcon('x', 'w-3 h-3')}</button>
+                            <button type="button" data-action="delete-entity" data-id="${escapeHtml(e.id)}" data-name="${escapeHtml(e.name)}" title="Delete entity" class="text-slate-500 hover:text-rose-400 p-0.5">${svgIcon('x', 'w-3 h-3')}</button>
                         </div>
                     </div>
                     <div class="space-y-2">${stmtsHtml || `<span class="text-xs text-slate-500">${tr('no_statements', 'No statements recorded')}</span>`}</div>
@@ -296,9 +296,9 @@
                         </div>
                         <pre class="text-xs text-slate-300 bg-[#10141d] border border-cardborder rounded-lg p-2.5 whitespace-pre-wrap max-h-40 overflow-y-auto">${escapeHtml(b.content || '')}</pre>
                         <div class="flex items-center justify-end gap-2 pt-1 text-xs">
-                            <button onclick="openMemoryBlockModal('${escapeHtml(b.label)}')" class="px-2.5 py-1 rounded bg-slate-800 text-slate-200 hover:text-white">${tr('btn_edit', 'Edit')}</button>
-                            <button onclick="toggleMemoryBlockActive('${escapeHtml(b.label)}', ${!b.is_active})" class="px-2.5 py-1 rounded bg-slate-800 text-slate-200 hover:text-white">${b.is_active ? tr('btn_disable', 'Disable') : tr('btn_enable', 'Enable')}</button>
-                            <button onclick="deleteMemoryBlock('${escapeHtml(b.label)}')" class="px-2.5 py-1 rounded bg-rose-900/40 text-rose-300 hover:bg-rose-800/60">${tr('btn_delete', 'Delete')}</button>
+                            <button type="button" data-action="edit-block" data-label="${escapeHtml(b.label)}" class="px-2.5 py-1 rounded bg-slate-800 text-slate-200 hover:text-white">${tr('btn_edit', 'Edit')}</button>
+                            <button type="button" data-action="toggle-block" data-label="${escapeHtml(b.label)}" data-next-active="${!b.is_active ? '1' : '0'}" class="px-2.5 py-1 rounded bg-slate-800 text-slate-200 hover:text-white">${b.is_active ? tr('btn_disable', 'Disable') : tr('btn_enable', 'Enable')}</button>
+                            <button type="button" data-action="delete-block" data-label="${escapeHtml(b.label)}" class="px-2.5 py-1 rounded bg-rose-900/40 text-rose-300 hover:bg-rose-800/60">${tr('btn_delete', 'Delete')}</button>
                         </div>
                     `;
                     c.appendChild(card);
@@ -665,7 +665,7 @@
                         <span class="text-[10px] font-mono uppercase px-2 py-0.5 rounded bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 font-bold">
                             ${escapeHtml(r.relation_type)}
                         </span>
-                        <button onclick="deleteRelation('${escapeHtml(r.id)}')" title="Elimina relazione" class="text-slate-500 hover:text-rose-400 p-0.5 transition">${svgIcon('x', 'w-3 h-3')}</button>
+                        <button type="button" data-action="delete-relation" data-id="${escapeHtml(r.id)}" title="Elimina relazione" class="text-slate-500 hover:text-rose-400 p-0.5 transition">${svgIcon('x', 'w-3 h-3')}</button>
                     </div>
                     <div class="flex items-center justify-between text-xs py-1">
                         <div class="flex-1">
@@ -711,12 +711,36 @@
 
         async function deleteRelation(relId) {
             if (!confirm('Eliminare questa relazione dal Knowledge Graph?')) return;
-            const res = await fetch(`/api/relations/${relId}`, { method: 'DELETE' });
+            const res = await fetch(`/api/relations/${encodeURIComponent(relId)}`, { method: 'DELETE' });
             if (res.ok) {
                 fetchStats();
                 loadRelations();
             }
         }
+
+        // Delegated click handlers for safe data-* actions (#69)
+        document.addEventListener('click', (ev) => {
+            const btn = ev.target && ev.target.closest ? ev.target.closest('[data-action]') : null;
+            if (!btn) return;
+            const action = btn.dataset.action;
+            if (action === 'toggle-stmt-type') {
+                toggleStatementType(btn.dataset.id, btn.dataset.type);
+            } else if (action === 'toggle-stmt-status') {
+                toggleStatementStatus(btn.dataset.id, btn.dataset.current === '1');
+            } else if (action === 'delete-stmt') {
+                deleteStatement(btn.dataset.id);
+            } else if (action === 'delete-entity') {
+                deleteEntity(btn.dataset.id, btn.dataset.name);
+            } else if (action === 'edit-block') {
+                openMemoryBlockModal(btn.dataset.label);
+            } else if (action === 'toggle-block') {
+                toggleMemoryBlockActive(btn.dataset.label, btn.dataset.nextActive === '1');
+            } else if (action === 'delete-block') {
+                deleteMemoryBlock(btn.dataset.label);
+            } else if (action === 'delete-relation') {
+                deleteRelation(btn.dataset.id);
+            }
+        });
 
         // --- Curation: Decisions & Timeline (Issue #29) ---
 

@@ -86,12 +86,12 @@
                     <div class="flex items-center justify-between">
                         <span class="font-bold text-amber-300 text-sm">${escapeHtml(d.topic)}</span>
                         <div class="flex items-center gap-2">
-                            <select onchange="updateDecisionStatus('${escapeHtml(d.id)}', this.value)" class="badge-decision px-2 py-0.5 rounded text-[10px] font-mono bg-transparent cursor-pointer">
+                            <select data-action="update-dec-status" data-id="${escapeHtml(d.id)}" class="badge-decision px-2 py-0.5 rounded text-[10px] font-mono bg-transparent cursor-pointer">
                                 <option value="ADOPTED" ${d.status === 'ADOPTED' ? 'selected' : ''}>ADOPTED</option>
                                 <option value="EVALUATING" ${d.status === 'EVALUATING' ? 'selected' : ''}>EVALUATING</option>
                                 <option value="ABANDONED" ${d.status === 'ABANDONED' ? 'selected' : ''}>ABANDONED</option>
                             </select>
-                            <button onclick="deleteDecision('${escapeHtml(d.id)}')" title="Delete decision" class="text-slate-500 hover:text-rose-400 p-0.5">${svgIcon('x', 'w-3 h-3')}</button>
+                            <button type="button" data-action="delete-decision" data-id="${escapeHtml(d.id)}" title="Delete decision" class="text-slate-500 hover:text-rose-400 p-0.5">${svgIcon('x', 'w-3 h-3')}</button>
                         </div>
                     </div>
                     <p class="text-slate-200 leading-relaxed">${escapeHtml(d.decision_text)}</p>
@@ -182,7 +182,7 @@
                     const kindBadge = ev.kind === 'decision' 
                         ? `<span class="text-[9px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-mono">DECISION</span>` 
                         : `<span class="text-[9px] px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-300 font-mono">${escapeHtml(ev.statement_type || "CLAIM")}</span>`;
-                    const delAction = ev.kind === 'decision' ? `deleteDecision('${escapeHtml(ev.id)}')` : `deleteStatement('${escapeHtml(ev.id)}')`;
+                    const delAction = ev.kind === 'decision' ? 'delete-decision' : 'delete-stmt';
 
                     div.innerHTML = `
                         <div class="flex items-center justify-between">
@@ -192,7 +192,7 @@
                                 <span>${escapeHtml(ev.verification_status || "PENDING")}</span>
                                 ${curr}
                             </div>
-                            <button onclick="${delAction}" title="Delete event" class="text-slate-500 hover:text-rose-400 opacity-0 group-hover:opacity-100 transition p-0.5">${svgIcon('x', 'w-3 h-3')}</button>
+                            <button type="button" data-action="${delAction}" data-id="${escapeHtml(ev.id)}" title="Delete event" class="text-slate-500 hover:text-rose-400 opacity-0 group-hover:opacity-100 transition p-0.5">${svgIcon('x', 'w-3 h-3')}</button>
                         </div>
                         <div class="font-semibold text-white">${escapeHtml(ev.subject)} <span class="text-slate-400 font-normal">(${escapeHtml(ev.predicate)})</span></div>
                         <div class="text-slate-300 italic">"${escapeHtml(ev.object)}"</div>
@@ -203,6 +203,16 @@
                 console.error('Failed to load timeline:', err);
             }
         }
+
+        document.addEventListener('click', (ev) => {
+            const btn = ev.target && ev.target.closest ? ev.target.closest('[data-action="delete-decision"]') : null;
+            if (btn) deleteDecision(btn.dataset.id);
+        });
+
+        document.addEventListener('change', (ev) => {
+            const sel = ev.target && ev.target.closest ? ev.target.closest('select[data-action="update-dec-status"]') : null;
+            if (sel) updateDecisionStatus(sel.dataset.id, sel.value);
+        });
 
         window.cachedVaultConversations = [];
         window.activeVaultConvId = null;
@@ -234,7 +244,17 @@
         async function loadVault(reset = true) {
             if (reset) {
                 window.currentVaultOffset = 0;
-                window.cachedVaultConversations = [];
+                document.addEventListener('click', (ev) => {
+            const btn = ev.target && ev.target.closest ? ev.target.closest('[data-action="delete-decision"]') : null;
+            if (btn) deleteDecision(btn.dataset.id);
+        });
+
+        document.addEventListener('change', (ev) => {
+            const sel = ev.target && ev.target.closest ? ev.target.closest('select[data-action="update-dec-status"]') : null;
+            if (sel) updateDecisionStatus(sel.dataset.id, sel.value);
+        });
+
+        window.cachedVaultConversations = [];
             }
             const prov = document.getElementById('vault-provider-filter')?.value || '';
             const q = (document.getElementById('vault-search-input')?.value || '').trim();

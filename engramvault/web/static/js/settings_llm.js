@@ -203,7 +203,7 @@
 
             box.classList.remove('hidden');
             box.className = 'p-3 rounded-xl border border-indigo-500/40 bg-indigo-500/10 text-indigo-300 text-xs flex items-center gap-2';
-            box.innerHTML = `<div class="flex items-center gap-2"><span class="animate-spin">${svgIcon('refresh', 'w-3.5 h-3.5 text-amber-400')}</span><span>Invio richiesta di test al modello <strong>${prov}/${model}</strong>...</span></div>`;
+            box.innerHTML = `<div class="flex items-center gap-2"><span class="animate-spin">${svgIcon('refresh', 'w-3.5 h-3.5 text-amber-400')}</span><span>Invio richiesta di test al modello <strong>${escapeHtml(prov)}/${escapeHtml(model)}</strong>...</span></div>`;
             btn.disabled = true;
 
             try {
@@ -215,14 +215,14 @@
                 const data = await res.json();
                 if (data.status === 'success') {
                     box.className = 'p-3 rounded-xl border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-xs';
-                    box.innerHTML = `<div class="flex items-start gap-2">${svgIcon('check-circle', 'w-4 h-4 text-emerald-400 shrink-0 mt-0.5')} <div><strong>Connessione Riuscita (${data.elapsed_ms}ms)!</strong> Risposta: <em>"${data.response}"</em></div></div>`;
+                    box.innerHTML = `<div class="flex items-start gap-2">${svgIcon('check-circle', 'w-4 h-4 text-emerald-400 shrink-0 mt-0.5')} <div><strong>Connessione Riuscita (${Number(data.elapsed_ms) || 0}ms)!</strong> Risposta: <em>"${escapeHtml(data.response || '')}"</em></div></div>`;
                 } else {
                     box.className = 'p-3 rounded-xl border border-rose-500/40 bg-rose-500/10 text-rose-300 text-xs';
-                    box.innerHTML = `<div class="flex items-start gap-2">${svgIcon('x-circle', 'w-4 h-4 text-rose-400 shrink-0 mt-0.5')} <div><strong>Test Fallito:</strong> ${data.message}</div></div>`;
+                    box.innerHTML = `<div class="flex items-start gap-2">${svgIcon('x-circle', 'w-4 h-4 text-rose-400 shrink-0 mt-0.5')} <div><strong>Test Fallito:</strong> ${escapeHtml(data.message || '')}</div></div>`;
                 }
             } catch (e) {
                 box.className = 'p-3 rounded-xl border border-rose-500/40 bg-rose-500/10 text-rose-300 text-xs';
-                box.innerHTML = `<div class="flex items-start gap-2">${svgIcon('x-circle', 'w-4 h-4 text-rose-400 shrink-0 mt-0.5')} <div><strong>Errore di rete:</strong> ${e}</div></div>`;
+                box.innerHTML = `<div class="flex items-start gap-2">${svgIcon('x-circle', 'w-4 h-4 text-rose-400 shrink-0 mt-0.5')} <div><strong>Errore di rete:</strong> ${escapeHtml(String(e))}</div></div>`;
             } finally {
                 btn.disabled = false;
             }
@@ -241,36 +241,41 @@
                     ? `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">● ${tr('key_configured', 'CONFIGURED')}</span>`
                     : `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-800 text-slate-400 border border-cardborder">○ ${tr('key_missing', 'MISSING')}</span>`;
 
+                const safeKey = escapeHtml(pKey);
+                const safeUrl = escapeHtml(p.base_url || '');
+                const safeMask = escapeHtml(p.api_key_masked || 'sk-...');
+                const safeName = escapeHtml(p.name || pKey);
+
                 let inputsHtml = '';
                 if (p.is_local) {
                     inputsHtml = `
                     <div>
                         <label class="block text-[11px] text-slate-400 font-medium mb-1">Base URL Endpoint:</label>
-                        <input type="text" id="key-url-${pKey}" value="${p.base_url || ''}" placeholder="http://localhost:11434/v1"
+                        <input type="text" id="key-url-${safeKey}" value="${safeUrl}" placeholder="http://localhost:11434/v1"
                                class="w-full bg-[#10141d] border border-cardborder rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none">
                     </div>
                     <div>
                         <label class="block text-[11px] text-slate-400 font-medium mb-1">Cloud API Key (Optional DashScope):</label>
-                        <input type="password" id="key-val-${pKey}" placeholder="${p.api_key_masked || 'sk-...'}"
+                        <input type="password" id="key-val-${safeKey}" placeholder="${safeMask}"
                                class="w-full bg-[#10141d] border border-cardborder rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none">
                     </div>`;
                 } else {
                     inputsHtml = `
                     <div>
                         <label class="block text-[11px] text-slate-400 font-medium mb-1">API Key:</label>
-                        <input type="password" id="key-val-${pKey}" placeholder="${p.api_key_masked || 'sk-...'}"
+                        <input type="password" id="key-val-${safeKey}" placeholder="${safeMask}"
                                class="w-full bg-[#10141d] border border-cardborder rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none font-mono">
                     </div>
                     <div>
                         <label class="block text-[11px] text-slate-400 font-medium mb-1">Base URL (Custom/Proxy):</label>
-                        <input type="text" id="key-url-${pKey}" value="${p.base_url || ''}"
+                        <input type="text" id="key-url-${safeKey}" value="${safeUrl}"
                                class="w-full bg-[#10141d] border border-cardborder rounded-lg px-2.5 py-1.5 text-xs text-slate-300 focus:outline-none">
                     </div>`;
                 }
 
                 card.innerHTML = `
                     <div class="flex items-center justify-between border-b border-cardborder pb-2">
-                        <span class="font-bold text-sm text-white">${p.name}</span>
+                        <span class="font-bold text-sm text-white">${safeName}</span>
                         ${statusBadge}
                     </div>
                     ${inputsHtml}

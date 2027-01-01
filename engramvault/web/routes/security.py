@@ -44,19 +44,19 @@ class SetActiveThemeRequest(BaseModel):
 
 
 class CustomThemeRequest(BaseModel):
-    id: Optional[str] = Field(default=None, max_length=64)
-    name: str = Field(default="Custom Theme", max_length=128)
-    primary: str = Field(default="#10b981", max_length=32)
-    primary_hover: Optional[str] = Field(default=None, max_length=32)
-    secondary: str = Field(default="#6366f1", max_length=32)
-    dark_bg: str = Field(default="#0c0f17", max_length=32)
-    dark_card: str = Field(default="#161b26", max_length=32)
-    dark_inner: str = Field(default="#10141d", max_length=32)
-    dark_border: str = Field(default="#232d3f", max_length=32)
-    light_bg: str = Field(default="#f4f7fb", max_length=32)
-    light_card: str = Field(default="#ffffff", max_length=32)
-    light_inner: str = Field(default="#f8fafc", max_length=32)
-    light_border: str = Field(default="#dbe3ee", max_length=32)
+    id: Optional[str] = Field(default=None, max_length=64, pattern=r"^[a-z0-9][a-z0-9_-]{0,63}$")
+    name: str = Field(default="Custom Theme", min_length=1, max_length=128)
+    primary: str = Field(default="#10b981", pattern=r"^#[0-9a-fA-F]{6}$")
+    primary_hover: Optional[str] = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
+    secondary: str = Field(default="#6366f1", pattern=r"^#[0-9a-fA-F]{6}$")
+    dark_bg: str = Field(default="#0c0f17", pattern=r"^#[0-9a-fA-F]{6}$")
+    dark_card: str = Field(default="#161b26", pattern=r"^#[0-9a-fA-F]{6}$")
+    dark_inner: str = Field(default="#10141d", pattern=r"^#[0-9a-fA-F]{6}$")
+    dark_border: str = Field(default="#232d3f", pattern=r"^#[0-9a-fA-F]{6}$")
+    light_bg: str = Field(default="#f4f7fb", pattern=r"^#[0-9a-fA-F]{6}$")
+    light_card: str = Field(default="#ffffff", pattern=r"^#[0-9a-fA-F]{6}$")
+    light_inner: str = Field(default="#f8fafc", pattern=r"^#[0-9a-fA-F]{6}$")
+    light_border: str = Field(default="#dbe3ee", pattern=r"^#[0-9a-fA-F]{6}$")
 
 
 def get_security_mgr(request: Request) -> SecurityManager:
@@ -197,16 +197,19 @@ def build_security_router(
 
     @router.post("/api/themes", dependencies=[Depends(require_mutation_auth)])
     async def save_custom_theme(payload: CustomThemeRequest):
-        return theme_mgr.save_custom_theme(
-            name=payload.name,
-            primary=payload.primary,
-            secondary=payload.secondary,
-            dark_bg=payload.dark_bg,
-            dark_card=payload.dark_card,
-            light_bg=payload.light_bg,
-            light_card=payload.light_card,
-            theme_id=payload.id,
-        )
+        try:
+            return theme_mgr.save_custom_theme(
+                name=payload.name,
+                primary=payload.primary,
+                secondary=payload.secondary,
+                dark_bg=payload.dark_bg,
+                dark_card=payload.dark_card,
+                light_bg=payload.light_bg,
+                light_card=payload.light_card,
+                theme_id=payload.id,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     @router.delete("/api/themes/{theme_id}", dependencies=[Depends(require_mutation_auth)])
     async def delete_custom_theme(theme_id: str):

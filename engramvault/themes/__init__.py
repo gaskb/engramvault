@@ -12,6 +12,17 @@ from engramvault.config import DEFAULT_THEME_PALETTE
 from engramvault.db.engine import Database
 
 
+_HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+_THEME_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+
+
+def _validate_hex_color(value: str, field_name: str) -> str:
+    clean = (value or "").strip()
+    if not _HEX_COLOR_RE.match(clean):
+        raise ValueError(f"Invalid hex color for '{field_name}': expected #RRGGBB")
+    return clean.lower()
+
+
 def _hex_to_rgb_str(hex_color: str) -> str:
     h = hex_color.strip().lstrip("#")
     if len(h) == 3:
@@ -179,9 +190,22 @@ class ThemeManager:
         light_card: str = "#ffffff",
         theme_id: Optional[str] = None,
     ) -> Dict[str, Any]:
-        slug = theme_id or re.sub(r"[^a-z0-9_-]", "-", name.lower().strip())[:32].strip("-")
-        if not slug or slug in PRESET_THEMES:
-            slug = f"custom-{slug or 'theme'}"
+        primary = _validate_hex_color(primary, "primary")
+        secondary = _validate_hex_color(secondary, "secondary")
+        dark_bg = _validate_hex_color(dark_bg, "dark_bg")
+        dark_card = _validate_hex_color(dark_card, "dark_card")
+        light_bg = _validate_hex_color(light_bg, "light_bg")
+        light_card = _validate_hex_color(light_card, "light_card")
+
+        if theme_id is not None:
+            raw_id = theme_id.strip().lower()
+            if not _THEME_ID_RE.match(raw_id):
+                raise ValueError("Invalid custom theme id: use lowercase alphanumeric, '_' or '-'")
+            slug = raw_id
+        else:
+            slug = re.sub(r"[^a-z0-9_-]", "-", name.lower().strip())[:32].strip("-")
+        if not slug or slug in PRESET_THEMES or not _THEME_ID_RE.match(slug):
+            slug = f"custom-{re.sub(r'[^a-z0-9_-]', '', slug)[:24] or 'theme'}"
 
         theme_obj = {
             "id": slug,
