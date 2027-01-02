@@ -59,7 +59,7 @@ def test_agent_rest_mcp_and_curator(tmp_path, monkeypatch):
             "jsonrpc": "2.0",
             "id": 1,
             "method": "tools/call",
-            "params": {"name": "memoria_remember_fact", "arguments": args},
+            "params": {"name": "engramvault_remember_fact", "arguments": args},
         },
     ).json()["result"]["structuredContent"]
     assert rest["verification_status"] == mcp["verification_status"] == "PENDING"
@@ -84,7 +84,7 @@ def test_agent_rest_mcp_and_curator(tmp_path, monkeypatch):
             "jsonrpc": "2.0",
             "id": 2,
             "method": "tools/call",
-            "params": {"name": "memoria_remember_fact", "arguments": {"subject": " "}},
+            "params": {"name": "engramvault_remember_fact", "arguments": {"subject": " "}},
         },
     ).json()
     assert invalid["result"]["isError"]

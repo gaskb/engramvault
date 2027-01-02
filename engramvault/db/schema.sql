@@ -179,19 +179,6 @@ CREATE TRIGGER IF NOT EXISTS decisions_ad AFTER DELETE ON decisions BEGIN
     DELETE FROM decisions_fts WHERE id = old.id;
 END;
 
-CREATE TABLE IF NOT EXISTS relations (
-    id TEXT PRIMARY KEY,
-    from_entity_id TEXT NOT NULL REFERENCES entities(id) ON DELETE CASCADE,
-    to_entity_id TEXT NOT NULL REFERENCES entities(id) ON DELETE CASCADE,
-    relation_type TEXT NOT NULL,
-    source_message_id TEXT REFERENCES messages(id) ON DELETE SET NULL,
-    UNIQUE(from_entity_id, to_entity_id, relation_type)
-);
-
-CREATE INDEX IF NOT EXISTS idx_rel_from ON relations(from_entity_id);
-CREATE INDEX IF NOT EXISTS idx_rel_to ON relations(to_entity_id);
-CREATE INDEX IF NOT EXISTS idx_rel_msg ON relations(source_message_id);
-
 -- 4. Global Settings (API keys, active provider, model catalog)
 CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,

@@ -27,8 +27,19 @@ def test_m005_migrates_legacy_relations_as_pending_statements(tmp_path: Path):
     )
     conn = sqlite3.connect(db_path)
     conn.executescript(schema_sql)
-    # Run migrations only up to v4
+    # Run migrations only up to v4 and recreate the legacy v4 relations table
     run_migrations(conn, migrations=[m for m in MIGRATIONS if m.version <= 4])
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS relations (
+            id TEXT PRIMARY KEY,
+            from_entity_id TEXT NOT NULL,
+            to_entity_id TEXT NOT NULL,
+            relation_type TEXT NOT NULL,
+            source_message_id TEXT
+        )
+        """
+    )
     conn.execute(
         "INSERT INTO entities(id, name, category, normalized_name, created_at) VALUES ('e1', 'EngramVault', 'project', 'engramvault', '2026-10-01T00:00:00Z')"
     )
@@ -41,11 +52,11 @@ def test_m005_migrates_legacy_relations_as_pending_statements(tmp_path: Path):
     conn.commit()
     conn.close()
 
-    # Opening Database runs v5 & v6
+    # Opening Database runs v5..v10 (migrating relations into statements, then dropping legacy relations table)
     db = Database(db_path)
     with db.get_connection() as c:
         assert c.execute("PRAGMA user_version").fetchone()[0] == LATEST_SCHEMA_VERSION
-        assert c.execute("SELECT COUNT(*) FROM relations").fetchone()[0] == 0
+        assert c.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='relations'").fetchone() is None
         migrated = c.execute("SELECT * FROM statements WHERE id = 'r1'").fetchone()
         assert migrated is not None
         assert migrated["entity_id"] == "e1"
@@ -90,7 +101,7 @@ def test_statement_auto_links_object_entity_and_supports_multihop_and_forget(tmp
     assert len(graph_2hop["nodes"]) == 3
     assert len(graph_2hop["edges"]) == 2
 
-    # Forget edge via MCP memoria_forget_fact
+    # Forget edge via MCP engramvault_forget_fact
     planner = QueryPlanner(db)
     forget_resp = handle_mcp_jsonrpc(
         {
@@ -98,7 +109,7 @@ def test_statement_auto_links_object_entity_and_supports_multihop_and_forget(tmp
             "id": 10,
             "method": "tools/call",
             "params": {
-                "name": "memoria_forget_fact",
+                "name": "engramvault_forget_fact",
                 "arguments": {
                     "subject": "Shure SM58",
                     "predicate": "connected_to",

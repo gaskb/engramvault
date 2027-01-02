@@ -637,7 +637,6 @@ class KnowledgeRepository:
         with self._get_connection() as conn:
             conn.execute("DELETE FROM statements")
             conn.execute("DELETE FROM decisions")
-            conn.execute("DELETE FROM relations")
             conn.execute("DELETE FROM entities")
             conn.execute(
                 """
@@ -715,14 +714,12 @@ class KnowledgeRepository:
                 cur = conn.execute("DELETE FROM decisions WHERE id = ?", (did,))
                 decs_removed += max(0, cur.rowcount)
 
-            # 3. Clean up orphan entities that have no statements (subject or object) and no legacy relations
+            # 3. Clean up orphan entities that have no statements (subject or object)
             del_ent = conn.execute(
                 """
                 DELETE FROM entities
                 WHERE id NOT IN (SELECT DISTINCT entity_id FROM statements WHERE entity_id IS NOT NULL)
                   AND id NOT IN (SELECT DISTINCT object_entity_id FROM statements WHERE object_entity_id IS NOT NULL)
-                  AND id NOT IN (SELECT DISTINCT from_entity_id FROM relations WHERE from_entity_id IS NOT NULL)
-                  AND id NOT IN (SELECT DISTINCT to_entity_id FROM relations WHERE to_entity_id IS NOT NULL)
                 """
             )
             orphans_removed = max(0, del_ent.rowcount)

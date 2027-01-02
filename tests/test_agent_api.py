@@ -109,12 +109,12 @@ def test_mcp_jsonrpc_and_sse(tmp_path):
     )
     assert tools_resp.status_code == 200
     tool_names = [t["name"] for t in tools_resp.json()["result"]["tools"]]
-    assert "memoria_search" in tool_names
-    assert "memoria_get_conversation" in tool_names
-    assert "memoria_remember_fact" in tool_names
-    assert "memoria_remember_decision" in tool_names
+    assert "engramvault_search" in tool_names
+    assert "engramvault_get_conversation" in tool_names
+    assert "engramvault_remember_fact" in tool_names
+    assert "engramvault_remember_decision" in tool_names
 
-    # 4. POST /mcp tools/call -> memoria_search
+    # 4. POST /mcp tools/call -> engramvault_search
     call_resp = client.post(
         "/mcp",
         json={
@@ -122,7 +122,7 @@ def test_mcp_jsonrpc_and_sse(tmp_path):
             "id": 3,
             "method": "tools/call",
             "params": {
-                "name": "memoria_search",
+                "name": "engramvault_search",
                 "arguments": {"query": "Zen Go interfaccia audio"},
             },
         },

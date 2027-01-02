@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 
 from engramvault.db.engine import Database
 from engramvault.knowledge.query_planner import QueryPlanner
-from engramvault.mcp.schemas import CANONICAL_TOOL_NAMES, LEGACY_TO_CANONICAL_TOOL, MCP_TOOLS_SCHEMA
+from engramvault.mcp.schemas import CANONICAL_TOOL_NAMES, MCP_TOOLS_SCHEMA
 from engramvault.mcp_server import handle_mcp_jsonrpc, tool_scope
 from engramvault.security.credentials import CURATE, READ, WRITE
 from legacy_app_fixture import ADMIN_HEADERS, create_legacy_app as create_app
@@ -118,20 +118,16 @@ def test_mcp_block_tools_and_engramvault_canonical_aliases(tmp_path: Path, caplo
     )
     planner = QueryPlanner(db)
 
-    # 1. Verify tools/list exposes both canonical engramvault_* and deprecated memoria_* aliases
+    # 1. Verify tools/list exposes ONLY the 11 canonical engramvault_* tools (v3.0 breaking cleanup, #79)
     tools_resp = handle_mcp_jsonrpc(
         {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}},
         db=db,
         planner=planner,
     )
     tool_map = {t["name"]: t for t in tools_resp["result"]["tools"]}
-    for cname in CANONICAL_TOOL_NAMES:
-        assert cname in tool_map
-    for legacy, canonical in LEGACY_TO_CANONICAL_TOOL.items():
-        assert legacy in tool_map
-        assert "[DEPRECATED:" in tool_map[legacy]["description"]
-        assert canonical in tool_map[legacy]["description"]
-        assert tool_scope(legacy) == tool_scope(canonical)
+    assert set(tool_map.keys()) == set(CANONICAL_TOOL_NAMES)
+    assert len(tool_map) == 11
+    assert not any(name.startswith("memoria_") for name in tool_map)
 
     assert tool_scope("engramvault_get_blocks") == READ
     assert tool_scope("engramvault_update_block") == CURATE
@@ -184,18 +180,17 @@ def test_mcp_block_tools_and_engramvault_canonical_aliases(tmp_path: Path, caplo
     assert r_over["result"]["isError"] is True
     assert r_over["result"]["structuredContent"]["error"] == "budget_exceeded"
 
-    # 3. Calling legacy memoria_get_context emits deprecation warning and returns identical result
-    with caplog.at_level(logging.WARNING, logger="engramvault.mcp.handlers"):
-        r_leg = handle_mcp_jsonrpc(
-            {
-                "jsonrpc": "2.0",
-                "id": 5,
-                "method": "tools/call",
-                "params": {"name": "memoria_get_context", "arguments": {}},
-            },
-            db=db,
-            planner=planner,
-        )
+    # 3. Legacy memoria_get_context is removed in v3.0.0 (#79); canonical engramvault_get_context works
+    r_leg = handle_mcp_jsonrpc(
+        {
+            "jsonrpc": "2.0",
+            "id": 5,
+            "method": "tools/call",
+            "params": {"name": "memoria_get_context", "arguments": {}},
+        },
+        db=db,
+        planner=planner,
+    )
     r_can = handle_mcp_jsonrpc(
         {
             "jsonrpc": "2.0",
@@ -206,6 +201,5 @@ def test_mcp_block_tools_and_engramvault_canonical_aliases(tmp_path: Path, caplo
         db=db,
         planner=planner,
     )
-    assert r_leg["result"]["structuredContent"]["blocks_count"] == 1
+    assert r_leg["result"].get("isError") is True
     assert r_can["result"]["structuredContent"]["blocks_count"] == 1
-    assert any("Deprecated MCP tool 'memoria_get_context'" in rec.message for rec in caplog.records)

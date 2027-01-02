@@ -329,6 +329,11 @@ def _m009_immutable_source_excerpts(conn: sqlite3.Connection) -> None:
             conn.execute(f"ALTER TABLE {table} ADD COLUMN source_excerpt TEXT")
 
 
+def _m010_drop_legacy_relations_table(conn: sqlite3.Connection) -> None:
+    """Issue #79 (v3.0.0): drop the unused legacy relations table after v5 unification."""
+    conn.execute("DROP TABLE IF EXISTS relations")
+
+
 MIGRATIONS: List[Migration] = [
     Migration(
         version=1,
@@ -343,6 +348,7 @@ MIGRATIONS: List[Migration] = [
     Migration(7, "core_memory_blocks", _m007_memory_blocks),
     Migration(8, "fts5_update_trigger_guards", _m008_fts5_update_trigger_guards),
     Migration(9, "immutable_source_excerpts", _m009_immutable_source_excerpts),
+    Migration(10, "drop_legacy_relations_table", _m010_drop_legacy_relations_table),
 ]
 
 LATEST_SCHEMA_VERSION: int = MIGRATIONS[-1].version if MIGRATIONS else 0

@@ -24,10 +24,9 @@ from engramvault.security.credentials import CURATE, READ, WRITE
 
 
 def tool_scope(name: str) -> str:
-    canonical = name.replace("memoria_", "engramvault_", 1) if name.startswith("memoria_") else name
-    if canonical in {"engramvault_forget_fact", "engramvault_update_block"}:
+    if name in {"engramvault_forget_fact", "engramvault_update_block"}:
         return CURATE
-    if canonical in {
+    if name in {
         "engramvault_remember_fact",
         "engramvault_remember_decision",
         "engramvault_remember_relation",

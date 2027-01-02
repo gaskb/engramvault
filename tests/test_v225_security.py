@@ -102,17 +102,17 @@ def test_protected_bootstrap_and_scoped_matrix(tmp_path, monkeypatch):
     )
     assert anonymous.get("/api/security/credentials", headers=headers(manager)).status_code == 200
     assert anonymous.get("/api/v1/agent/context", headers=headers(manager)).status_code == 403
-    assert mcp(anonymous, read, "memoria_remember_fact").json()["error"]["code"] == -32003
-    assert mcp(anonymous, read, "memoria_search").json()["result"]
-    assert mcp(anonymous, write, "memoria_search").json()["error"]["code"] == -32003
-    assert mcp(anonymous, write, "memoria_remember_fact").json()["result"]
+    assert mcp(anonymous, read, "engramvault_remember_fact").json()["error"]["code"] == -32003
+    assert mcp(anonymous, read, "engramvault_search").json()["result"]
+    assert mcp(anonymous, write, "engramvault_search").json()["error"]["code"] == -32003
+    assert mcp(anonymous, write, "engramvault_remember_fact").json()["result"]
     listing = admin.get("/api/security/credentials")
     assert read["token"] not in listing.text
     with app.state.db.get_connection() as conn:
         assert read["token"] not in str(conn.execute("SELECT * FROM agent_credentials").fetchone())
     assert admin.delete(f"/api/security/credentials/{read['id']}").status_code == 200
     assert anonymous.get("/api/v1/agent/context", headers=headers(read)).status_code == 401
-    assert mcp(anonymous, read, "memoria_search").status_code == 401
+    assert mcp(anonymous, read, "engramvault_search").status_code == 401
 
 
 def test_explicit_open_lan_keeps_web_protected_and_rejects_bad_credentials(tmp_path):

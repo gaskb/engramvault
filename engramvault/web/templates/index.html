@@ -13,12 +13,12 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="EngramVault">
 
-    <link rel="stylesheet" href="/static/css/gaskb.css">
-    <link rel="stylesheet" href="/static/css/tailwind.css">
-    <link rel="stylesheet" href="/static/css/themes/themes.css">
-    <script src="/static/vendor/marked.min.js"></script>
-    <script src="/static/vendor/purify.min.js"></script>
-    <link rel="stylesheet" href="/static/css/app.css">
+    <link rel="stylesheet" href="/static/css/gaskb.css?v={{ ui_version }}">
+    <link rel="stylesheet" href="/static/css/tailwind.css?v={{ ui_version }}">
+    <link rel="stylesheet" href="/static/css/themes/themes.css?v={{ ui_version }}">
+    <script src="/static/vendor/marked.min.js?v={{ ui_version }}"></script>
+    <script src="/static/vendor/purify.min.js?v={{ ui_version }}"></script>
+    <link rel="stylesheet" href="/static/css/app.css?v={{ ui_version }}">
 </head>
 <body class="bg-darkbg text-slate-200 min-h-screen flex flex-col md:flex-row">
     {% if bootstrap_required %}
@@ -226,12 +226,12 @@
     <aside id="app-sidebar" class="w-full md:w-64 shrink-0 border-b md:border-b-0 md:border-r border-cardborder bg-[#10141d]/95 backdrop-blur-md sticky top-0 md:h-screen z-40 flex flex-col justify-between px-3.5 py-2.5 md:p-3.5 transition-all duration-200 site-header-centered">
         <!-- Brand Row + Mobile Menu Toggle -->
         <div class="flex items-center justify-between gap-2 px-1 md:px-1.5 md:pt-1">
-            <a href="/" class="flex items-center gap-2.5 group min-w-0" title="{{ app_title or 'Engram AI' }} — {{ app_subtitle or 'AI Memory Vault' }}">
+            <a href="/" class="flex items-center gap-2.5 group min-w-0" title="{{ app_title or 'EngramVault' }} — {{ app_subtitle or 'AI Memory Vault' }}">
                 <div class="w-9 h-9 shrink-0 rounded-xl bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-emerald-400 font-bold shadow-sm group-hover:scale-105 transition">
                     <svg class="w-5 h-5"><use href="#icon-brain"></use></svg>
                 </div>
                 <div class="sidebar-label flex flex-col min-w-0">
-                    <span class="font-bold text-white text-base leading-tight truncate">{{ app_title or 'Engram AI' }}</span>
+                    <span class="font-bold text-white text-base leading-tight truncate">{{ app_title or 'EngramVault' }}</span>
                     <span class="text-[10px] text-emerald-400/90 font-mono truncate">{{ app_subtitle or 'AI Memory Vault' }}</span>
                 </div>
             </a>
@@ -409,13 +409,13 @@
         {% include "partials/tab_settings.html" %}
     {% include "partials/modals.html" %}
     <script>window.currentLang = '{{ default_lang or "en" }}';</script>
-    <script defer src="/static/js/core_query.js"></script>
-    <script defer src="/static/js/knowledge.js"></script>
-    <script defer src="/static/js/decisions_vault.js"></script>
-    <script defer src="/static/js/ingest.js"></script>
-    <script defer src="/static/js/settings_llm.js"></script>
-    <script defer src="/static/js/i18n_jev.js"></script>
-    <script defer src="/static/js/themes_security_pwa.js"></script>
+    <script defer src="/static/js/core_query.js?v={{ ui_version }}"></script>
+    <script defer src="/static/js/knowledge.js?v={{ ui_version }}"></script>
+    <script defer src="/static/js/decisions_vault.js?v={{ ui_version }}"></script>
+    <script defer src="/static/js/ingest.js?v={{ ui_version }}"></script>
+    <script defer src="/static/js/settings_llm.js?v={{ ui_version }}"></script>
+    <script defer src="/static/js/i18n_jev.js?v={{ ui_version }}"></script>
+    <script defer src="/static/js/themes_security_pwa.js?v={{ ui_version }}"></script>
 </body>
 
 </html>

@@ -35,7 +35,7 @@ def _format_statements_brief(statements: list) -> list:
         conv_id = s.get("source_conversation_id")
         conv_ref = f" (`conv_id`: `{conv_id}`)" if conv_id else ""
         lines.append(
-            f"- **[{st_type}] {s.get('subject', '')}** (`{cat}`) $\\rightarrow$ `{s.get('predicate', '')}`: "
+            f"- **[{st_type}] {s.get('subject', '')}** (`{cat}`) → `{s.get('predicate', '')}`: "
             f"**{s.get('object', '')}** — *Fonte: {src_prov} in \"{src_title}\" ({dt}){conv_ref}*"
         )
     lines.append("")
@@ -49,7 +49,7 @@ def _format_relations_brief(relations: list) -> list:
     for r in relations:
         lines.append(
             f"- **{r.get('from_name', '')}** (`{r.get('from_category', '')}`) "
-            f"$\\xrightarrow{{\\text{{{r.get('relation_type', '')}}}}}$ "
+            f"— `{r.get('relation_type', '')}` → "
             f"**{r.get('to_name', '')}** (`{r.get('to_category', '')}`)"
         )
     lines.append("")
@@ -181,7 +181,7 @@ def build_agent_conversation_response(
     if knowledge["statements"]:
         md_lines.append("### Fatti e Claims Estratti da questa Chat:")
         for s in knowledge["statements"]:
-            md_lines.append(f"- **[{statement_label(s)}] {s['subject']}** $\\rightarrow$ `{s['predicate']}`: {s['object']}")
+            md_lines.append(f"- **[{statement_label(s)}] {s['subject']}** → `{s['predicate']}`: {s['object']}")
         md_lines.append("")
 
     if knowledge["decisions"]:

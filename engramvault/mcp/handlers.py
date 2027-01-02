@@ -11,7 +11,6 @@ from engramvault.db.engine import Database
 from engramvault.db.models import RelationRecord
 from engramvault.db.repositories.memory_blocks import BlockBudgetExceededError
 from engramvault.knowledge.remember import RememberRequest, remember
-from engramvault.mcp.schemas import LEGACY_TO_CANONICAL_TOOL
 from engramvault.verification import statement_label
 from engramvault.knowledge.extractor import guess_category
 from engramvault.knowledge.query_planner import QueryPlanner
@@ -31,9 +30,7 @@ def handle_mcp_tool_call(
     can_curate: bool = True,
 ) -> Dict[str, Any]:
     """Executes an MCP tool call in-process against Database & QueryPlanner."""
-    canonical = LEGACY_TO_CANONICAL_TOOL.get(name, name)
-    if name in LEGACY_TO_CANONICAL_TOOL:
-        logger.warning("Deprecated MCP tool '%s' called; migrate to '%s'", name, canonical)
+    canonical = name
 
     try:
         if canonical == "engramvault_search":
@@ -147,7 +144,7 @@ def _handle_get_entity_graph(arguments: Dict[str, Any], db: Database) -> Dict[st
     if graph_data["edges"]:
         for e in graph_data["edges"]:
             md_lines.append(
-                f"- **{e['from_name']}** (`{e['from_category']}`) $\\xrightarrow{{\\text{{{e['relation_type']}}}}}$ **{e['to_name']}** (`{e['to_category']}`)"
+                f"- **{e['from_name']}** (`{e['from_category']}`) — `{e['relation_type']}` → **{e['to_name']}** (`{e['to_category']}`)"
             )
     else:
         md_lines.append("- _Nessuna relazione esplicita registrata per questa entità._")
@@ -156,7 +153,7 @@ def _handle_get_entity_graph(arguments: Dict[str, Any], db: Database) -> Dict[st
     if graph_data["statements"]:
         md_lines.append(f"### Fatti & Claims sui nodi del grafo ({len(graph_data['statements'])}):")
         for s in graph_data["statements"][:15]:
-            md_lines.append(f"- **[{statement_label(s)}] {s['subject']}** $\\rightarrow$ `{s['predicate']}`: **{s['object']}**")
+            md_lines.append(f"- **[{statement_label(s)}] {s['subject']}** → `{s['predicate']}`: **{s['object']}**")
         md_lines.append("")
 
     return {"content": [{"type": "text", "text": "\n".join(md_lines)}], "structuredContent": graph_data}

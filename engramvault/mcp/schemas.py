@@ -16,8 +16,7 @@ MCP_INSTRUCTIONS = (
     "Usa `engramvault_get_context` come prima chiamata ad avvio sessione (o per il comando /context) per ottenere il profilo utente consolidato e i Core Memory Blocks in < 50ms.\n"
     "Usa `engramvault_search` per cercare rapidamente discussioni passate, fatti o decisioni su un argomento.\n"
     "Usa `engramvault_get_conversation` per leggere i messaggi completi di una conversazione trovata.\n"
-    "Usa `engramvault_remember_fact`, `engramvault_remember_decision` o `engramvault_update_block` per salvare nuove conoscenze emerse durante la sessione.\n"
-    "Nota: i tool con prefisso `memoria_*` restano disponibili come alias deprecati per retrocompatibilità."
+    "Usa `engramvault_remember_fact`, `engramvault_remember_decision` o `engramvault_update_block` per salvare nuove conoscenze emerse durante la sessione."
 )
 
 _CANONICAL_MCP_TOOLS: List[Dict[str, Any]] = [
@@ -219,7 +218,7 @@ _CANONICAL_MCP_TOOLS: List[Dict[str, Any]] = [
         "name": "engramvault_remember_relation",
         "description": (
             "Collega semanticamente due entità nel Knowledge Graph creando una relazione diretta "
-            "(es. 'EngramVault' runs_on 'Docker', 'Shure SM58' connected_to 'Audient iD24')."
+            "(es. 'EngramVault' runs_on 'Docker', 'PostgreSQL' runs_on 'Proxmox VE')."
         ),
         "inputSchema": {
             "type": "object",
@@ -250,7 +249,7 @@ _CANONICAL_MCP_TOOLS: List[Dict[str, Any]] = [
                 },
                 "subject": {
                     "type": "string",
-                    "description": "Soggetto dello statement (es. 'Audient iD22', 'EngramVault').",
+                    "description": "Soggetto dello statement (es. 'Proxmox VE', 'EngramVault').",
                 },
                 "predicate": {
                     "type": "string",
@@ -322,24 +321,6 @@ _CANONICAL_MCP_TOOLS: List[Dict[str, Any]] = [
 ]
 
 
-def _build_legacy_aliases(canonical_tools: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    aliases: List[Dict[str, Any]] = []
-    for tool in canonical_tools:
-        canonical_name = tool["name"]
-        legacy_name = canonical_name.replace("engramvault_", "memoria_", 1)
-        aliases.append(
-            {
-                "name": legacy_name,
-                "description": f"[DEPRECATED: use `{canonical_name}` instead] {tool['description']}",
-                "inputSchema": tool["inputSchema"],
-            }
-        )
-    return aliases
-
-
 CANONICAL_TOOL_NAMES = frozenset(t["name"] for t in _CANONICAL_MCP_TOOLS)
-LEGACY_TO_CANONICAL_TOOL = {
-    t["name"].replace("engramvault_", "memoria_", 1): t["name"] for t in _CANONICAL_MCP_TOOLS
-}
 
-MCP_TOOLS_SCHEMA: List[Dict[str, Any]] = _CANONICAL_MCP_TOOLS + _build_legacy_aliases(_CANONICAL_MCP_TOOLS)
+MCP_TOOLS_SCHEMA: List[Dict[str, Any]] = list(_CANONICAL_MCP_TOOLS)

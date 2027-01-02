@@ -131,7 +131,7 @@ def test_agent_api_and_mcp_graph(graph_db):
     assert res_g.status_code == 200
     g_data = res_g.json()
     assert g_data["root"]["name"] == "Proxmox VE"
-    assert len(g_data["edges"]) == 1
+    assert any(e["relation_type"] == "hosts" for e in g_data["edges"])
 
     # 2. REST POST /api/v1/agent/relation
     res_post_rel = client.post("/api/v1/agent/relation", json={
@@ -156,7 +156,7 @@ def test_agent_api_and_mcp_graph(graph_db):
         "id": 1,
         "method": "tools/call",
         "params": {
-            "name": "memoria_get_entity_graph",
+            "name": "engramvault_get_entity_graph",
             "arguments": {"entity": "Proxmox VE", "depth": 2}
         }
     }

@@ -202,7 +202,7 @@ def test_agent_context_rest_and_mcp_endpoints(tmp_path):
     # 4. MCP memoria_get_context
     planner = app.state.planner
     db = app.state.db
-    mcp_res = handle_mcp_tool_call("memoria_get_context", {"max_facts": 20}, db=db, planner=planner)
+    mcp_res = handle_mcp_tool_call("engramvault_get_context", {"max_facts": 20}, db=db, planner=planner)
     assert "content" in mcp_res
     assert len(mcp_res["content"]) >= 1
     assert "structuredContent" in mcp_res
@@ -223,7 +223,7 @@ def test_agent_context_rest_and_mcp_endpoints(tmp_path):
 
     # 7. MCP memoria_get_context with query and categories
     mcp_filtered = handle_mcp_tool_call(
-        "memoria_get_context",
+        "engramvault_get_context",
         {"query": "Proxmox", "categories": "hardware", "max_facts": 10},
         db=db,
         planner=planner,

@@ -201,7 +201,7 @@ def test_agent_remember_api_and_mcp_deduplication(tmp_path, monkeypatch):
         "id": 1,
         "method": "tools/call",
         "params": {
-            "name": "memoria_remember_decision",
+            "name": "engramvault_remember_decision",
             "arguments": {
                 "topic": "Reverse Proxy",
                 "decision_text": "Use Traefik for homelab services",

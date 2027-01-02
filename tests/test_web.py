@@ -27,9 +27,9 @@ def test_static_css_served(test_client):
     assert res_css.status_code == 200
     assert "tokens.css" in res_css.text
 
-    res_theme = test_client.get("/static/css/themes/emerald.css")
+    res_theme = test_client.get("/static/css/themes/themes.css")
     assert res_theme.status_code == 200
-    assert "--md-primary" in res_theme.text
+    assert "--theme-primary" in res_theme.text
 
 
 def test_api_stats(test_client):
