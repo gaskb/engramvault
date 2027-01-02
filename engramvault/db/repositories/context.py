@@ -31,11 +31,27 @@ def _filter_decisions_by_categories(
 ) -> List[Dict[str, Any]]:
     if not clean_cats:
         return decisions
-    matched = [
-        d for d in decisions
-        if any(c in d.get("topic", "").lower() or c in d.get("decision_text", "").lower() for c in clean_cats)
-    ]
-    return matched if matched else decisions
+    from engramvault.knowledge.taxonomy import get_category_keywords
+
+    kw_map = get_category_keywords()
+    match_terms: set[str] = set()
+    for cat in clean_cats:
+        match_terms.add(cat)
+        match_terms.add(cat.replace("_", " "))
+        for part in cat.split("_"):
+            if len(part) >= 3:
+                match_terms.add(part)
+        for kw in kw_map.get(cat, []):
+            clean_kw = kw.strip().lower()
+            if clean_kw:
+                match_terms.add(clean_kw)
+
+    matched = []
+    for d in decisions:
+        haystack = f"{d.get('topic', '')} {d.get('decision_text', '')}".lower()
+        if any(term in haystack for term in match_terms):
+            matched.append(d)
+    return matched
 
 
 def _render_facts_markdown(facts: List[Dict[str, Any]]) -> List[str]:

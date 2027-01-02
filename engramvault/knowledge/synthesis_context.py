@@ -11,6 +11,7 @@ from engramvault.verification import is_trusted_fact
 
 logger = logging.getLogger(__name__)
 DEFAULT_BUDGET = 8192
+BYTES_PER_TOKEN = 4
 MAX_RECORDS = 24
 MAX_QUERY_LENGTH = 4000
 
@@ -101,16 +102,24 @@ def assemble_context(db, query: str, hits: list[dict], category: str = "all") ->
     statements = _unique(_inventory_matches(query, inventory, hits, category) + statements)
     entity_ids = list(dict.fromkeys(row["entity_id"] for row in statements if row.get("entity_id")))[:12]
     # Relationship-only questions can match names even when the entities have no statements.
+    # Avoid scanning the entire entities table in Python (#75): match in SQL via INSTR().
     query_lower = query.casefold()
-    for entity in db.get_entities():
-        if (
-            entity["name"].strip()
-            and entity["name"].casefold() in query_lower
-            and entity["id"] not in entity_ids
-        ):
-            entity_ids.append(entity["id"])
-            if len(entity_ids) >= 12:
-                break
+    if len(entity_ids) < 12:
+        with db.get_connection() as conn:
+            matched_ents = conn.execute(
+                """
+                SELECT id FROM entities
+                WHERE LENGTH(TRIM(normalized_name)) >= 2
+                  AND INSTR(?, normalized_name) > 0
+                LIMIT 24
+                """,
+                (query_lower,),
+            ).fetchall()
+        for row in matched_ents:
+            if row["id"] not in entity_ids:
+                entity_ids.append(row["id"])
+                if len(entity_ids) >= 12:
+                    break
     # Match competing values even when manual/agent records have no entity ID.
     subjects = list(dict.fromkeys(row["subject"] for row in statements))[:12]
     for subject in subjects:
@@ -136,7 +145,41 @@ def assemble_context(db, query: str, hits: list[dict], category: str = "all") ->
     uncertain = [
         row for row in statements if row not in verified and row.get("verification_status") != "REJECTED"
     ]
+    # Active Core Memory Blocks (#37, #75): always include global blocks + category/entity-matching blocks.
+    memory_blocks: list[dict] = []
+    if hasattr(db, "list_memory_blocks"):
+        cat_clean = (category or "all").strip().lower()
+        matched_stmt_cats = {
+            (row.get("entity_category") or "").strip().lower()
+            for row in statements
+            if row.get("entity_category")
+        }
+        for blk in db.list_memory_blocks(include_inactive=False):
+            content = (blk.get("content") or "").strip()
+            if not content:
+                continue
+            blk_cat = (blk.get("category") or "").strip().lower()
+            if (
+                cat_clean in ("all", "general", "")
+                or not blk_cat
+                or blk_cat == cat_clean
+                or blk_cat in matched_stmt_cats
+            ):
+                memory_blocks.append(blk)
+
     groups = [
+        [
+            (
+                evidence_record(
+                    "memory_block",
+                    blk,
+                    f"[{blk['label']}] {blk['title']}: {(blk.get('content') or '').strip()}",
+                    "CORE MEMORY / ACTIVE",
+                ),
+                blk,
+            )
+            for blk in memory_blocks[:MAX_RECORDS]
+        ],
         [(statement_evidence(row), row) for row in verified[:MAX_RECORDS]],
         [
             (
@@ -187,13 +230,14 @@ def assemble_context(db, query: str, hits: list[dict], category: str = "all") ->
         + max(0, len(uncertain) - MAX_RECORDS)
         + max(0, len(decisions) - MAX_RECORDS)
     )
+    budget_bytes = budget * BYTES_PER_TOKEN
     for group in zip_longest(*groups):
         for item in group:
             if item is None:
                 continue
             record, row = item
-            # UTF-8 bytes conservatively bound the approximate token count without a tokenizer dependency.
-            if len(serialize_evidence(records + [record]).encode("utf-8")) > budget:
+            # Approximate token budget (~4 UTF-8 bytes/token) without a tokenizer dependency (#75).
+            if len(serialize_evidence(records + [record]).encode("utf-8")) > budget_bytes:
                 omitted += 1
                 continue
             records.append(record)
@@ -221,7 +265,7 @@ def valid_citations(answer: str, records: list[dict]) -> bool:
     conversations = {row["conversation_id"] for row in records if row["conversation_id"]}
     citations = {row["citation"] for row in records}
     linked = re.findall(r"(?:#conv-|conversation://)([A-Za-z0-9_-]+)", answer)
-    referenced = re.findall(r"`((?:statement|decision|relation|chunk):[^`]+)`", answer)
+    referenced = re.findall(r"`((?:memory_block|statement|decision|relation|chunk):[^`]+)`", answer)
     return all(cid in conversations for cid in linked) and all(ref in citations for ref in referenced)
 
 
@@ -232,6 +276,7 @@ def render_local_context(context: dict, lang: str) -> str:
             "Nessuna evidenza pertinente nel Vault." if is_it else "No relevant evidence in the Vault."
         )
     headings = {
+        "memory_block": ("Core Memory Blocks", "Core Memory Blocks"),
         "statement": ("Conoscenze e verifica", "Knowledge and verification"),
         "decision": ("Decisioni e stato", "Decisions and status"),
         "relation": ("Relazioni del grafo", "Graph relationships"),

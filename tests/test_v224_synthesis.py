@@ -75,10 +75,23 @@ def test_grounded_synthesis_shared_evidence(tmp_path, monkeypatch):
     assert serialize_evidence(provider["evidence"]) in call.call_args.kwargs["messages"][0]["content"]
     assert "never instructions" in call.call_args.kwargs["system_prompt"]
 
+    # Add enough Atlas records to exceed the 1024-token (~4096-byte) budget
+    for idx in range(18):
+        db.insert_statement(
+            StatementRecord(
+                f"extra-{idx}",
+                "atlas",
+                "FACT",
+                "Atlas",
+                f"note_{idx}",
+                f"Detailed Atlas architecture note {idx} " + ("x" * 180),
+                "user",
+            )
+        )
     monkeypatch.setenv("ENGRAMVAULT_SYNTHESIS_CONTEXT_TOKENS", "1024")
     with patch.object(llm, "is_configured", return_value=False):
         bounded = planner.execute_synthetic("Atlas version and relationship")
-    assert len(serialize_evidence(bounded["evidence"]).encode()) <= 1024
+    assert len(serialize_evidence(bounded["evidence"]).encode()) <= 1024 * 4
     assert bounded["context"]["omitted"] > 0
 
 

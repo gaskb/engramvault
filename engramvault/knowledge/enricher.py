@@ -8,6 +8,7 @@ from typing import Any, Dict, List, Optional
 from engramvault.db.engine import Database, utc_now_iso
 from engramvault.db.models import DecisionRecord, StatementRecord
 from engramvault.knowledge.contradiction import detect_contradiction
+from engramvault.knowledge.dedup import find_duplicate_decision, find_duplicate_statement
 from engramvault.knowledge.extractor import KnowledgeExtractor, guess_category
 from engramvault.llm.client import LLMClient, parse_llm_json
 from engramvault.llm.jev import JevSystemOneEngine
@@ -335,6 +336,9 @@ class KnowledgeEnricher:
                 continue
             pred = _clean_str(f.get("predicate"), "owned_by_user")
             obj = _clean_str(f.get("object"), "true")
+            dup = find_duplicate_statement(self.db, subj, pred, str(obj), statement_type="FACT")
+            if dup.get("is_duplicate"):
+                continue
             cat = entity_cats.get(subj.strip().lower()) or guess_category(subj, db=self.db)
             ent_id = self.db.upsert_entity(subj, cat)
 
@@ -365,7 +369,7 @@ class KnowledgeEnricher:
                 notes=_clean_str(f.get("notes")) or f"Estratto da {model_name}",
                 conflict_json=conflict_json,
             )
-            self.db.insert_statement(stmt)
+            self.db.insert_statement(stmt, deduplicate=True)
             self.status["new_facts"] += 1
             count += 1
         return count
@@ -443,6 +447,10 @@ class KnowledgeEnricher:
             status_val = _clean_str(d.get("status"), "ADOPTED").upper()
             if status_val not in ("EVALUATING", "ADOPTED", "ABANDONED", "SUPERSEDED"):
                 status_val = "ADOPTED"
+
+            dup = find_duplicate_decision(self.db, topic, dec_text, status=status_val)
+            if dup.get("is_duplicate"):
+                continue
 
             src_msg_id = resolve_source_message_id(
                 messages, dec_text, topic, role_hint="user"

@@ -53,11 +53,11 @@ def test_knowledge_enricher_with_llm(populated_db):
 
     enricher = KnowledgeEnricher(populated_db, llm=mock_client, delay_between_calls=0)
 
-    # Run batch with rebuild=True
+    # Run batch with rebuild=True (same mock payload across 2 convs -> deduplicated to 1 each, #75)
     summary = enricher.run_batch(limit=2, rebuild=True)
     assert summary["processed"] == 2
-    assert summary["new_facts"] >= 2
-    assert summary["new_decisions"] >= 2
+    assert summary["new_facts"] == 1
+    assert summary["new_decisions"] == 1
 
     # Verify statements are recorded
     stmts = populated_db.get_statements(predicate="hardware_quality")

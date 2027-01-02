@@ -1,3 +1,4 @@
+import re
 from typing import Any, Dict, List, Optional
 
 from engramvault.config import DEFAULT_LANG
@@ -68,15 +69,45 @@ class QueryPlanner:
             "answer": None,
         }
 
+    @staticmethod
+    def _structured_query_terms(query: str) -> List[str]:
+        stop = {
+            "decision", "decisions", "decisione", "decisioni", "deciso", "scelta", "scelte", "choice", "choices",
+            "timeline", "cronologia", "cambiato", "evolution", "evoluzione", "setup", "history", "storia",
+            "what", "which", "where", "when", "who", "how", "does", "do", "did", "have", "list", "show", "all",
+            "about", "own", "owned", "inventory", "inventario", "possiedo", "possiedi", "posseduto", "cosa",
+            "quali", "quale", "dove", "quando", "come", "tutti", "tutte", "mio", "mia", "miei", "mie", "fare",
+            "ho", "hai", "ha", "abbiamo", "hanno", "io", "tu", "noi", "voi", "me", "my", "the", "and", "for",
+            "with", "from", "del", "della", "dei", "delle", "degli", "nel", "nella", "sul", "sulla", "che",
+            "con", "per", "una", "uno", "gli", "are", "was", "were", "is", "to", "of", "on", "at", "by", "an",
+            "be", "di", "da", "in", "su", "il", "lo", "la", "le", "un",
+        }
+        tokens = re.findall(r"\b[\w.-]{2,}\b", (query or "").casefold())
+        return [t for t in dict.fromkeys(tokens) if t not in stop and sum(ch.isalnum() for ch in t) >= 2]
+
     def execute_structured(self, query: str, lang: str = DEFAULT_LANG) -> Dict[str, Any]:
         q_lower = query.lower()
         is_it = lang == "it"
+        terms = self._structured_query_terms(query)
         facts = []
         decisions = []
         timeline = []
 
         if any(w in q_lower for w in ("decision", "deciso", "scelt", "choice")):
-            decisions = self.db.get_decisions()
+            all_decisions = [
+                d for d in self.db.get_decisions()
+                if d.get("verification_status") != "REJECTED"
+            ]
+            if terms:
+                decisions = [
+                    d for d in all_decisions
+                    if any(
+                        t in f"{d.get('topic', '')} {d.get('decision_text', '')}".casefold()
+                        for t in terms
+                    )
+                ]
+            else:
+                decisions = all_decisions
             header = (
                 "### Registro delle Decisioni Personali:" if is_it else "### Personal Decision Registry:"
             )
@@ -88,7 +119,20 @@ class QueryPlanner:
             answer = "\n".join(summary_lines)
 
         elif any(w in q_lower for w in ("timeline", "cambiato", "setup", "evolution", "cronologia")):
-            timeline = self.db.get_timeline()
+            all_events = [
+                ev for ev in self.db.get_timeline()
+                if ev.get("verification_status") != "REJECTED"
+            ]
+            if terms:
+                timeline = [
+                    ev for ev in all_events
+                    if any(
+                        t in f"{ev.get('subject', '')} {ev.get('predicate', '')} {ev.get('object', '')}".casefold()
+                        for t in terms
+                    )
+                ]
+            else:
+                timeline = all_events
             header = (
                 "### Cronologia e Cambiamenti di Stato:"
                 if is_it
@@ -108,15 +152,45 @@ class QueryPlanner:
             answer = "\n".join(summary_lines)
 
         else:
-            facts = [
-                row
-                for row in self.db.get_statements(predicate="owned_by_user", trusted_only=True)
-                if positive_ownership(row["object"])
-            ]
+            is_inventory = bool(re.search(r"\b(own|owned|possiedo|possied[oi]|inventario|inventory)\b", q_lower))
+            if is_inventory and not terms:
+                facts = [
+                    row
+                    for row in self.db.get_statements(predicate="owned_by_user", trusted_only=True)
+                    if positive_ownership(row["object"])
+                ]
+            elif terms:
+                seen_ids: set[str] = set()
+                candidates = list(self.db.search_knowledge(query, limit=30).get("statements", []))
+                candidates.extend(self.db.get_statements(trusted_only=True))
+                for row in candidates:
+                    if row["id"] in seen_ids or row.get("verification_status") == "REJECTED":
+                        continue
+                    if row.get("predicate") == "owned_by_user" and not positive_ownership(row["object"]):
+                        continue
+                    haystack = (
+                        f"{row.get('subject', '')} {row.get('predicate', '')} "
+                        f"{row.get('object', '')} {row.get('entity_category', '')}"
+                    ).casefold()
+                    if any(t in haystack for t in terms):
+                        seen_ids.add(row["id"])
+                        facts.append(row)
+                if not facts and is_inventory:
+                    facts = [
+                        row
+                        for row in self.db.get_statements(predicate="owned_by_user", trusted_only=True)
+                        if positive_ownership(row["object"])
+                    ]
+            else:
+                facts = [
+                    row
+                    for row in self.db.get_statements(predicate="owned_by_user", trusted_only=True)
+                    if positive_ownership(row["object"])
+                ]
             header = (
-                "### Oggetti e Componenti Attualmente Posseduti (FACT):"
+                "### Oggetti e Fatti Verificati (FACT):"
                 if is_it
-                else "### Currently Owned Items & Verified Facts (FACT):"
+                else "### Verified Items & Facts (FACT):"
             )
             summary_lines = [header]
             for f in facts:
@@ -125,9 +199,15 @@ class QueryPlanner:
                 prov = f.get("conversation_provider", "chat")
                 dt = (f.get("valid_from") or "")[:10]
                 src_label = "Fonte" if is_it else "Source"
-                summary_lines.append(
-                    f"- **{f['subject']}** ({cat}) — *{src_label}: {prov} in '{src}' ({dt})*"
-                )
+                pred = f.get("predicate", "owned_by_user")
+                if pred == "owned_by_user":
+                    summary_lines.append(
+                        f"- **{f['subject']}** ({cat}) — *{src_label}: {prov} in '{src}' ({dt})*"
+                    )
+                else:
+                    summary_lines.append(
+                        f"- **{f['subject']}** [{pred}]: {f['object']} ({cat}) — *{src_label}: {prov} in '{src}' ({dt})*"
+                    )
             answer = "\n".join(summary_lines)
 
         return {

@@ -245,8 +245,9 @@ class JevSystemOneEngine:
         schema: Dict[str, Any] = {}
         for idx, h in enumerate(candidates):
             key = f"chunk_{idx}"
-            snippet = (h.get("content") or "")[:300].replace("\n", " ")
-            state_lines.append(f"[{key}] ({h.get('title', '')}): {snippet}")
+            snippet = (h.get("chunk_text") or h.get("content") or "")[:300].replace("\n", " ")
+            title = h.get("conv_title") or h.get("title") or ""
+            state_lines.append(f"[{key}] ({title}): {snippet}")
             schema[key] = {
                 "type": "Score",
                 "scale": ["irrelevant", "tangential", "helpful", "directly_answers"],
