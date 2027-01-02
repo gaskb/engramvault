@@ -4,6 +4,27 @@ All notable changes to **EngramVault** from `v2.0.0` onwards are documented in t
 
 ---
 
+## [v3.1.0] — 2027-01-02
+### Added
+- Added per-IP sliding-window authentication rate limiting (`429 Too Many Requests` + `Retry-After`, configurable via `ENGRAMVAULT_AUTH_RATE_LIMIT_MAX`, `ENGRAMVAULT_AUTH_RATE_LIMIT_WINDOW_SEC`, `ENGRAMVAULT_AUTH_LOCKOUT_SEC`) on `POST /api/auth/login` and `POST /api/auth/bootstrap` (#83).
+- Emitted a strict `Content-Security-Policy` header (`default-src 'self'; script-src 'self'; object-src 'none'; frame-ancestors 'none'`) across HTML and API routes (excluding `/docs` and `/redoc`) after migrating all ~120 inline `on*=` attributes and inline `<script>` blocks across `login.html`, `index.html`, and partials to allowlisted delegated event listeners (`login.js`, `core_query.js`) (#83).
+- Added a live-database restore guard in `Database.restore_from()` (checking the server's `.serve.lock` POSIX flock and active SQLite write locks, with explicit `--force` override on `engramvault restore`) plus executable Docker backup helper `deploy/docker-backup.sh` and updated DR instructions in `SECURITY.{md,it.md}` (#83).
+- Added query-scoped Core Memory Block filtering in `ContextRepository.build_agent_context()` (`engramvault_get_context` & `/api/v1/agent/context`): global blocks are always included while category-tagged blocks are filtered to query/fact-matched domains unless `include_all_blocks=true` or explicit `categories`/`blocks` are passed (#85).
+- Added zero-LLM Core Memory Block update-draft helper (`GET /api/memory-blocks/{label}/draft-updates` and CLI `engramvault draft-block <label> [--apply]`) proposing newly verified facts/decisions within each block's character budget (#85).
+- Hardened CI (`.github/workflows/ci.yml`) with `mypy engramvault/` (0 errors across all 91 modules, also fixing a silent `get_provider_config` bug in `jev.py`), `scripts/check_frontend.mjs` (JS syntax, CSP, Service Worker precache, delegated-action, and i18n checks), and a cached `fastembed-smoke` job testing real ONNX inference; recorded explicit maintenance/exit decisions for Jev System 1 and legacy regex extraction in `ARCHITECTURE.{md,it.md}` (#85).
+
+### Performance
+- Added thread-safe, write- and `PRAGMA data_version`-invalidated `KnowledgeVectorCache` (vectorized NumPy cosine scoring) shared by `KnowledgeSearchRepository` and `knowledge/dedup.py`, eliminating repeated pure-Python full-table vector scans during search and batch enrichment (#84).
+- Vectorized chunk BLOB validation in `HybridSearcher` and added an incremental chunk-append fast path (`vector_full_epoch` vs `vector_epoch`) so append-only conversation syncs no longer trigger full chunk matrix reloads (#84).
+- Converted blocking `async def` routes in `web/routes/agent.py` and `web/routes/security.py` to sync `def` so FastAPI offloads SQLite/ONNX work to its threadpool, and added tracked connection cleanup via `Database.close()` (invoked cleanly in FastAPI `lifespan` shutdown) (#84).
+
+### Italiano
+- Aggiunto rate limiting per IP a finestra mobile (`429 Too Many Requests` + `Retry-After`, configurabile tramite `ENGRAMVAULT_AUTH_RATE_LIMIT_MAX`, `ENGRAMVAULT_AUTH_RATE_LIMIT_WINDOW_SEC`, `ENGRAMVAULT_AUTH_LOCKOUT_SEC`) su `POST /api/auth/login` e `POST /api/auth/bootstrap` (#83).
+- Introdotto header `Content-Security-Policy` rigoroso senza `unsafe-inline` per gli script (`script-src 'self'; object-src 'none'; frame-ancestors 'none'`) dopo aver migrato tutti gli handler inline `on*=` e gli `<script>` inline di `login.html`, `index.html` e partials a listener delegati in `login.js` e `core_query.js` (#83).
+- Aggiunta guardia contro il ripristino su server live in `Database.restore_from()` (controllo flock `.serve.lock` e lock SQLite, con flag esplicito `--force` su `engramvault restore`) più lo script `deploy/docker-backup.sh` e guida DR aggiornata in `SECURITY.{md,it.md}` (#83).
+- Aggiunta `KnowledgeVectorCache` (cache NumPy thread-safe invalidata da mutazioni e `PRAGMA data_version`) condivisa tra `KnowledgeSearchRepository` e `knowledge/dedup.py`, vettorizzata la validazione dei chunk in `HybridSearcher` con append incrementale senza reload completi sui nuovi sync, convertite a `def` sincrono le route bloccanti in `agent.py` e `security.py`, e aggiunto `Database.close()` con chiusura pulita in shutdown FastAPI (#84).
+- Aggiunto filtraggio automatico per query dei Core Memory Blocks in `engramvault_get_context` e `/api/v1/agent/context` (blocchi globali sempre inclusi, blocchi di categoria filtrati ai domini pertinenti, override con `include_all_blocks=true`), helper zero-LLM per bozze di aggiornamento blocchi (`GET /api/memory-blocks/{label}/draft-updates` e CLI `engramvault draft-block <label> [--apply]`), rafforzata la CI con `mypy engramvault/`, `scripts/check_frontend.mjs` e job `fastembed-smoke` reale, e documentata in `ARCHITECTURE.{md,it.md}` la decisione architetturale su Jev System 1 ed estrattore regex (#85).
+
 ## [v3.0.1] — 2027-01-02
 ### Fixed
 - Handled `partial_conflict` responses in `AntigravitySyncer` and `ClaudeCodeSyncer` so non-conflicting sessions in a batch are persisted to `sync_state.json` (stopping infinite re-upload loops under scoped `memory:write` tokens) and only conflicting sessions are reported as errors; tracked `enriched_message_count` and switched unenriched queries to `json_extract` so incrementally appended conversations automatically re-enter batch enrichment on newly added turns (#80).

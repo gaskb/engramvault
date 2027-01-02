@@ -1,6 +1,6 @@
-/* EngramVault PWA Service Worker — v3.0.1 */
+/* EngramVault PWA Service Worker — v3.1.0 */
 
-const CACHE_NAME = 'engramvault-shell-v3.0.1';
+const CACHE_NAME = 'engramvault-shell-v3.1.0';
 
 const PRECACHE_ASSETS = [
     '/static/offline.html',

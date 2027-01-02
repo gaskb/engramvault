@@ -1,8 +1,8 @@
-# EngramVault — AI Memory Vault (`engramvault.net` · `engramvault.dev`) — v3.0.1
+# EngramVault — AI Memory Vault (`engramvault.net` · `engramvault.dev`) — v3.1.0
 
 > **Vault self-hosted e local-first per conversazioni AI, Knowledge Layer epistemico (`Core Memory Blocks` · `FACT` · `DECISION` · `CLAIM`), Motore di ricerca ibrida FTS5 + Vettori e Server MCP 2.0 nativo per Agenti AI.**
 
-[![Versione](https://img.shields.io/badge/EngramVault-v3.0.1-emerald.svg)](https://engramvault.net)
+[![Versione](https://img.shields.io/badge/EngramVault-v3.1.0-emerald.svg)](https://engramvault.net)
 [![REST API](https://img.shields.io/badge/REST_API-v1-teal.svg)](#agent-api--server-mcp-20-nativo)
 [![MCP Ready](https://img.shields.io/badge/MCP-2.0-indigo.svg)](#agent-api--server-mcp-20-nativo)
 [![Licenza: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
@@ -12,7 +12,9 @@
 
 ---
 
-## ✨ Novità Recenti (`v2.25` → `v3.0.1`)
+## ✨ Novità Recenti (`v2.25` → `v3.1.0`)
+
+- **Hardening Sicurezza, Cache Vettoriali & Contesto Mirato (`v3.1.0`, #83–#85)**: Aggiunto rate limiting per IP (`429` + `Retry-After`) su `/api/auth/login` e `/api/auth/bootstrap`, header `Content-Security-Policy` rigoroso (`script-src 'self'`, zero `<script>` / `on*=` inline in tutti i template), blocco di sicurezza su `engramvault restore` con server live (`--force` per forzare) e script Docker `deploy/docker-backup.sh` (#83); aggiunta `KnowledgeVectorCache` condivisa tra ricerca Knowledge Layer e deduplica enrichment, append incrementale vettorizzato dei chunk in `HybridSearcher`, offloading delle route bloccanti sul threadpool FastAPI e `Database.close()` in shutdown (#84); aggiunti filtraggio automatico per query dei Core Memory Blocks (`include_all_blocks` come override), bozze di aggiornamento blocchi zero-LLM (`GET /api/memory-blocks/{label}/draft-updates`, CLI `engramvault draft-block`), controlli CI `mypy` + `scripts/check_frontend.mjs` + `fastembed-smoke` reale e decisione architetturale esplicita su Jev/regex in `ARCHITECTURE.it.md` (#85).
 
 - **Bugfix Affidabilità & Integrità Post-v3.0 (`v3.0.1`, #80–#82)**: Gestite le risposte `partial_conflict` nei syncer remoti `AntigravitySyncer` e `ClaudeCodeSyncer` (eliminando il loop infinito di re-upload con token scoped `memory:write`) e ri-accodate le conversazioni aggiornate incrementalmente per il batch enrichment tramite `enriched_message_count` + `json_extract` (#80); protetti di default i record `USER_CONFIRMED` e manuali durante `--rebuild` (con flag esplicito `--wipe-all`), propagata la rinomina entità su `statements`, FTS5 ed embedding con `409 Conflict` sui duplicati e registrati eventi di audit in `verification_events` su `update_block` via REST e MCP (#81); corretta la cache PWA Service Worker per gli asset versionati `?v=`, abilitati gli header HTTPS da reverse proxy (`--proxy-headers` / `ENGRAMVAULT_FORWARDED_ALLOW_IPS`) per cookie `Secure` e URL `https://` dietro Nginx/Caddy/Traefik, risolte le regressioni CLI su `enrich --provider` e `reindex` e riallineati `ARCHITECTURE.it.md` e filtri modelli Gemini (#82).
 - **EngramVault `v3.0.0` Major Release (#56, #78, #79)**: Rimossi gli 11 alias MCP deprecati `memoria_*` (restano esclusivamente gli 11 tool canonici `engramvault_*` con frecce Unicode pulite), rimossa la tabella SQLite legacy `relations` (`v10`), eliminati i CSS tema inutilizzati, aggiunti cache-busting `?v={{ ui_version }}` e Service Worker `v3.0.0`, aggiornati `ARCHITECTURE.it.md` / `SECURITY.it.md` / `docker-compose.yml`, reso `scripts/eval_retrieval.py` eseguibile subito su `benchmarks/retrieval_golden.json` e arricchito il Dataset Demo con Core Memory Blocks e relazioni del grafo.
@@ -80,7 +82,7 @@ Per dettagli interni, migrazioni dello schema e risultati misurati consulta **[A
 docker run -d --name engramvault \
   -p 5006:8080 \
   -v engramvault_data:/app/data \
-  gaskb/engramvault:v3.0.1
+  gaskb/engramvault:v3.1.0
 ```
 
 1. **Bootstrap Sicuro al Primo Avvio**: Su un nuovo vault, leggi il token monouso generato nel volume host:
@@ -111,8 +113,8 @@ Tutti gli 11 tool MCP usano esclusivamente i nomi canonici `engramvault_*` (i ve
 
 | Tool MCP Canonico | Endpoint REST (`v1`) | Descrizione |
 |---|---|---|
-| `engramvault_get_context` | `GET\|POST /api/v1/agent/context` | Contesto sessione in `< 50ms`: Core Memory Blocks + `FACT` e `DECISION` verificati filtrati per query o categorie. |
-| `engramvault_get_blocks` | `GET /api/memory-blocks` | Elenca i Core Memory Blocks attivi (filtrabili per categoria o label). |
+| `engramvault_get_context` | `GET\|POST /api/v1/agent/context` | Contesto sessione in `< 50ms`: Core Memory Blocks globali e filtrati per query (`include_all_blocks` override) + `FACT` e `DECISION` verificati. |
+| `engramvault_get_blocks` | `GET /api/memory-blocks` | Elenca i Core Memory Blocks attivi (con `GET /api/memory-blocks/{label}/draft-updates` e CLI `engramvault draft-block` per bozze zero-LLM). |
 | `engramvault_update_block` | `PATCH /api/memory-blocks/{label}` | Aggiorna un Core Memory Block esistente rispettando il budget caratteri (`POST /api/memory-blocks` per crearne uno). |
 | `engramvault_search` | `GET /api/v1/agent/search?q=...` | Ricerca ibrida FTS5 + Vettori (RRF) su `FACT`, `CLAIM`, `DECISION`, relazioni del grafo e chunk di conversazioni. |
 | `engramvault_ask` | `POST /api/v1/agent/ask` | Sintesi multi-hop basata sulle evidenze: fatti verificati, topologia del grafo, decisioni ed estratti con citazioni. |
@@ -174,6 +176,9 @@ ENGRAMVAULT_JEV_MODEL=typesafe/jev-1.13     # ID modello Jev
 ENGRAMVAULT_JEV_TIMEOUT=12.0                # Timeout (s) prima del fallback euristico locale
 ENGRAMVAULT_PROXY_HEADERS=true              # Accetta X-Forwarded-Proto/For da reverse proxy fidati
 ENGRAMVAULT_FORWARDED_ALLOW_IPS=127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
+ENGRAMVAULT_AUTH_RATE_LIMIT_MAX=10          # Tentativi auth falliti max per IP prima del blocco
+ENGRAMVAULT_AUTH_RATE_LIMIT_WINDOW_SEC=300  # Finestra mobile rate limit auth (secondi)
+ENGRAMVAULT_AUTH_LOCKOUT_SEC=300            # Durata del blocco temporaneo dopo soglia (secondi)
 ```
 
 ---
@@ -181,11 +186,12 @@ ENGRAMVAULT_FORWARDED_ALLOW_IPS=127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0
 ## 🧪 Sviluppo, Build Frontend & Test
 
 ```bash
-# Esegui la suite di test Python
+# Esegui la suite di test Python e il type-check statico
 pytest
+mypy engramvault/
 
-# Rigenera gli asset frontend offline versionati (Tailwind CSS + Marked/DOMPurify)
-cd frontend && npm ci && npm run build
+# Rigenera gli asset frontend offline versionati e verifica JS/CSP/SW/i18n
+cd frontend && npm ci && npm run build && node ../scripts/check_frontend.mjs
 
 # Esegui il benchmark bilingue riproducibile di retrieval
 python scripts/eval_retrieval.py

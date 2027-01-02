@@ -4,6 +4,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from engramvault.config import UI_VERSION
 from engramvault.db.engine import Database
 from engramvault.db.models import RelationRecord
 from engramvault.knowledge.query_planner import QueryPlanner
@@ -53,7 +54,7 @@ def test_v30_drops_legacy_relations_table_and_dead_theme_css(tmp_path):
     # Cache-busting query strings on static JS/CSS and updated Service Worker version
     sw = Path("engramvault/web/static/service-worker.js").read_text(encoding="utf-8")
     assert "v2.15.2" not in sw
-    assert "engramvault-shell-v3.0." in sw
+    assert f"engramvault-shell-v{UI_VERSION}" in sw
 
     index_html = Path("engramvault/web/templates/index.html").read_text(encoding="utf-8")
     assert "/static/js/core_query.js?v={{ ui_version }}" in index_html

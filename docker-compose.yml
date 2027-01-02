@@ -1,6 +1,6 @@
 services:
   engramvault:
-    image: gaskb/engramvault:v3.0.1
+    image: gaskb/engramvault:v3.1.0
     container_name: engramvault
     restart: unless-stopped
     ports:
