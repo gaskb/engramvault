@@ -73,12 +73,12 @@ class VerificationRepository:
                     conflict_json = json.dumps(conflict) if conflict["has_conflict"] else None
                     state = "DISPUTED" if conflict_json else "PENDING"
                     conn.execute(
-                        "UPDATE statements SET object=?, verification_status=?, verified_at=NULL, verified_by=NULL, conflict_json=? WHERE id=?",
+                        "UPDATE statements SET object=?, verification_status=?, verified_at=NULL, verified_by=NULL, conflict_json=?, embedding=NULL, embedding_space_id=NULL WHERE id=?",
                         (value.strip(), state, conflict_json, record_id),
                     )
                 else:
                     conn.execute(
-                        "UPDATE decisions SET decision_text=?, verification_status='PENDING', verified_at=NULL, verified_by=NULL WHERE id=?",
+                        "UPDATE decisions SET decision_text=?, verification_status='PENDING', verified_at=NULL, verified_by=NULL, embedding=NULL, embedding_space_id=NULL WHERE id=?",
                         (value.strip(), record_id),
                     )
                 self._audit(conn, kind, record, "edit", reviewer, timestamp, state)

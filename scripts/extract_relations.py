@@ -52,13 +52,16 @@ def run_heuristic_relations(db: Database, dry_run: bool = False) -> int:
     created = 0
 
     with db.get_connection() as conn:
-        # 1. Statements with explicit relational predicates
+        # 1. Scalar statements with explicit relational predicates (exclude already-unified graph edges)
         cur = conn.execute(
             """
             SELECT s.id, s.subject, s.predicate, s.object, s.source_message_id, e.category AS subject_category
             FROM statements s
             JOIN entities e ON s.entity_id = e.id
-            WHERE s.predicate IN ('installed_on', 'runs_on', 'connected_to', 'part_of', 'depends_on', 'uses', 'configured_with', 'subproject_of')
+            WHERE s.object_entity_id IS NULL
+              AND s.is_current = 1
+              AND s.verification_status <> 'REJECTED'
+              AND s.predicate IN ('installed_on', 'runs_on', 'connected_to', 'part_of', 'depends_on', 'uses', 'configured_with', 'subproject_of')
             """
         )
         explicit_stmts = [dict(r) for r in cur.fetchall()]
@@ -71,7 +74,7 @@ def run_heuristic_relations(db: Database, dry_run: bool = False) -> int:
         if len(obj) < 80 and not obj.lower().startswith(("http", "{", "[")) and subj.lower() != obj.lower():
             if not dry_run:
                 f_id = db.upsert_entity(subj, s["subject_category"])
-                t_id = db.upsert_entity(obj, guess_category(obj))
+                t_id = db.upsert_entity(obj, guess_category(obj, db=db))
                 rel = RelationRecord(
                     id=str(uuid.uuid4()),
                     from_entity_id=f_id,
@@ -79,7 +82,7 @@ def run_heuristic_relations(db: Database, dry_run: bool = False) -> int:
                     relation_type=pred,
                     source_message_id=s.get("source_message_id"),
                 )
-                db.insert_relation(rel)
+                db.insert_relation(rel, verification_status="PENDING", author="assistant")
             created += 1
 
     # 2. Structural pairings: Projects -> Software/Infra dependencies
@@ -197,8 +200,8 @@ def run_llm_relations(
 
                 if f_name and t_name and f_name.lower() != t_name.lower():
                     if not dry_run:
-                        f_id = db.upsert_entity(f_name, guess_category(f_name))
-                        t_id = db.upsert_entity(t_name, guess_category(t_name))
+                        f_id = db.upsert_entity(f_name, guess_category(f_name, db=db))
+                        t_id = db.upsert_entity(t_name, guess_category(t_name, db=db))
                         rel_rec = RelationRecord(
                             id=str(uuid.uuid4()),
                             from_entity_id=f_id,
@@ -206,7 +209,7 @@ def run_llm_relations(
                             relation_type=rel_type,
                             source_message_id=conv_record["messages"][0]["id"] if conv_record["messages"] else None,
                         )
-                        db.insert_relation(rel_rec)
+                        db.insert_relation(rel_rec, verification_status="PENDING", author="assistant")
                     batch_count += 1
                     total_extracted += 1
 

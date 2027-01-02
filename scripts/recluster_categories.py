@@ -47,7 +47,9 @@ def get_category_counts(db: Database) -> Dict[str, int]:
         return {r["cat"]: r["c"] for r in cur.fetchall()}
 
 
-def sanitize_cat(cat_str: str) -> str:
+def sanitize_cat(cat_str: Any) -> str:
+    if not isinstance(cat_str, str):
+        return "general"
     cleaned = re.sub(r"[^a-z0-9_]+", "_", (cat_str or "general").strip().lower()).strip("_")
     return cleaned or "general"
 
@@ -66,7 +68,7 @@ def run_heuristics_stage(db: Database, dry_run: bool = False) -> Tuple[int, Dict
     reclassified_ids = set()
 
     for row in candidates:
-        guessed = guess_category(row["name"])
+        guessed = guess_category(row["name"], db=db)
         if guessed != "general":
             updates.append((guessed, row["id"]))
             cat_stats[guessed] = cat_stats.get(guessed, 0) + 1
@@ -253,8 +255,9 @@ def main():
         sim_counts = dict(initial_counts)
         total_migrated = h_count + llm_count
         sim_counts["general"] = max(0, sim_counts.get("general", 0) - total_migrated)
-        for cat, cnt in {**h_stats, **llm_stats}.items():
-            sim_counts[cat] = sim_counts.get(cat, 0) + cnt
+        for stats_map in (h_stats, llm_stats):
+            for cat, cnt in stats_map.items():
+                sim_counts[cat] = sim_counts.get(cat, 0) + cnt
         final_counts = sim_counts
         logger.info("Nuova distribuzione categorie (SIMULATA - DRY RUN):")
     else:

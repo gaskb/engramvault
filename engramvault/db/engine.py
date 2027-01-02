@@ -617,8 +617,11 @@ class Database:
     def get_stats(self) -> Dict[str, int]:
         with self.get_connection() as conn:
             stats = {}
-            for table in ("conversations", "messages", "chunks", "entities", "statements", "decisions", "relations"):
+            for table in ("conversations", "messages", "chunks", "entities", "statements", "decisions"):
                 stats[table] = conn.execute(f"SELECT COUNT(*) AS c FROM {table}").fetchone()["c"]
+            stats["relations"] = conn.execute(
+                "SELECT COUNT(*) AS c FROM statements WHERE object_entity_id IS NOT NULL AND is_current = 1 AND verification_status <> 'REJECTED'"
+            ).fetchone()["c"]
             stats["facts"] = conn.execute("SELECT COUNT(*) AS c FROM statements WHERE statement_type = 'FACT'").fetchone()["c"]
             stats["claims"] = conn.execute("SELECT COUNT(*) AS c FROM statements WHERE statement_type = 'CLAIM'").fetchone()["c"]
             stats["pending_verification"] = self.verification.pending_count()

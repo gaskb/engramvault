@@ -122,7 +122,12 @@ CREATE TRIGGER IF NOT EXISTS statements_ai AFTER INSERT ON statements BEGIN
     VALUES (new.id, new.subject, new.predicate, new.object, COALESCE(new.notes, ''));
 END;
 
-CREATE TRIGGER IF NOT EXISTS statements_au AFTER UPDATE ON statements BEGIN
+CREATE TRIGGER IF NOT EXISTS statements_au AFTER UPDATE ON statements
+WHEN old.subject IS NOT new.subject
+  OR old.predicate IS NOT new.predicate
+  OR old.object IS NOT new.object
+  OR old.notes IS NOT new.notes
+BEGIN
     DELETE FROM statements_fts WHERE id = old.id;
     INSERT INTO statements_fts(id, subject, predicate, object, notes)
     VALUES (new.id, new.subject, new.predicate, new.object, COALESCE(new.notes, ''));
@@ -161,7 +166,10 @@ CREATE TRIGGER IF NOT EXISTS decisions_ai AFTER INSERT ON decisions BEGIN
     VALUES (new.id, new.topic, new.decision_text);
 END;
 
-CREATE TRIGGER IF NOT EXISTS decisions_au AFTER UPDATE ON decisions BEGIN
+CREATE TRIGGER IF NOT EXISTS decisions_au AFTER UPDATE ON decisions
+WHEN old.topic IS NOT new.topic
+  OR old.decision_text IS NOT new.decision_text
+BEGIN
     DELETE FROM decisions_fts WHERE id = old.id;
     INSERT INTO decisions_fts(id, topic, decision_text)
     VALUES (new.id, new.topic, new.decision_text);

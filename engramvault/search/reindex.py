@@ -21,16 +21,18 @@ def _timestamp() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def _counts(conn, space_id: str | None) -> dict:
-    total = conn.execute("SELECT COUNT(*) FROM chunks").fetchone()[0]
+def _counts(conn, space_id: str | None, table: str = "chunks") -> dict:
+    if table not in ("chunks", "statements", "decisions"):
+        raise ValueError(f"Unsupported embedding table: {table}")
+    total = conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
     unknown = conn.execute(
-        "SELECT COUNT(*) FROM chunks WHERE embedding_space_id IS NULL AND embedding IS NOT NULL"
+        f"SELECT COUNT(*) FROM {table} WHERE embedding_space_id IS NULL AND embedding IS NOT NULL"
     ).fetchone()[0]
-    missing = conn.execute("SELECT COUNT(*) FROM chunks WHERE embedding IS NULL").fetchone()[0]
+    missing = conn.execute(f"SELECT COUNT(*) FROM {table} WHERE embedding IS NULL").fetchone()[0]
     compatible = 0
     if space_id:
         compatible = conn.execute(
-            "SELECT COUNT(*) FROM chunks WHERE embedding_space_id=? AND length(embedding)=?",
+            f"SELECT COUNT(*) FROM {table} WHERE embedding_space_id=? AND length(embedding)=?",
             (space_id, EMBEDDING_DIM * 4),
         ).fetchone()[0]
     return {
@@ -44,10 +46,19 @@ def _counts(conn, space_id: str | None) -> dict:
 
 def index_status(db: Any, engine: EmbeddingEngine) -> dict:
     space = engine.current_space()
+    space_id = space.identity if space else None
     status = engine.get_status()
     with db.get_connection() as conn:
         job = conn.execute("SELECT * FROM embedding_reindex WHERE id=1").fetchone()
-        result = {**status, "index": _counts(conn, space.identity if space else None), "reindex": None}
+        result = {
+            **status,
+            "index": _counts(conn, space_id, "chunks"),
+            "knowledge": {
+                "statements": _counts(conn, space_id, "statements"),
+                "decisions": _counts(conn, space_id, "decisions"),
+            },
+            "reindex": None,
+        }
         if job:
             record = dict(job)
             target = conn.execute(

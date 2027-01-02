@@ -345,7 +345,7 @@ class GraphRepository:
 
             # Reassign outgoing scalar statements vs outgoing graph edges separately for accurate counts
             conn.execute(
-                "UPDATE statements SET subject = ? WHERE entity_id = ? AND LOWER(subject) = LOWER(?)",
+                "UPDATE statements SET subject = ?, embedding = NULL, embedding_space_id = NULL WHERE entity_id = ? AND LOWER(subject) = LOWER(?)",
                 (tgt_name, s_id, src_name),
             )
             scalar_cur = conn.execute(
@@ -361,7 +361,7 @@ class GraphRepository:
 
             # Reassign incoming graph edges (object_entity_id)
             conn.execute(
-                "UPDATE statements SET object = ? WHERE object_entity_id = ? AND LOWER(object) = LOWER(?)",
+                "UPDATE statements SET object = ?, embedding = NULL, embedding_space_id = NULL WHERE object_entity_id = ? AND LOWER(object) = LOWER(?)",
                 (tgt_name, s_id, src_name),
             )
             in_cur = conn.execute(
@@ -370,18 +370,39 @@ class GraphRepository:
             )
             rels_moved = max(0, out_edge_cur.rowcount) + max(0, in_cur.rowcount)
 
-            # Deduplicate identical active edges created by merge
-            conn.execute(
+            # Deduplicate identical active edges touching the merged target entity only,
+            # preserving trusted verification states over PENDING/DISPUTED/REJECTED (#74).
+            status_rank = {
+                "USER_CONFIRMED": 0,
+                "SOURCE_VERIFIED": 1,
+                "AUTHORIZED_AGENT": 2,
+                "DISPUTED": 3,
+                "PENDING": 4,
+                "REJECTED": 5,
+            }
+            edge_rows = conn.execute(
                 """
-                DELETE FROM statements
+                SELECT id, entity_id, object_entity_id, predicate, verification_status, valid_from
+                FROM statements
                 WHERE object_entity_id IS NOT NULL AND is_current = 1
-                  AND id NOT IN (
-                      SELECT MIN(id) FROM statements
-                      WHERE object_entity_id IS NOT NULL AND is_current = 1
-                      GROUP BY entity_id, object_entity_id, LOWER(predicate)
-                  )
-                """
-            )
+                  AND (entity_id = ? OR object_entity_id = ?)
+                """,
+                (t_id, t_id),
+            ).fetchall()
+            grouped_edges: Dict[tuple, List[sqlite3.Row]] = {}
+            for row in edge_rows:
+                key = (row["entity_id"], row["object_entity_id"], (row["predicate"] or "").lower())
+                grouped_edges.setdefault(key, []).append(row)
+            dup_ids: List[str] = []
+            for group in grouped_edges.values():
+                if len(group) <= 1:
+                    continue
+                group.sort(key=lambda r: r["id"])
+                group.sort(key=lambda r: r["valid_from"] or "", reverse=True)
+                group.sort(key=lambda r: status_rank.get(r["verification_status"] or "PENDING", 4))
+                dup_ids.extend(r["id"] for r in group[1:])
+            if dup_ids:
+                conn.executemany("DELETE FROM statements WHERE id = ?", [(did,) for did in dup_ids])
 
             conn.execute("DELETE FROM entities WHERE id = ?", (s_id,))
             conn.commit()
