@@ -4,6 +4,17 @@ All notable changes to **EngramVault** from `v2.0.0` onwards are documented in t
 
 ---
 
+## [v2.29.2] — 2027-01-02
+### Fixed
+- Fixed FastEmbed cold-start vector search on the Knowledge Layer (`statements` & `decisions` now embed the query once before checking `current_space()`), unified all consumers onto a single process-wide shared `EmbeddingEngine` (eliminating duplicate ONNX models in RAM and per-file reloads), moved write-time knowledge embeddings outside SQLite `BEGIN IMMEDIATE` locks, and reused stored BLOBs in `dedup.py` (#71).
+- Honored `ENGRAMVAULT_LLM_PROVIDER`, `ENGRAMVAULT_LLM_API_KEY`, `ENGRAMVAULT_LLM_MODEL`, and `ENGRAMVAULT_LLM_BASE_URL` (plus `ollama` alias) across `SettingsManager`, `llm/factory.py`, and all 7 LLM providers; stopped treating unconfigured default `localhost:11434` Ollama as active on clean containers; prevented transient LLM errors (`429`/`5xx`/timeout/`ConnectError`) from permanently marking conversations as `enriched: true` (#72).
+- Stopped the infinite `.err.txt` loop in `DropFolderWatcher` and added concurrency locking + immediate manual scan (`POST /api/ingest/scan`); respected `#65` in `POST /api/ingest` (skipping regex heuristics when an LLM is configured) and preserved sanitized upload basenames; fixed Gemini Takeout deterministic `external_ref` & English `"Prompted "` prefix, Claude Code `"message": null` guard, ChatGPT split `conversations-*.json` / null-timestamp handling, and syncer pre-upload `stat()` + atomic state persistence + non-zero error exit (#73).
+
+### Italiano
+- Risolto il bug cold-start di FastEmbed sulla ricerca vettoriale del Knowledge Layer (query embeddata una sola volta prima del check `current_space()`), unificati tutti i consumatori su un unico `EmbeddingEngine` condiviso per processo (eliminando copie duplicate del modello ONNX in RAM e reload per singolo file), spostata l'inferenza fuori dai lock `BEGIN IMMEDIATE` SQLite e riutilizzati i BLOB salvati in `dedup.py` (#71).
+- Rese effettive `ENGRAMVAULT_LLM_PROVIDER`, `ENGRAMVAULT_LLM_API_KEY`, `ENGRAMVAULT_LLM_MODEL` e `ENGRAMVAULT_LLM_BASE_URL` (incluso alias `ollama`) in `SettingsManager`, `llm/factory.py` e tutti i 7 provider LLM; evitato il falso default attivo su `localhost:11434` nei container puliti; impedito agli errori LLM transitori (`429`/`5xx`/timeout/`ConnectError`) di marcare permanentemente le conversazioni come `enriched: true` (#72).
+- Fermato il loop infinito `.err.txt` in `DropFolderWatcher` con lock di concorrenza e scansione manuale immediata; rispettata `#65` in `POST /api/ingest` preservando il basename originale degli upload; corretti `external_ref` deterministico e prefisso `"Prompted "` su Gemini Takeout, guard `"message": null` su Claude Code, export multi-file `conversations-*.json` su ChatGPT, e `stat()` pre-upload + salvataggio atomico stato + exit code di errore nei syncer (#73).
+
 ## [v2.29.1] — 2027-01-01
 ### Security
 - Enforced `memory:curate` scope and `verification_events` audit logging on `POST /api/v1/agent/forget`, MCP `engramvault_forget_fact`, and MCP `engramvault_update_block`, blocking untrusted `memory:write` tokens from invalidating verified facts or overwriting curated Core Memory Blocks, while aligning Open LAN read access on `GET /api/memory-blocks` (#68).

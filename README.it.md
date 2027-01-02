@@ -1,8 +1,8 @@
-# EngramVault — AI Memory Vault (`engramvault.net` · `engramvault.dev`) — v2.29.1
+# EngramVault — AI Memory Vault (`engramvault.net` · `engramvault.dev`) — v2.29.2
 
 > **Vault self-hosted e local-first per conversazioni AI, Knowledge Layer epistemico (`Core Memory Blocks` · `FACT` · `DECISION` · `CLAIM`), Motore di ricerca ibrida FTS5 + Vettori e Server MCP 2.0 nativo per Agenti AI.**
 
-[![Versione](https://img.shields.io/badge/EngramVault-v2.29.1-emerald.svg)](https://engramvault.net)
+[![Versione](https://img.shields.io/badge/EngramVault-v2.29.2-emerald.svg)](https://engramvault.net)
 [![REST API](https://img.shields.io/badge/REST_API-v1-teal.svg)](#agent-api--server-mcp-20-nativo)
 [![MCP Ready](https://img.shields.io/badge/MCP-2.0-indigo.svg)](#agent-api--server-mcp-20-nativo)
 [![Licenza: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
@@ -14,6 +14,7 @@
 
 ## ✨ Novità Recenti (`v2.25` → `v2.29`)
 
+- **Affidabilità Core Engine (`v2.29.2`, #71–#73)**: Risolto il cold-start FastEmbed sul Knowledge Layer, unificato un solo `EmbeddingEngine` condiviso fuori dai lock SQLite, rese effettive le variabili `ENGRAMVAULT_LLM_*` senza falso default Ollama, evitato il flag `enriched` su errori LLM transitori, fermato il loop `.err.txt` del watcher, rispettata `#65` e i nomi file in `/api/ingest`, e rafforzati adapter Gemini/Claude Code/ChatGPT e syncer.
 - **Hardening Sicurezza & Integrità Epistemica (`v2.29.1`, #68–#70)**: Applicato scope `memory:curate` e audit `verification_events` su `forget_fact` e `update_block` (REST + MCP); eliminati Stored/DOM XSS su temi custom, Impostazioni Admin e azioni UI delegate; estesa la protezione anti zip-bomb agli adapter ChatGPT/Claude/Gemini e chiusi i leak `.no-vault` nei syncer Antigravity e Claude Code.
 - **UI Mobile-First & Allineamento Asset Vendored (`v2.29`, #67)**: Header compatto sticky con menu a cassetto su mobile, barra di navigazione fissa in basso per le 4 viste giornaliere, barre di ricerca/filtri/azioni responsive in tutte le tab, modali scorrevoli touch-friendly (`90dvh`), zero overflow orizzontale su smartphone 375px–430px (Dark & Light) e rigenerazione di `tailwind.css`.
 - **Core Memory Blocks & Tool MCP `engramvault_*` (`v2.28`, #37, #66)**: Blocchi di memoria persistenti con budget caratteri esplicito (`/api/memory-blocks`, vista Core Memory in UI, `engramvault_get_blocks`, `engramvault_update_block`) iniettati in testa a `/context`; tutti gli 11 tool MCP espongono i nomi canonici `engramvault_*` mantenendo `memoria_*` come alias `[DEPRECATED]`.
@@ -75,7 +76,7 @@ Per dettagli interni, migrazioni dello schema e risultati misurati consulta **[A
 docker run -d --name engramvault \
   -p 5006:8080 \
   -v engramvault_data:/app/data \
-  gaskb/engramvault:v2.29.1
+  gaskb/engramvault:v2.29.2
 ```
 
 1. **Bootstrap Sicuro al Primo Avvio**: Su un nuovo vault, leggi il token monouso generato nel volume host:
