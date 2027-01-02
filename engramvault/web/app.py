@@ -100,7 +100,12 @@ def create_app(db_path: Path | str = DEFAULT_DB_PATH) -> FastAPI:  # noqa: C901 
     security_mgr = SecurityManager(db)
     theme_mgr = ThemeManager(db)
     planner = QueryPlanner(db)
-    watcher = DropFolderWatcher(db, incoming_dir=DEFAULT_INCOMING_DIR, poll_interval=WATCH_INTERVAL)
+    watcher = DropFolderWatcher(
+        db,
+        incoming_dir=DEFAULT_INCOMING_DIR,
+        poll_interval=WATCH_INTERVAL,
+        embedder=planner.searcher.embedder,
+    )
     enricher = KnowledgeEnricher(db)
 
     @asynccontextmanager
@@ -423,7 +428,7 @@ def create_app(db_path: Path | str = DEFAULT_DB_PATH) -> FastAPI:  # noqa: C901 
 
     @app.post("/api/ingest/scan", dependencies=[Depends(require_mutation_auth)])
     async def trigger_drop_folder_scan():
-        results = await asyncio.to_thread(watcher.scan_once)
+        results = await asyncio.to_thread(watcher.scan_once, True)
         return {
             "status": "success",
             "incoming_dir": str(watcher.incoming_dir),

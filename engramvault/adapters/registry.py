@@ -52,7 +52,12 @@ def _detect_zip_provider(path: Path) -> str:
                 with z.open(jsonl_entries[0]) as f:
                     prefix = f.read(4096).decode("utf-8", errors="ignore")
                     return "antigravity" if _is_antigravity_jsonl(prefix) else "claude_code"
-            conv_entries = [n for n in names if n.endswith("conversations.json")]
+            conv_entries = [
+                n
+                for n in names
+                if Path(n).name.lower() == "conversations.json"
+                or (Path(n).name.lower().startswith("conversations-") and n.endswith(".json"))
+            ]
             if conv_entries:
                 for n in conv_entries:
                     with z.open(n) as f:
@@ -62,6 +67,9 @@ def _detect_zip_provider(path: Path) -> str:
                         if '"chat_messages"' in prefix:
                             return "claude"
                 return "chatgpt"
+            json_entries = [n for n in names if n.endswith(".json") and not n.startswith("__MACOSX")]
+            if any("gemini" in n.lower() or "takeout" in n.lower() for n in json_entries):
+                return "gemini"
     except Exception:
         return "unknown"
     return "unknown"

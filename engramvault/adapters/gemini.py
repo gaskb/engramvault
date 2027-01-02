@@ -1,3 +1,4 @@
+import hashlib
 import json
 import zipfile
 from pathlib import Path
@@ -72,12 +73,21 @@ def _parse_gemini_takeout_item(item: Dict[str, Any], date_val: Any) -> List[Norm
     prompt_text = item.get("title", "")
     if prompt_text.startswith("Ha richiesto: ") or prompt_text.startswith("Prompt: "):
         prompt_text = prompt_text.split(": ", 1)[-1]
+    elif prompt_text.startswith("Prompted "):
+        prompt_text = prompt_text[len("Prompted "):]
     if prompt_text:
         messages.append(NormalizedMessage(role="user", text=prompt_text, ts=format_iso_timestamp(date_val)))
     description = item.get("description")
     if description:
         messages.append(NormalizedMessage(role="assistant", text=description, ts=format_iso_timestamp(date_val)))
     return messages
+
+
+def _deterministic_gemini_ref(title: str, date_val: Any, messages: List[NormalizedMessage]) -> str:
+    """Stable content-based external_ref so Takeout re-exports never overwrite unrelated chats (#73)."""
+    first_msg = messages[0].text[:200] if messages else ""
+    seed = f"{date_val or ''}|{title}|{first_msg}".encode("utf-8", errors="ignore")
+    return f"gemini_{hashlib.sha256(seed).hexdigest()[:16]}"
 
 
 def parse_gemini(source: Union[str, Path, bytes, List[Dict[str, Any]]]) -> List[NormalizedConversation]:
@@ -90,7 +100,6 @@ def parse_gemini(source: Union[str, Path, bytes, List[Dict[str, Any]]]) -> List[
     for idx, item in enumerate(raw_data):
         title = item.get("title") or item.get("name") or f"Conversazione Gemini #{idx + 1}"
         date_val = item.get("date") or item.get("time") or item.get("create_time") or item.get("created_at")
-        conv_id = item.get("external_ref") or item.get("id") or f"gemini_{idx}"
 
         m_list = item.get("messages") or item.get("turns") or []
         if m_list:
@@ -101,6 +110,7 @@ def parse_gemini(source: Union[str, Path, bytes, List[Dict[str, Any]]]) -> List[
             messages = []
 
         if messages:
+            conv_id = item.get("external_ref") or item.get("id") or _deterministic_gemini_ref(title, date_val, messages)
             conversations.append(
                 NormalizedConversation(
                     assistant="gemini",

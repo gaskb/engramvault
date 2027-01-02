@@ -61,8 +61,8 @@ def parse_claude_code_session(file_path: Path) -> NormalizedConversation | None:
 
                 if "type" in entry and entry["type"] in ("user", "assistant"):
                     role = entry["type"]
-                    msg_obj = entry.get("message", {})
-                    raw_content = msg_obj.get("content") or entry.get("content")
+                    msg_obj = entry.get("message")
+                    raw_content = (msg_obj.get("content") if isinstance(msg_obj, dict) else None) or entry.get("content")
                     ts = entry.get("timestamp") or entry.get("created_at")
                 elif "role" in entry and entry["role"] in ("user", "assistant"):
                     role = entry["role"]

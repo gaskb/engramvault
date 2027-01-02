@@ -109,7 +109,7 @@ class AntigravitySyncer:
 
         return False
 
-    def scan_changed_files(self) -> List[Path]:
+    def scan_changed_files(self, persist_ignored: bool = True) -> List[Path]:
         """Returns list of transcript files that are new or have changed since last sync and not ignored."""
         if not self.antigravity_dir.exists():
             return []
@@ -187,16 +187,16 @@ class AntigravitySyncer:
             if not prev or prev.get("mtime") != stat.st_mtime or prev.get("size") != stat.st_size:
                 changed.append(file_path)
 
-        if ignored_count > 0:
+        if ignored_count > 0 and persist_ignored:
             save_sync_state(self.state_file, state)
 
-        return sorted(changed, key=lambda f: f.stat().st_mtime)
+        return sorted(changed, key=lambda f: f.stat().st_mtime if f.exists() else 0)
 
     def sync(self, dry_run: bool = False, max_batch_size: int = 50) -> Dict[str, Any]:
         """
         Executes sync of changed files to either remote instance or local database.
         """
-        changed_files = self.scan_changed_files()
+        changed_files = self.scan_changed_files(persist_ignored=not dry_run)
         total_found = len(changed_files)
 
         if dry_run:
@@ -229,6 +229,17 @@ class AntigravitySyncer:
         # Process in batches
         for i in range(0, len(changed_files), max_batch_size):
             batch = changed_files[i : i + max_batch_size]
+            pre_stats: Dict[Path, tuple[float, int]] = {}
+            valid_batch: List[Path] = []
+            for f in batch:
+                try:
+                    st = f.stat()
+                    pre_stats[f] = (st.st_mtime, st.st_size)
+                    valid_batch.append(f)
+                except OSError:
+                    continue
+            if not valid_batch:
+                continue
 
             if self.remote_url:
                 # Pack batch into temporary zip file with sanitized metadata ONLY for included sessions (#70)
@@ -237,7 +248,7 @@ class AntigravitySyncer:
 
                 try:
                     batch_summaries = {}
-                    for f in batch:
+                    for f in valid_batch:
                         cid = _extract_cid(f)
                         if cid in summaries:
                             batch_summaries[cid] = summaries[cid]
@@ -247,7 +258,7 @@ class AntigravitySyncer:
                                 "summaries.json",
                                 json.dumps(batch_summaries, ensure_ascii=False),
                             )
-                        for f in batch:
+                        for f in valid_batch:
                             rel_name = str(f.relative_to(self.antigravity_dir))
                             zf.write(f, arcname=rel_name)
 
@@ -260,44 +271,38 @@ class AntigravitySyncer:
                     )
 
                     if resp.get("status") == "success":
-                        for f in batch:
+                        for f in valid_batch:
                             rel_key = str(f.relative_to(self.antigravity_dir))
-                            stat = f.stat()
-                            synced_map[rel_key] = {
-                                "mtime": stat.st_mtime,
-                                "size": stat.st_size,
-                            }
+                            mtime, size = pre_stats[f]
+                            synced_map[rel_key] = {"mtime": mtime, "size": size}
                             synced_count += 1
+                        save_sync_state(self.state_file, state)
                     else:
-                        error_count += len(batch)
+                        error_count += len(valid_batch)
                 except Exception as e:
                     logger.error(f"Errore durante l'invio del batch Antigravity a {self.remote_url}: {e}")
-                    error_count += len(batch)
+                    error_count += len(valid_batch)
                 finally:
                     tmp_zip_path.unlink(missing_ok=True)
 
             elif self.db:
-                # Local ingest directly into database
-                for f in batch:
+                for f in valid_batch:
                     try:
                         ingest_source(f, self.db, provider="antigravity")
                         rel_key = str(f.relative_to(self.antigravity_dir))
-                        stat = f.stat()
-                        synced_map[rel_key] = {
-                            "mtime": stat.st_mtime,
-                            "size": stat.st_size,
-                        }
+                        mtime, size = pre_stats[f]
+                        synced_map[rel_key] = {"mtime": mtime, "size": size}
                         synced_count += 1
                     except Exception as e:
                         logger.error(f"Errore durante l'ingest locale Antigravity di {f}: {e}")
                         error_count += 1
+                save_sync_state(self.state_file, state)
             else:
                 raise ValueError("Né remote_url né db sono stati configurati per la sincronizzazione.")
 
-        save_sync_state(self.state_file, state)
-
+        final_status = "success" if error_count == 0 else ("partial_error" if synced_count > 0 else "error")
         return {
-            "status": "success",
+            "status": final_status,
             "changed_count": total_found,
             "synced_count": synced_count,
             "error_count": error_count,

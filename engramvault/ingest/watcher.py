@@ -1,14 +1,16 @@
 import logging
+import threading
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 from engramvault.config import DEFAULT_INCOMING_DIR, WATCH_INTERVAL
 from engramvault.db.engine import Database
 from engramvault.ingest.pipeline import ingest_source
+from engramvault.search.embeddings import EmbeddingEngine
 
 logger = logging.getLogger("engramvault.watcher")
 
-SUPPORTED_EXTENSIONS = {".zip", ".tar.gz", ".tgz", ".json", ".jsonl", ".md", ".txt"}
+SUPPORTED_EXTENSIONS = {".zip", ".json", ".jsonl", ".md", ".markdown"}
 TRANSIENT_EXTENSIONS = {".tmp", ".part", ".crdownload", ".uploading", ".swp"}
 
 
@@ -23,12 +25,15 @@ class DropFolderWatcher:
         db: Database,
         incoming_dir: Optional[Path | str] = None,
         poll_interval: int = WATCH_INTERVAL,
+        embedder: Optional[EmbeddingEngine] = None,
     ):
         self.db = db
         self.incoming_dir = Path(incoming_dir or DEFAULT_INCOMING_DIR)
         self.poll_interval = poll_interval
+        self.embedder = embedder
         self.is_running = False
         self._last_sizes: Dict[str, Tuple[int, float]] = {}
+        self._scan_lock = threading.Lock()
 
         # Ensure directory exists
         self.incoming_dir.mkdir(parents=True, exist_ok=True)
@@ -54,11 +59,15 @@ class DropFolderWatcher:
         except (OSError, FileNotFoundError):
             return False
 
-    def scan_once(self) -> List[Dict[str, Any]]:
+    def scan_once(self, force_ready: bool = False) -> List[Dict[str, Any]]:
         """
         Performs a single pass scan of the incoming folder.
         Processes ready files and returns operation results.
         """
+        with self._scan_lock:
+            return self._scan_once_locked(force_ready=force_ready)
+
+    def _scan_once_locked(self, force_ready: bool = False) -> List[Dict[str, Any]]:
         results: List[Dict[str, Any]] = []
         if not self.incoming_dir.exists():
             return results
@@ -70,29 +79,26 @@ class DropFolderWatcher:
                 continue
 
             name = item.name
-            if name.startswith(".") or name.endswith(".failed"):
+            if name.startswith(".") or name.endswith(".failed") or name.endswith(".err.txt"):
                 continue
 
             # Check transient extensions
             if any(name.endswith(ext) for ext in TRANSIENT_EXTENSIONS):
                 continue
 
-            # Check supported extensions (handle compound extensions like .tar.gz)
-            is_supported = any(
-                name.lower().endswith(ext) or item.suffix.lower() == ext
-                for ext in SUPPORTED_EXTENSIONS
-            )
+            # Check supported extensions
+            is_supported = item.suffix.lower() in SUPPORTED_EXTENSIONS
             if not is_supported:
                 continue
 
-            # Check if file has finished writing
-            if not self.is_file_ready(item):
+            # Check if file has finished writing (skip debounce on explicit manual scan)
+            if not force_ready and not self.is_file_ready(item):
                 continue
 
             # File is ready, process it
             logger.info(f"Rilevato file in drop folder: {item.name}")
             try:
-                summary = ingest_source(item, self.db, provider="auto")
+                summary = ingest_source(item, self.db, provider="auto", embedder=self.embedder)
                 # Remove file upon successful processing as required by Issue #4
                 item.unlink(missing_ok=True)
                 summary["action"] = "processed_and_deleted"
@@ -107,7 +113,7 @@ class DropFolderWatcher:
                 failed_name = item.with_suffix(item.suffix + ".failed")
                 try:
                     item.rename(failed_name)
-                    # Write error reason file
+                    # Write error reason file (skipped by watcher via .err.txt guard)
                     err_file = failed_name.with_suffix(".err.txt")
                     err_file.write_text(str(e), encoding="utf-8")
                 except Exception as rename_err:

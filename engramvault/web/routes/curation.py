@@ -177,11 +177,16 @@ def build_curation_router(db: Database, enricher: KnowledgeEnricher) -> APIRoute
 
         max_bytes = MAX_UPLOAD_MB * 1024 * 1024
         total_bytes = 0
-        suffix = "".join(Path(raw_filename).suffixes) or ".json"
+        # Preserve sanitized original basename inside an isolated temp dir (#73)
+        import re as _re
+        safe_basename = _re.sub(r"[^A-Za-z0-9._-]+", "_", Path(raw_filename).name).strip("._")
+        if not safe_basename or not safe_basename.lower().endswith(raw_suffix):
+            safe_basename = f"upload{raw_suffix}"
 
-        with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
-            tmp_path = Path(tmp.name)
-            try:
+        tmp_dir = Path(tempfile.mkdtemp(prefix="engramvault_upload_"))
+        tmp_path = tmp_dir / safe_basename
+        try:
+            with open(tmp_path, "wb") as tmp:
                 while True:
                     chunk = await file.read(64 * 1024)
                     if not chunk:
@@ -194,18 +199,19 @@ def build_curation_router(db: Database, enricher: KnowledgeEnricher) -> APIRoute
                         )
                     tmp.write(chunk)
                 tmp.flush()
-            except Exception:
-                tmp_path.unlink(missing_ok=True)
-                raise
 
-        try:
-            summary = await asyncio.to_thread(ingest_source, tmp_path, db, provider=provider,
-                                              extractor=KnowledgeExtractor(db, trusted_source=is_curator(request)),
-                                              append_only=not is_curator(request))
+            # Let ingest_source apply #65 (skip regex when LLM configured; keep offline heuristics PENDING)
+            summary = await asyncio.to_thread(
+                ingest_source,
+                tmp_path,
+                db,
+                provider=provider,
+                append_only=not is_curator(request),
+            )
         except ValueError as ve:
             raise HTTPException(status_code=400, detail=str(ve))
         finally:
-            tmp_path.unlink(missing_ok=True)
+            shutil.rmtree(tmp_dir, ignore_errors=True)
 
         return {
             "status": "success",

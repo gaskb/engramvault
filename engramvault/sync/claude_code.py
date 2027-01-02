@@ -30,7 +30,14 @@ def load_sync_state(state_file: Path) -> Dict[str, Any]:
 
 def save_sync_state(state_file: Path, state: Dict[str, Any]):
     state_file.parent.mkdir(parents=True, exist_ok=True)
-    state_file.write_text(json.dumps(state, indent=2, ensure_ascii=False), encoding="utf-8")
+    payload = json.dumps(state, indent=2, ensure_ascii=False)
+    with tempfile.NamedTemporaryFile(
+        mode="w", encoding="utf-8", dir=str(state_file.parent), prefix=".sync_state_", delete=False
+    ) as tmp:
+        tmp.write(payload)
+        tmp.flush()
+        tmp_path = Path(tmp.name)
+    os.replace(tmp_path, state_file)
 
 
 def post_multipart_file(
@@ -145,7 +152,7 @@ class ClaudeCodeSyncer:
 
         return False
 
-    def scan_changed_files(self) -> List[Path]:
+    def scan_changed_files(self, persist_ignored: bool = True) -> List[Path]:
         """Returns list of session files that are new or have changed since last sync and not ignored."""
         if not self.projects_dir.exists():
             return []
@@ -161,7 +168,10 @@ class ClaudeCodeSyncer:
                 continue
 
             rel_key = str(file_path.relative_to(self.projects_dir))
-            stat = file_path.stat()
+            try:
+                stat = file_path.stat()
+            except OSError:
+                continue
             current_mtime = stat.st_mtime
             current_size = stat.st_size
             prev = synced_map.get(rel_key)
@@ -180,16 +190,16 @@ class ClaudeCodeSyncer:
             if not prev or prev.get("mtime") != current_mtime or prev.get("size") != current_size:
                 changed.append(file_path)
 
-        if ignored_count > 0:
+        if ignored_count > 0 and persist_ignored:
             save_sync_state(self.state_file, state)
 
-        return sorted(changed, key=lambda f: f.stat().st_mtime)
+        return sorted(changed, key=lambda f: f.stat().st_mtime if f.exists() else 0)
 
     def sync(self, dry_run: bool = False, max_batch_size: int = 50) -> Dict[str, Any]:
         """
         Executes sync of changed files to either remote instance or local database.
         """
-        changed_files = self.scan_changed_files()
+        changed_files = self.scan_changed_files(persist_ignored=not dry_run)
         total_found = len(changed_files)
 
         if dry_run:
@@ -215,15 +225,26 @@ class ClaudeCodeSyncer:
         # Process in batches to keep archive payload manageable
         for i in range(0, len(changed_files), max_batch_size):
             batch = changed_files[i : i + max_batch_size]
+            # Snapshot (mtime, size) BEFORE reading/uploading to prevent TOCTOU data loss (#73)
+            pre_stats: Dict[Path, tuple[float, int]] = {}
+            valid_batch: List[Path] = []
+            for f in batch:
+                try:
+                    st = f.stat()
+                    pre_stats[f] = (st.st_mtime, st.st_size)
+                    valid_batch.append(f)
+                except OSError:
+                    continue
+            if not valid_batch:
+                continue
 
             if self.remote_url:
-                # Pack batch into temporary zip file preserving project relative path
                 with tempfile.NamedTemporaryFile(suffix=".zip", delete=False) as tmp_zip:
                     tmp_zip_path = Path(tmp_zip.name)
 
                 try:
                     with zipfile.ZipFile(tmp_zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
-                        for f in batch:
+                        for f in valid_batch:
                             rel_name = str(f.relative_to(self.projects_dir))
                             zf.write(f, arcname=rel_name)
 
@@ -236,44 +257,38 @@ class ClaudeCodeSyncer:
                     )
 
                     if resp.get("status") == "success":
-                        for f in batch:
+                        for f in valid_batch:
                             rel_key = str(f.relative_to(self.projects_dir))
-                            stat = f.stat()
-                            synced_map[rel_key] = {
-                                "mtime": stat.st_mtime,
-                                "size": stat.st_size,
-                            }
+                            mtime, size = pre_stats[f]
+                            synced_map[rel_key] = {"mtime": mtime, "size": size}
                             synced_count += 1
+                        save_sync_state(self.state_file, state)
                     else:
-                        error_count += len(batch)
+                        error_count += len(valid_batch)
                 except Exception as e:
                     logger.error(f"Errore durante l'invio del batch a {self.remote_url}: {e}")
-                    error_count += len(batch)
+                    error_count += len(valid_batch)
                 finally:
                     tmp_zip_path.unlink(missing_ok=True)
 
             elif self.db:
-                # Local ingest directly into database
-                for f in batch:
+                for f in valid_batch:
                     try:
                         ingest_source(f, self.db, provider="claude_code")
                         rel_key = str(f.relative_to(self.projects_dir))
-                        stat = f.stat()
-                        synced_map[rel_key] = {
-                            "mtime": stat.st_mtime,
-                            "size": stat.st_size,
-                        }
+                        mtime, size = pre_stats[f]
+                        synced_map[rel_key] = {"mtime": mtime, "size": size}
                         synced_count += 1
                     except Exception as e:
                         logger.error(f"Errore durante l'ingest locale di {f}: {e}")
                         error_count += 1
+                save_sync_state(self.state_file, state)
             else:
                 raise ValueError("Né remote_url né db sono stati configurati per la sincronizzazione.")
 
-        save_sync_state(self.state_file, state)
-
+        final_status = "success" if error_count == 0 else ("partial_error" if synced_count > 0 else "error")
         return {
-            "status": "success",
+            "status": final_status,
             "changed_count": total_found,
             "synced_count": synced_count,
             "error_count": error_count,

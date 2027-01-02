@@ -73,6 +73,8 @@ def cmd_sync_claude_code(args, db: Database):
             f"✓ Sincronizzazione completata: {res.get('synced_count', 0)} sessioni sincronizzate, "
             f"{res.get('error_count', 0)} errori."
         )
+        if res.get("error_count", 0) > 0:
+            sys.exit(1)
 
 
 def cmd_sync_antigravity(args, db: Database):
@@ -101,6 +103,8 @@ def cmd_sync_antigravity(args, db: Database):
             f"✓ Sincronizzazione completata: {res.get('synced_count', 0)} sessioni sincronizzate, "
             f"{res.get('error_count', 0)} errori."
         )
+        if res.get("error_count", 0) > 0:
+            sys.exit(1)
 
 
 def cmd_enrich(args, db: Database):
