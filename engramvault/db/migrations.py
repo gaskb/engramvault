@@ -289,6 +289,46 @@ def _m007_memory_blocks(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE INDEX IF NOT EXISTS idx_memory_blocks_active ON memory_blocks(is_active, label)")
 
 
+def _m008_fts5_update_trigger_guards(conn: sqlite3.Connection) -> None:
+    """Issue #74: guard statements_au and decisions_au so embedding-only updates do not rewrite FTS5."""
+    conn.execute("DROP TRIGGER IF EXISTS statements_au")
+    conn.execute(
+        """
+        CREATE TRIGGER statements_au AFTER UPDATE ON statements
+        WHEN old.subject IS NOT new.subject
+          OR old.predicate IS NOT new.predicate
+          OR old.object IS NOT new.object
+          OR old.notes IS NOT new.notes
+        BEGIN
+            DELETE FROM statements_fts WHERE id = old.id;
+            INSERT INTO statements_fts(id, subject, predicate, object, notes)
+            VALUES (new.id, new.subject, new.predicate, new.object, COALESCE(new.notes, ''));
+        END
+        """
+    )
+    conn.execute("DROP TRIGGER IF EXISTS decisions_au")
+    conn.execute(
+        """
+        CREATE TRIGGER decisions_au AFTER UPDATE ON decisions
+        WHEN old.topic IS NOT new.topic
+          OR old.decision_text IS NOT new.decision_text
+        BEGIN
+            DELETE FROM decisions_fts WHERE id = old.id;
+            INSERT INTO decisions_fts(id, topic, decision_text)
+            VALUES (new.id, new.topic, new.decision_text);
+        END
+        """
+    )
+
+
+def _m009_immutable_source_excerpts(conn: sqlite3.Connection) -> None:
+    """Issue #54: store bounded immutable source_excerpt on statements and decisions."""
+    for table in ("statements", "decisions"):
+        cols = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
+        if "source_excerpt" not in cols:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN source_excerpt TEXT")
+
+
 MIGRATIONS: List[Migration] = [
     Migration(
         version=1,
@@ -301,6 +341,8 @@ MIGRATIONS: List[Migration] = [
     Migration(5, "unify_relations_into_statements", _m005_unify_relations_into_statements),
     Migration(6, "knowledge_layer_embeddings", _m006_knowledge_layer_embeddings),
     Migration(7, "core_memory_blocks", _m007_memory_blocks),
+    Migration(8, "fts5_update_trigger_guards", _m008_fts5_update_trigger_guards),
+    Migration(9, "immutable_source_excerpts", _m009_immutable_source_excerpts),
 ]
 
 LATEST_SCHEMA_VERSION: int = MIGRATIONS[-1].version if MIGRATIONS else 0

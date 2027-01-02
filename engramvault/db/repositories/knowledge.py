@@ -1,5 +1,6 @@
 """Entities, statements (FACT/CLAIM), decisions, and timeline repository."""
 
+import json
 import re
 import sqlite3
 import uuid
@@ -21,6 +22,25 @@ _CANONICAL_CATEGORY_MAP = {
 
 def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+_MAX_SOURCE_EXCERPT_CHARS = 500
+
+
+def _resolve_source_excerpt(
+    conn: sqlite3.Connection,
+    explicit_excerpt: Optional[str],
+    source_message_id: Optional[str],
+) -> Optional[str]:
+    if explicit_excerpt is not None and explicit_excerpt.strip():
+        return explicit_excerpt.strip()[:_MAX_SOURCE_EXCERPT_CHARS]
+    if source_message_id:
+        row = conn.execute(
+            "SELECT content FROM messages WHERE id = ?", (source_message_id,)
+        ).fetchone()
+        if row and row["content"] and row["content"].strip():
+            return row["content"].strip()[:_MAX_SOURCE_EXCERPT_CHARS]
+    return None
 
 
 def _row_dict(row: sqlite3.Row) -> Dict[str, Any]:
@@ -80,8 +100,8 @@ class KnowledgeRepository:
         sql = (
             "INSERT INTO statements (id, entity_id, object_entity_id, statement_type, subject, predicate, object, author, "
             "confidence, source_message_id, source_conversation_id, valid_from, valid_until, is_current, "
-            "supersedes_id, notes, conflict_json, verification_status, verified_at, verified_by, embedding, embedding_space_id) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+            "supersedes_id, notes, conflict_json, verification_status, verified_at, verified_by, embedding, embedding_space_id, source_excerpt) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
         )
         # Compute embedding outside SQLite BEGIN IMMEDIATE write lock (#71)
         emb_blob = bytes(stmt.embedding) if stmt.embedding is not None else None
@@ -122,13 +142,14 @@ class KnowledgeRepository:
                     "INSERT OR IGNORE INTO embedding_spaces(id, descriptor) VALUES (?, ?)",
                     (emb_space_id, _json.dumps(space_obj.as_dict(), sort_keys=True)),
                 )
+            source_excerpt = _resolve_source_excerpt(conn, stmt.source_excerpt, stmt.source_message_id)
             conn.execute(
                 sql,
                 (
                     stmt_id, stmt.entity_id, obj_entity_id, stmt.statement_type, stmt.subject, stmt.predicate, stmt.object,
                     stmt.author, stmt.confidence, stmt.source_message_id, stmt.source_conversation_id,
                     stmt.valid_from, stmt.valid_until, stmt.is_current, stmt.supersedes_id, stmt.notes,
-                    stmt.conflict_json, verification, verified_at, verified_by, emb_blob, emb_space_id,
+                    stmt.conflict_json, verification, verified_at, verified_by, emb_blob, emb_space_id, source_excerpt,
                 ),
             )
             if verification in TRUSTED_STATES and stmt.statement_type == "FACT" and stmt.is_current:
@@ -253,8 +274,8 @@ class KnowledgeRepository:
         verified_by = (dec.verified_by or dec.author) if verified_at else None
         sql = (
             "INSERT INTO decisions (id, topic, decision_text, status, decided_at, source_message_id, "
-            "source_conversation_id, author, verification_status, verified_at, verified_by, embedding, embedding_space_id) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+            "source_conversation_id, author, verification_status, verified_at, verified_by, embedding, embedding_space_id, source_excerpt) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
         )
         # Compute embedding outside SQLite BEGIN IMMEDIATE write lock (#71)
         emb_blob = bytes(dec.embedding) if dec.embedding is not None else None
@@ -285,12 +306,13 @@ class KnowledgeRepository:
                     "INSERT OR IGNORE INTO embedding_spaces(id, descriptor) VALUES (?, ?)",
                     (emb_space_id, _json.dumps(space_obj.as_dict(), sort_keys=True)),
                 )
+            source_excerpt = _resolve_source_excerpt(conn, dec.source_excerpt, dec.source_message_id)
             conn.execute(
                 sql,
                 (
                     dec_id, dec.topic, dec.decision_text, dec.status,
                     dec.decided_at, dec.source_message_id, dec.source_conversation_id, dec.author,
-                    verification, verified_at, verified_by, emb_blob, emb_space_id,
+                    verification, verified_at, verified_by, emb_blob, emb_space_id, source_excerpt,
                 ),
             )
             conn.commit()
@@ -495,8 +517,33 @@ class KnowledgeRepository:
         if not fields:
             return False
 
+        emb_blob = None
+        emb_space = None
+        space_obj = None
+        if notes is not None:
+            with self._get_connection() as conn:
+                existing = conn.execute(
+                    "SELECT subject, predicate, object FROM statements WHERE id = ?", (stmt_id,)
+                ).fetchone()
+            if existing is None:
+                return False
+            from engramvault.knowledge.embeddings import embed_knowledge_text, statement_embedding_text
+
+            auto_blob, emb_space = embed_knowledge_text(
+                statement_embedding_text(existing["subject"], existing["predicate"], existing["object"], notes)
+            )
+            emb_blob = bytes(auto_blob) if auto_blob is not None else None
+            space_obj = getattr(auto_blob, "space", None)
+            fields.extend(["embedding = ?", "embedding_space_id = ?"])
+            params.extend([emb_blob, emb_space])
+
         params.append(stmt_id)
         with self._get_connection() as conn:
+            if emb_blob is not None and emb_space and space_obj is not None:
+                conn.execute(
+                    "INSERT OR IGNORE INTO embedding_spaces(id, descriptor) VALUES (?, ?)",
+                    (emb_space, json.dumps(space_obj.as_dict(), sort_keys=True)),
+                )
             cur = conn.execute(f"UPDATE statements SET {', '.join(fields)} WHERE id = ?", params)
             conn.commit()
             return cur.rowcount > 0
@@ -523,8 +570,31 @@ class KnowledgeRepository:
         if not fields:
             return False
 
+        emb_blob = None
+        emb_space = None
+        space_obj = None
+        if decision_text is not None:
+            with self._get_connection() as conn:
+                existing = conn.execute("SELECT topic FROM decisions WHERE id = ?", (dec_id,)).fetchone()
+            if existing is None:
+                return False
+            from engramvault.knowledge.embeddings import decision_embedding_text, embed_knowledge_text
+
+            auto_blob, emb_space = embed_knowledge_text(
+                decision_embedding_text(existing["topic"], decision_text)
+            )
+            emb_blob = bytes(auto_blob) if auto_blob is not None else None
+            space_obj = getattr(auto_blob, "space", None)
+            fields.extend(["embedding = ?", "embedding_space_id = ?"])
+            params.extend([emb_blob, emb_space])
+
         params.append(dec_id)
         with self._get_connection() as conn:
+            if emb_blob is not None and emb_space and space_obj is not None:
+                conn.execute(
+                    "INSERT OR IGNORE INTO embedding_spaces(id, descriptor) VALUES (?, ?)",
+                    (emb_space, json.dumps(space_obj.as_dict(), sort_keys=True)),
+                )
             cur = conn.execute(f"UPDATE decisions SET {', '.join(fields)} WHERE id = ?", params)
             conn.commit()
             return cur.rowcount > 0
@@ -645,11 +715,12 @@ class KnowledgeRepository:
                 cur = conn.execute("DELETE FROM decisions WHERE id = ?", (did,))
                 decs_removed += max(0, cur.rowcount)
 
-            # 3. Clean up orphan entities that have no statements and no relations
+            # 3. Clean up orphan entities that have no statements (subject or object) and no legacy relations
             del_ent = conn.execute(
                 """
                 DELETE FROM entities
                 WHERE id NOT IN (SELECT DISTINCT entity_id FROM statements WHERE entity_id IS NOT NULL)
+                  AND id NOT IN (SELECT DISTINCT object_entity_id FROM statements WHERE object_entity_id IS NOT NULL)
                   AND id NOT IN (SELECT DISTINCT from_entity_id FROM relations WHERE from_entity_id IS NOT NULL)
                   AND id NOT IN (SELECT DISTINCT to_entity_id FROM relations WHERE to_entity_id IS NOT NULL)
                 """

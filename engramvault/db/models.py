@@ -67,6 +67,7 @@ class StatementRecord:
     object_entity_id: Optional[str] = None
     embedding: Optional[bytes] = None
     embedding_space_id: Optional[str] = None
+    source_excerpt: Optional[str] = None
 
 
 @dataclass
@@ -84,6 +85,7 @@ class DecisionRecord:
     verified_by: Optional[str] = None
     embedding: Optional[bytes] = None
     embedding_space_id: Optional[str] = None
+    source_excerpt: Optional[str] = None
 
 
 @dataclass

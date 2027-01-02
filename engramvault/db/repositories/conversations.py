@@ -182,18 +182,60 @@ class ConversationRepository:
                     (conv_id, len(conv.messages)),
                 )
 
-            conn.execute("DELETE FROM chunks WHERE conversation_id = ?", (conv_id,))
-            for chunk_idx, (seq_order, chunk_text, vec_blob) in enumerate(chunk_texts_with_vectors):
-                chunk_id = str(uuid.uuid4())
-                target_msg_id = msg_id_map.get(seq_order, msg_id_map.get(0, conv_id))
-                conn.execute(
-                    "INSERT INTO chunks (id, message_id, conversation_id, chunk_index, chunk_text, embedding, embedding_space_id) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                    (chunk_id, target_msg_id, conv_id, chunk_idx, chunk_text, vec_blob, register_embedding(conn, vec_blob)),
-                )
+            existing_chunk_row = conn.execute(
+                "SELECT COUNT(*) AS cnt, COALESCE(MAX(chunk_index), -1) AS max_idx FROM chunks WHERE conversation_id = ?",
+                (conv_id,),
+            ).fetchone()
+            existing_chunk_count = int(existing_chunk_row["cnt"])
+            max_chunk_idx = int(existing_chunk_row["max_idx"])
+
+            # Incremental append (#54): preserve unchanged prefix chunks/embeddings without rewriting them.
+            incremental = (
+                not changed_ids
+                and len(conv.messages) >= prev_count
+                and (prev_count == 0 or existing_chunk_count > 0)
+            )
+            chunks_added = 0
+            if incremental:
+                new_chunks = [
+                    item for item in chunk_texts_with_vectors if item[0] >= prev_count
+                ]
+                for offset, (seq_order, chunk_text, vec_blob) in enumerate(new_chunks):
+                    chunk_id = str(uuid.uuid4())
+                    target_msg_id = msg_id_map.get(seq_order, msg_id_map.get(0, conv_id))
+                    conn.execute(
+                        "INSERT INTO chunks (id, message_id, conversation_id, chunk_index, chunk_text, embedding, embedding_space_id) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                        (
+                            chunk_id,
+                            target_msg_id,
+                            conv_id,
+                            max_chunk_idx + 1 + offset,
+                            chunk_text,
+                            vec_blob,
+                            register_embedding(conn, vec_blob),
+                        ),
+                    )
+                chunks_added = len(new_chunks)
+            else:
+                conn.execute("DELETE FROM chunks WHERE conversation_id = ?", (conv_id,))
+                for chunk_idx, (seq_order, chunk_text, vec_blob) in enumerate(chunk_texts_with_vectors):
+                    chunk_id = str(uuid.uuid4())
+                    target_msg_id = msg_id_map.get(seq_order, msg_id_map.get(0, conv_id))
+                    conn.execute(
+                        "INSERT INTO chunks (id, message_id, conversation_id, chunk_index, chunk_text, embedding, embedding_space_id) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                        (chunk_id, target_msg_id, conv_id, chunk_idx, chunk_text, vec_blob, register_embedding(conn, vec_blob)),
+                    )
+                chunks_added = len(chunk_texts_with_vectors)
 
             conn.commit()
-            return {"id": conv_id, "previous_message_count": prev_count}
+            return {
+                "id": conv_id,
+                "previous_message_count": prev_count,
+                "incremental": incremental,
+                "chunks_added": chunks_added,
+            }
 
     def deduplicate_by_external_ref(self) -> Dict[str, int]:
         """
@@ -248,17 +290,34 @@ class ConversationRepository:
                 first_keep_msg_id = keep_msgs[0]["id"] if keep_msgs else None
 
                 for dup_id in dup_ids:
-                    s_cur = conn.execute(
-                        "UPDATE statements SET source_conversation_id = ?, source_message_id = COALESCE(?, source_message_id) WHERE source_conversation_id = ?",
-                        (keep_id, first_keep_msg_id, dup_id),
-                    )
-                    stmts_reassigned += max(0, s_cur.rowcount)
+                    dup_msgs = conn.execute(
+                        "SELECT id, sequence_order FROM messages WHERE conversation_id = ?",
+                        (dup_id,),
+                    ).fetchall()
+                    dup_seq_by_msg_id = {r["id"]: int(r["sequence_order"]) for r in dup_msgs}
 
-                    d_cur = conn.execute(
-                        "UPDATE decisions SET source_conversation_id = ?, source_message_id = COALESCE(?, source_message_id) WHERE source_conversation_id = ?",
-                        (keep_id, first_keep_msg_id, dup_id),
-                    )
-                    decs_reassigned += max(0, d_cur.rowcount)
+                    for table_name in ("statements", "decisions"):
+                        rows_to_move = conn.execute(
+                            f"SELECT id, source_message_id FROM {table_name} WHERE source_conversation_id = ?",
+                            (dup_id,),
+                        ).fetchall()
+                        for rec in rows_to_move:
+                            orig_msg_id = rec["source_message_id"]
+                            orig_seq = dup_seq_by_msg_id.get(orig_msg_id) if orig_msg_id else None
+                            mapped_msg_id = (
+                                keep_msg_by_seq.get(orig_seq)
+                                if orig_seq is not None
+                                else None
+                            )
+                            target_msg_id = mapped_msg_id or first_keep_msg_id
+                            cur_u = conn.execute(
+                                f"UPDATE {table_name} SET source_conversation_id = ?, source_message_id = ? WHERE id = ?",
+                                (keep_id, target_msg_id, rec["id"]),
+                            )
+                            if table_name == "statements":
+                                stmts_reassigned += max(0, cur_u.rowcount)
+                            else:
+                                decs_reassigned += max(0, cur_u.rowcount)
 
                     del_cur = conn.execute("DELETE FROM conversations WHERE id = ?", (dup_id,))
                     convs_deleted += max(0, del_cur.rowcount)
@@ -419,12 +478,22 @@ class ConversationRepository:
                 return [dict(r) for r in cur.fetchall()]
 
     def delete(self, conv_id: str) -> bool:
-        """Deletes a conversation by ID, with cascading cleanup of messages, chunks, and FTS."""
+        """Deletes a conversation by ID, with cascading cleanup of messages, chunks, FTS, and source excerpts."""
         with self._get_connection() as conn:
             conn.execute("PRAGMA foreign_keys = ON;")
             conn.execute("BEGIN IMMEDIATE")
             message_ids = [row[0] for row in conn.execute("SELECT id FROM messages WHERE conversation_id=?", (conv_id,))]
             self._mark_changed_evidence_disputed(conn, conv_id, message_ids)
+            # Clear stored source excerpts on intentional conversation deletion (#54 privacy semantics).
+            for table in ("statements", "decisions"):
+                conn.execute(f"UPDATE {table} SET source_excerpt = NULL WHERE source_conversation_id = ?", (conv_id,))
+                for start in range(0, len(message_ids), 500):
+                    ids = message_ids[start : start + 500]
+                    placeholders = ",".join("?" for _ in ids)
+                    conn.execute(
+                        f"UPDATE {table} SET source_excerpt = NULL WHERE source_message_id IN ({placeholders})",
+                        ids,
+                    )
             cur = conn.execute("DELETE FROM conversations WHERE id = ?", (conv_id,))
             conn.commit()
             return cur.rowcount > 0

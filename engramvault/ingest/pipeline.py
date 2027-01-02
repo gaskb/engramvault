@@ -57,6 +57,7 @@ def ingest_source(
     imported = 0
     updated = 0
     skipped = 0
+    conflicts = []
 
     for conv in conversations:
         chash = conv.compute_hash()
@@ -64,8 +65,27 @@ def ingest_source(
             skipped += 1
             continue
 
+        existing = None
+        if conv.external_ref and conv.external_ref.strip():
+            existing = db.get_conversation_by_external_ref(conv.assistant, conv.external_ref)
+
+        start_chunk_idx = 0
+        if existing:
+            existing_conv = db.get_conversation(existing["id"])
+            existing_msgs = (existing_conv or {}).get("messages") or []
+            prefix_unchanged = len(conv.messages) >= len(existing_msgs) and all(
+                int(r["sequence_order"]) == i
+                and r["role"] == conv.messages[i].role
+                and r["content"] == conv.messages[i].text
+                for i, r in enumerate(existing_msgs)
+            )
+            if prefix_unchanged and existing_msgs:
+                # Only chunk and embed newly appended messages (#54)
+                start_chunk_idx = len(existing_msgs)
+
         raw_chunks = []
-        for idx, msg in enumerate(conv.messages):
+        for idx in range(start_chunk_idx, len(conv.messages)):
+            msg = conv.messages[idx]
             for c_str in chunk_text(msg.text):
                 raw_chunks.append((idx, c_str))
 
@@ -75,13 +95,22 @@ def ingest_source(
             for (idx, c_str), blob in zip(raw_chunks, blobs)
         ]
 
-        existing = None
-        if conv.external_ref and conv.external_ref.strip():
-            existing = db.get_conversation_by_external_ref(conv.assistant, conv.external_ref)
-
         if existing:
             conv_id = existing["id"]
-            upd_info = db.update_conversation_with_chunks(conv_id, conv, chunk_payloads, append_only=append_only)
+            try:
+                upd_info = db.update_conversation_with_chunks(conv_id, conv, chunk_payloads, append_only=append_only)
+            except ValueError as exc:
+                if append_only and len(conversations) > 1:
+                    conflicts.append(
+                        {
+                            "external_ref": conv.external_ref,
+                            "title": conv.title,
+                            "reason": str(exc),
+                        }
+                    )
+                    skipped += 1
+                    continue
+                raise
             prev_msg_count = upd_info.get("previous_message_count", 0)
             conv_record = db.get_conversation(conv_id)
             if conv_record and use_heuristics and extractor is not None:
@@ -99,8 +128,8 @@ def ingest_source(
                 extractor.extract_from_conversation(conv, conv_id, conv_record["messages"])
             imported += 1
 
-    return {
-        "status": "success",
+    result: Dict[str, Any] = {
+        "status": "partial_conflict" if conflicts else "success",
         "provider": detected_provider,
         "imported": imported,
         "updated": updated,
@@ -108,3 +137,7 @@ def ingest_source(
         "total": len(conversations),
         "source": str(p),
     }
+    if conflicts:
+        result["conflicts"] = conflicts
+        result["conflicts_count"] = len(conflicts)
+    return result
