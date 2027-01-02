@@ -6,7 +6,7 @@ import sqlite3
 import threading
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Sequence, Tuple
 
 from engramvault.adapters.base import NormalizedConversation
 from engramvault.db.migrations import get_user_version, run_migrations
@@ -26,10 +26,12 @@ from engramvault.security.crypto import (
     is_secret_setting_key,
 )
 
+if TYPE_CHECKING:
+    from engramvault.knowledge.embeddings import KnowledgeVectorCache
+
 logger = logging.getLogger("engramvault.db")
 
 SCHEMA_PATH = Path(__file__).parent / "schema.sql"
-_thread_local = threading.local()
 
 
 def utc_now_iso() -> str:
@@ -44,51 +46,94 @@ class Database:
         self.db_path = Path(db_path)
         if str(db_path) != ":memory:":
             self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self._thread_local = threading.local()
+        self._open_conns_lock = threading.Lock()
+        self._open_conns: set[sqlite3.Connection] = set()
         self._epoch_lock = threading.Lock()
         self._vector_epoch = 0
+        self._vector_full_epoch = 0
+        from engramvault.knowledge.embeddings import KnowledgeVectorCache
+
+        self._knowledge_vector_cache = KnowledgeVectorCache(self.db_path)
         self._cipher = SecretCipher(db_path=self.db_path, master_key=master_key)
         self._init_db()
 
         self._conversations = ConversationRepository(self.get_connection)
         self._knowledge = KnowledgeRepository(self.get_connection)
         self._graph = GraphRepository(self.get_connection)
-        self._search = KnowledgeSearchRepository(self.get_connection)
+        self._search = KnowledgeSearchRepository(
+            self.get_connection, vector_cache=self._knowledge_vector_cache
+        )
         self._memory_blocks = MemoryBlocksRepository(self.get_connection)
         self._context = ContextRepository(self._knowledge, self._search, self._memory_blocks)
-        self.verification = VerificationRepository(self.get_connection)
+        self.verification = VerificationRepository(
+            self.get_connection, on_mutate=self.bump_knowledge_vector_epoch
+        )
 
     @property
     def vector_epoch(self) -> int:
         return self._vector_epoch
 
-    def bump_vector_epoch(self) -> int:
+    @property
+    def vector_full_epoch(self) -> int:
+        return self._vector_full_epoch
+
+    @property
+    def knowledge_vector_cache(self) -> "KnowledgeVectorCache":
+        return self._knowledge_vector_cache
+
+    def bump_vector_epoch(self, append_only: bool = False) -> int:
         with self._epoch_lock:
             self._vector_epoch += 1
+            if not append_only:
+                self._vector_full_epoch += 1
             return self._vector_epoch
 
-    def get_connection(self) -> sqlite3.Connection:
-        conns: Dict[str, sqlite3.Connection] = getattr(_thread_local, "conns", None)
-        if conns is None:
-            conns = {}
-            _thread_local.conns = conns
+    def bump_knowledge_vector_epoch(self) -> int:
+        return self._knowledge_vector_cache.invalidate()
 
-        key = str(self.db_path.resolve())
-        conn = conns.get(key)
+    def get_connection(self) -> sqlite3.Connection:
+        conn: Optional[sqlite3.Connection] = getattr(self._thread_local, "conn", None)
         if conn is not None:
             try:
                 conn.execute("SELECT 1")
                 return conn
             except sqlite3.Error:
-                conns.pop(key, None)
+                with self._open_conns_lock:
+                    self._open_conns.discard(conn)
+                self._thread_local.conn = None
 
-        conn = sqlite3.connect(str(self.db_path), timeout=10.0)
+        conn = sqlite3.connect(str(self.db_path), timeout=10.0, check_same_thread=False)
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys = ON;")
         conn.execute("PRAGMA journal_mode = WAL;")
         conn.execute("PRAGMA synchronous = NORMAL;")
         conn.execute("PRAGMA busy_timeout = 5000;")
-        conns[key] = conn
+        with self._open_conns_lock:
+            self._open_conns.add(conn)
+        self._thread_local.conn = conn
         return conn
+
+    def close(self) -> int:
+        """Closes all tracked SQLite connections opened by this Database instance (#84)."""
+        with self._open_conns_lock:
+            conns = list(self._open_conns)
+            self._open_conns.clear()
+        closed = 0
+        for conn in conns:
+            try:
+                conn.close()
+                closed += 1
+            except sqlite3.Error:
+                pass
+        self._thread_local.conn = None
+        return closed
+
+    def __enter__(self) -> "Database":
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb) -> None:
+        self.close()
 
     def _init_db(self):
         with self.get_connection() as conn:
@@ -144,27 +189,31 @@ class Database:
     def insert_conversation_with_chunks(
         self,
         conv: NormalizedConversation,
-        chunk_texts_with_vectors: List[Tuple[int, str, Optional[bytes]]],
+        chunk_texts_with_vectors: Sequence[Tuple[int, str, Optional[bytes]]],
     ) -> str:
         conv_id = self._conversations.insert_with_chunks(conv, chunk_texts_with_vectors)
-        self.bump_vector_epoch()
+        self.bump_vector_epoch(append_only=True)
         return conv_id
 
     def update_conversation_with_chunks(
         self,
         conv_id: str,
         conv: NormalizedConversation,
-        chunk_texts_with_vectors: List[Tuple[int, str, Optional[bytes]]],
+        chunk_texts_with_vectors: Sequence[Tuple[int, str, Optional[bytes]]],
         append_only: bool = False,
     ) -> Dict[str, Any]:
         res = self._conversations.update_with_chunks(conv_id, conv, chunk_texts_with_vectors, append_only=append_only)
-        self.bump_vector_epoch()
+        incremental = bool(res.get("incremental"))
+        self.bump_vector_epoch(append_only=incremental)
+        if not incremental:
+            self.bump_knowledge_vector_epoch()
         return res
 
     def deduplicate_conversations(self) -> Dict[str, int]:
         res = self._conversations.deduplicate_by_external_ref()
         if res.get("conversations_deleted", 0) > 0:
-            self.bump_vector_epoch()
+            self.bump_vector_epoch(append_only=False)
+            self.bump_knowledge_vector_epoch()
         return res
 
     def get_conversation(self, conv_id: str) -> Optional[Dict[str, Any]]:
@@ -182,7 +231,8 @@ class Database:
     def delete_conversation(self, conv_id: str) -> bool:
         deleted = self._conversations.delete(conv_id)
         if deleted:
-            self.bump_vector_epoch()
+            self.bump_vector_epoch(append_only=False)
+            self.bump_knowledge_vector_epoch()
         return deleted
 
     def get_unenriched_conversations(self, limit: Optional[int] = None) -> List[Dict[str, Any]]:
@@ -200,13 +250,18 @@ class Database:
         return self._knowledge.upsert_entity(name, category)
 
     def insert_statement(self, stmt: StatementRecord, deduplicate: bool = False) -> str:
-        return self._knowledge.insert_statement(stmt, deduplicate=deduplicate)
+        res = self._knowledge.insert_statement(stmt, deduplicate=deduplicate)
+        self.bump_knowledge_vector_epoch()
+        return res
 
     def invalidate_statement(self, stmt_id: str, valid_until: str, supersedes_id: Optional[str] = None):
         self._knowledge.invalidate_statement(stmt_id, valid_until, supersedes_id)
+        self.bump_knowledge_vector_epoch()
 
     def insert_decision(self, dec: DecisionRecord, deduplicate: bool = False) -> str:
-        return self._knowledge.insert_decision(dec, deduplicate=deduplicate)
+        res = self._knowledge.insert_decision(dec, deduplicate=deduplicate)
+        self.bump_knowledge_vector_epoch()
+        return res
 
     def get_entities(self, category: Optional[str] = None) -> List[Dict[str, Any]]:
         return self._knowledge.get_entities(category=category)
@@ -269,16 +324,22 @@ class Database:
         notes: Optional[str] = None,
         conflict_json: Optional[str] = None,
     ) -> bool:
-        return self._knowledge.update_statement(
+        ok = self._knowledge.update_statement(
             stmt_id=stmt_id,
             statement_type=statement_type,
             is_current=is_current,
             notes=notes,
             conflict_json=conflict_json,
         )
+        if ok:
+            self.bump_knowledge_vector_epoch()
+        return ok
 
     def delete_statement(self, stmt_id: str) -> bool:
-        return self._knowledge.delete_statement(stmt_id)
+        ok = self._knowledge.delete_statement(stmt_id)
+        if ok:
+            self.bump_knowledge_vector_epoch()
+        return ok
 
     def update_decision(
         self,
@@ -286,10 +347,16 @@ class Database:
         status: Optional[str] = None,
         decision_text: Optional[str] = None,
     ) -> bool:
-        return self._knowledge.update_decision(dec_id=dec_id, status=status, decision_text=decision_text)
+        ok = self._knowledge.update_decision(dec_id=dec_id, status=status, decision_text=decision_text)
+        if ok:
+            self.bump_knowledge_vector_epoch()
+        return ok
 
     def delete_decision(self, dec_id: str) -> bool:
-        return self._knowledge.delete_decision(dec_id)
+        ok = self._knowledge.delete_decision(dec_id)
+        if ok:
+            self.bump_knowledge_vector_epoch()
+        return ok
 
     def update_entity(
         self,
@@ -297,19 +364,29 @@ class Database:
         name: Optional[str] = None,
         category: Optional[str] = None,
     ) -> bool:
-        return self._knowledge.update_entity(entity_id=entity_id, name=name, category=category)
+        ok = self._knowledge.update_entity(entity_id=entity_id, name=name, category=category)
+        if ok:
+            self.bump_knowledge_vector_epoch()
+        return ok
 
     def delete_entity(self, entity_id: str) -> bool:
-        return self._knowledge.delete_entity(entity_id)
+        ok = self._knowledge.delete_entity(entity_id)
+        if ok:
+            self.bump_knowledge_vector_epoch()
+        return ok
 
     def reset_knowledge_layer(self, wipe_all: bool = False) -> Dict[str, int]:
-        return self._knowledge.reset_knowledge_layer(wipe_all=wipe_all)
+        res = self._knowledge.reset_knowledge_layer(wipe_all=wipe_all)
+        self.bump_knowledge_vector_epoch()
+        return res
 
     def get_conversation_knowledge(self, conv_id: str) -> Dict[str, Any]:
         return self._knowledge.get_conversation_knowledge(conv_id)
 
     def cleanup_heuristic_noise(self) -> Dict[str, int]:
-        return self._knowledge.cleanup_heuristic_noise()
+        res = self._knowledge.cleanup_heuristic_noise()
+        self.bump_knowledge_vector_epoch()
+        return res
 
     def forget_statement(
         self,
@@ -321,7 +398,7 @@ class Database:
         allow_trusted_invalidation: bool = True,
         reviewer: str = "user",
     ) -> Dict[str, Any]:
-        return self._knowledge.forget_statement(
+        res = self._knowledge.forget_statement(
             statement_id=statement_id,
             subject=subject,
             predicate=predicate,
@@ -330,6 +407,9 @@ class Database:
             allow_trusted_invalidation=allow_trusted_invalidation,
             reviewer=reviewer,
         )
+        if res.get("status") == "forgotten":
+            self.bump_knowledge_vector_epoch()
+        return res
 
     # --- Graph ---
 
@@ -340,15 +420,20 @@ class Database:
         author: str = "user",
         notes: Optional[str] = None,
     ) -> str:
-        return self._graph.insert_relation(
+        res = self._graph.insert_relation(
             rel,
             verification_status=verification_status,
             author=author,
             notes=notes,
         )
+        self.bump_knowledge_vector_epoch()
+        return res
 
     def delete_relation(self, rel_id: str) -> bool:
-        return self._graph.delete_relation(rel_id)
+        ok = self._graph.delete_relation(rel_id)
+        if ok:
+            self.bump_knowledge_vector_epoch()
+        return ok
 
     def get_relations(
         self,
@@ -397,7 +482,9 @@ class Database:
         )
 
     def merge_entities(self, source_id: str, target_id: str) -> Dict[str, Any]:
-        return self._graph.merge_entities(source_id=source_id, target_id=target_id)
+        res = self._graph.merge_entities(source_id=source_id, target_id=target_id)
+        self.bump_knowledge_vector_epoch()
+        return res
 
     def find_duplicate_entities(self, category: Optional[str] = None, limit: int = 50) -> List[Dict[str, Any]]:
         return self._graph.find_duplicate_entities(category=category, limit=limit)
@@ -501,19 +588,57 @@ class Database:
             "created_at": utc_now_iso(),
         }
 
+    @staticmethod
+    def _is_target_db_active(dst: Path) -> Optional[str]:
+        """Detects a live serve lockfile or an active SQLite write lock on `dst` (#83)."""
+        lock_path = dst.with_name(dst.name + ".serve.lock")
+        if lock_path.exists():
+            try:
+                import fcntl
+
+                with open(lock_path, "r+", encoding="utf-8") as handle:
+                    try:
+                        fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+                    except OSError:
+                        return "an active EngramVault server holds the live database lock"
+            except OSError:
+                pass
+
+        if dst.exists() and dst.stat().st_size > 0:
+            probe = None
+            try:
+                probe = sqlite3.connect(str(dst), timeout=0.2, isolation_level=None)
+                probe.execute("BEGIN EXCLUSIVE")
+                probe.execute("ROLLBACK")
+            except sqlite3.OperationalError as exc:
+                if "locked" in str(exc).lower() or "busy" in str(exc).lower():
+                    return "another process holds an active SQLite lock on the target database"
+            except sqlite3.DatabaseError:
+                pass
+            finally:
+                if probe is not None:
+                    try:
+                        probe.close()
+                    except sqlite3.Error:
+                        pass
+        return None
+
     @classmethod
     def restore_from(
         cls,
         backup_path: Path | str,
         target_db_path: Path | str,
         master_key: Optional[str] = None,
+        force: bool = False,
     ) -> Dict[str, Any]:
         """
         Restores a SQLite backup onto `target_db_path` with:
-        1. `PRAGMA integrity_check` and EngramVault schema validation on the backup
-        2. Automatic pre-restore safety snapshot of the existing target DB (if present)
-        3. Atomic replacement (plus stale WAL/SHM cleanup)
-        4. Explicit master-key verification/warning for encrypted settings (#77)
+        1. Active server/DB lock guard unless `force=True` (#83)
+        2. `PRAGMA integrity_check` and EngramVault schema validation on the backup
+        3. Automatic pre-restore safety snapshot of the existing target DB (if present)
+        4. Atomic replacement (plus stale WAL/SHM cleanup)
+        5. Explicit master-key verification/warning for encrypted settings (#77)
         """
         import os
         import shutil
@@ -526,6 +651,14 @@ class Database:
             raise FileNotFoundError(f"Backup file not found: {src}")
         if src == dst:
             raise ValueError("Backup source path cannot be identical to target database path")
+
+        if not force:
+            active_reason = cls._is_target_db_active(dst)
+            if active_reason:
+                raise RuntimeError(
+                    f"Refusing to restore onto '{dst}': {active_reason}. "
+                    "Stop the EngramVault server first (e.g. `docker compose stop`), or pass --force to override."
+                )
 
         # 1. Verify SQLite integrity and minimal EngramVault tables before touching target
         try:
@@ -673,6 +806,7 @@ class Database:
         max_facts: int = 50,
         max_decisions: int = 20,
         blocks: Optional[Any] = None,
+        include_all_blocks: bool = False,
     ) -> Dict[str, Any]:
         return self._context.build_agent_context(
             query=query,
@@ -680,7 +814,16 @@ class Database:
             max_facts=max_facts,
             max_decisions=max_decisions,
             blocks=blocks,
+            include_all_blocks=include_all_blocks,
         )
+
+    def draft_memory_block_updates(
+        self,
+        label: str,
+        limit: int = 20,
+        since: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        return self._context.draft_block_updates(label=label, limit=limit, since=since)
 
     # --- Core Memory Blocks (#37) ---
 

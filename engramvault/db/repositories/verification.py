@@ -13,8 +13,17 @@ def now_iso() -> str:
 
 
 class VerificationRepository:
-    def __init__(self, get_connection: Callable[[], sqlite3.Connection]):
+    def __init__(
+        self,
+        get_connection: Callable[[], sqlite3.Connection],
+        on_mutate: Callable[[], Any] | None = None,
+    ):
         self._get_connection = get_connection
+        self._on_mutate = on_mutate
+
+    def _notify_mutated(self) -> None:
+        if self._on_mutate is not None:
+            self._on_mutate()
 
     def review(
         self,
@@ -33,6 +42,8 @@ class VerificationRepository:
         ):
             raise ValueError("Invalid review action")
         table = "statements" if kind == "statement" else "decisions"
+        result: dict | None = None
+        mutated = False
         with self._get_connection() as conn:
             conn.execute("BEGIN IMMEDIATE")
             record = conn.execute(f"SELECT * FROM {table} WHERE id = ?", (record_id,)).fetchone()
@@ -51,8 +62,9 @@ class VerificationRepository:
                 self._audit(
                     conn, kind, record, action, reviewer, timestamp, record["verification_status"]
                 )
-                return {"id": record_id, "archived": True}
-            if action == "edit":
+                mutated = True
+                result = {"id": record_id, "archived": True}
+            elif action == "edit":
                 if record["verification_status"] in (
                     "USER_CONFIRMED",
                     "SOURCE_VERIFIED",
@@ -82,33 +94,40 @@ class VerificationRepository:
                         (value.strip(), record_id),
                     )
                 self._audit(conn, kind, record, "edit", reviewer, timestamp, state)
-                return {"id": record_id, "verification_status": state}
-            status = "REJECTED"
-            if action == "confirm":
-                status = "AUTHORIZED_AGENT" if reviewer == "authorized_agent" else "USER_CONFIRMED"
-            if record["verification_status"] == status and (
-                kind != "statement"
-                or (
-                    record["is_current"] == 1
-                    and record["statement_type"] == "FACT"
-                    and not record.get("conflict_json")
-                )
-                or action == "reject"
-            ):
-                return {"id": record_id, "verification_status": status}
-            supersedes = None
-            if kind == "statement" and action == "confirm":
-                supersedes = self._supersede(conn, record, timestamp, allow_supersede)
-                conn.execute(
-                    "UPDATE statements SET statement_type='FACT', is_current=1, valid_from=COALESCE(valid_from, ?), valid_until=NULL, supersedes_id=COALESCE(?, supersedes_id), conflict_json=NULL WHERE id=?",
-                    (timestamp, supersedes, record_id),
-                )
-            conn.execute(
-                f"UPDATE {table} SET verification_status=?, verified_at=?, verified_by=? WHERE id=?",
-                (status, timestamp, reviewer, record_id),
-            )
-            self._audit(conn, kind, record, action, reviewer, timestamp, status)
-            return {"id": record_id, "verification_status": status, "supersedes_id": supersedes}
+                mutated = True
+                result = {"id": record_id, "verification_status": state}
+            else:
+                status = "REJECTED"
+                if action == "confirm":
+                    status = "AUTHORIZED_AGENT" if reviewer == "authorized_agent" else "USER_CONFIRMED"
+                if record["verification_status"] == status and (
+                    kind != "statement"
+                    or (
+                        record["is_current"] == 1
+                        and record["statement_type"] == "FACT"
+                        and not record.get("conflict_json")
+                    )
+                    or action == "reject"
+                ):
+                    result = {"id": record_id, "verification_status": status}
+                else:
+                    supersedes = None
+                    if kind == "statement" and action == "confirm":
+                        supersedes = self._supersede(conn, record, timestamp, allow_supersede)
+                        conn.execute(
+                            "UPDATE statements SET statement_type='FACT', is_current=1, valid_from=COALESCE(valid_from, ?), valid_until=NULL, supersedes_id=COALESCE(?, supersedes_id), conflict_json=NULL WHERE id=?",
+                            (timestamp, supersedes, record_id),
+                        )
+                    conn.execute(
+                        f"UPDATE {table} SET verification_status=?, verified_at=?, verified_by=? WHERE id=?",
+                        (status, timestamp, reviewer, record_id),
+                    )
+                    self._audit(conn, kind, record, action, reviewer, timestamp, status)
+                    mutated = True
+                    result = {"id": record_id, "verification_status": status, "supersedes_id": supersedes}
+        if mutated:
+            self._notify_mutated()
+        return result or {"id": record_id}
 
     @staticmethod
     def _audit(
@@ -193,6 +212,7 @@ class VerificationRepository:
 
         if choice not in ("keep_new", "keep_existing", "keep_both", "reject_both"):
             raise ValueError("Invalid conflict resolution choice")
+        result: dict[str, Any]
         with self._get_connection() as conn:
             conn.execute("BEGIN IMMEDIATE")
             new_row = conn.execute("SELECT * FROM statements WHERE id=?", (statement_id,)).fetchone()
@@ -221,9 +241,8 @@ class VerificationRepository:
                         (timestamp, timestamp, reviewer, rec["id"]),
                     )
                     self._audit(conn, "statement", rec, "resolve_keep_both", reviewer, timestamp, "USER_CONFIRMED")
-                return {"choice": choice, "confirmed": [r["id"] for r in (new_rec, other_rec) if r], "rejected": []}
-
-            if choice == "reject_both":
+                result = {"choice": choice, "confirmed": [r["id"] for r in (new_rec, other_rec) if r], "rejected": []}
+            elif choice == "reject_both":
                 for rec in (new_rec, other_rec):
                     if rec is None:
                         continue
@@ -232,9 +251,8 @@ class VerificationRepository:
                         (timestamp, reviewer, rec["id"]),
                     )
                     self._audit(conn, "statement", rec, "resolve_reject_both", reviewer, timestamp, "REJECTED")
-                return {"choice": choice, "confirmed": [], "rejected": [r["id"] for r in (new_rec, other_rec) if r]}
-
-            if choice == "keep_existing":
+                result = {"choice": choice, "confirmed": [], "rejected": [r["id"] for r in (new_rec, other_rec) if r]}
+            elif choice == "keep_existing":
                 if other_rec is None:
                     raise LookupError("Conflicting statement not found")
                 conn.execute(
@@ -248,24 +266,26 @@ class VerificationRepository:
                     (timestamp, timestamp, reviewer, other_rec["id"]),
                 )
                 self._audit(conn, "statement", other_rec, "resolve_keep_existing", reviewer, timestamp, "USER_CONFIRMED")
-                return {"choice": choice, "confirmed": [other_rec["id"]], "rejected": [new_rec["id"]]}
-
-            # keep_new
-            supersedes = other_rec["id"] if other_rec is not None else None
-            if other_rec is not None:
+                result = {"choice": choice, "confirmed": [other_rec["id"]], "rejected": [new_rec["id"]]}
+            else:
+                # keep_new
+                supersedes = other_rec["id"] if other_rec is not None else None
+                if other_rec is not None:
+                    conn.execute(
+                        "UPDATE statements SET is_current=0, valid_until=COALESCE(valid_until, ?), conflict_json=NULL WHERE id=?",
+                        (timestamp, other_rec["id"]),
+                    )
+                    self._audit(conn, "statement", other_rec, "resolve_keep_new_archive", reviewer, timestamp, other_rec["verification_status"])
                 conn.execute(
-                    "UPDATE statements SET is_current=0, valid_until=COALESCE(valid_until, ?), conflict_json=NULL WHERE id=?",
-                    (timestamp, other_rec["id"]),
+                    "UPDATE statements SET statement_type='FACT', is_current=1, valid_from=COALESCE(valid_from, ?), "
+                    "valid_until=NULL, supersedes_id=COALESCE(?, supersedes_id), verification_status='USER_CONFIRMED', "
+                    "verified_at=?, verified_by=?, conflict_json=NULL WHERE id=?",
+                    (timestamp, supersedes, timestamp, reviewer, new_rec["id"]),
                 )
-                self._audit(conn, "statement", other_rec, "resolve_keep_new_archive", reviewer, timestamp, other_rec["verification_status"])
-            conn.execute(
-                "UPDATE statements SET statement_type='FACT', is_current=1, valid_from=COALESCE(valid_from, ?), "
-                "valid_until=NULL, supersedes_id=COALESCE(?, supersedes_id), verification_status='USER_CONFIRMED', "
-                "verified_at=?, verified_by=?, conflict_json=NULL WHERE id=?",
-                (timestamp, supersedes, timestamp, reviewer, new_rec["id"]),
-            )
-            self._audit(conn, "statement", new_rec, "resolve_keep_new", reviewer, timestamp, "USER_CONFIRMED")
-            return {"choice": choice, "confirmed": [new_rec["id"]], "archived": [supersedes] if supersedes else []}
+                self._audit(conn, "statement", new_rec, "resolve_keep_new", reviewer, timestamp, "USER_CONFIRMED")
+                result = {"choice": choice, "confirmed": [new_rec["id"]], "archived": [supersedes] if supersedes else []}
+        self._notify_mutated()
+        return result
 
     @staticmethod
     def _extract_conflicting_id(record: dict) -> str | None:

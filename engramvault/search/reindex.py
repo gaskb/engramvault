@@ -64,9 +64,9 @@ def index_status(db: Any, engine: EmbeddingEngine) -> dict:
             target = conn.execute(
                 "SELECT descriptor FROM embedding_spaces WHERE id=?", (record["target_space_id"],)
             ).fetchone()
-            job_counts = (
-                result["index"]
-                if space and record["target_space_id"] == space.identity
+            job_counts: dict[str, Any] = (
+                dict(result["index"])
+                if space and record["target_space_id"] == space.identity and isinstance(result["index"], dict)
                 else _counts(conn, record["target_space_id"])
             )
             failed = conn.execute(
@@ -178,7 +178,7 @@ def _save_batch(
             if current["embedding_space_id"] == space.identity and current["size"] == EMBEDDING_DIM * 4:
                 conn.execute("DELETE FROM embedding_reindex_failures WHERE chunk_id=?", (row["id"],))
                 continue
-            if getattr(blob, "space", None) == space and len(blob) == EMBEDDING_DIM * 4:
+            if blob is not None and getattr(blob, "space", None) == space and len(blob) == EMBEDDING_DIM * 4:
                 # Explicitly disassociate old provenance before replacing a malformed vector in the same space.
                 conn.execute("UPDATE chunks SET embedding_space_id=NULL WHERE id=?", (row["id"],))
                 conn.execute(
@@ -353,7 +353,7 @@ def _reindex_knowledge_table(
         blobs = engine.embed_batch_to_blobs(texts, batch_size=batch_size)
         pairs = []
         for row, blob in zip(chunk, blobs):
-            if getattr(blob, "space", None) == space and len(blob) == EMBEDDING_DIM * 4:
+            if blob is not None and getattr(blob, "space", None) == space and len(blob) == EMBEDDING_DIM * 4:
                 pairs.append((bytes(blob), space.identity, row["id"]))
         if pairs:
             with db.get_connection() as conn:
@@ -363,4 +363,6 @@ def _reindex_knowledge_table(
                 )
                 conn.commit()
             updated += len(pairs)
+            if hasattr(db, "bump_knowledge_vector_epoch"):
+                db.bump_knowledge_vector_epoch()
     return updated

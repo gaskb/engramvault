@@ -102,31 +102,58 @@ def _retrieve_statement_candidates(
             except Exception:
                 pass
 
-        # 3. Stored vector candidates (catches cross-lingual / synonym duplicates with zero lexical overlap, #64/#71)
+        # 3. Stored vector candidates (catches cross-lingual / synonym duplicates with zero lexical overlap, #64/#71/#84)
         if len(candidates_by_id) < max_candidates:
             try:
                 eng = _get_embedder(embedder)
                 q_vec = eng.embed_text(search_text)
                 space = getattr(q_vec, "space", None)
                 if space is not None and not (getattr(q_vec, "degraded", False) and eng.active_backend != "native"):
-                    vec_rows = conn.execute(
-                        """
-                        SELECT * FROM statements
-                        WHERE statement_type = ? AND is_current = 1 AND verification_status <> 'REJECTED'
-                          AND embedding IS NOT NULL AND embedding_space_id = ?
-                        """,
-                        (statement_type, space.identity),
-                    ).fetchall()
-                    scored = []
-                    for r in vec_rows:
-                        if r["id"] in candidates_by_id:
-                            continue
-                        r_vec = blob_to_vector(r["embedding"])
-                        if r_vec is not None:
-                            scored.append((EmbeddingEngine.cosine_similarity(q_vec, r_vec), dict(r)))
-                    scored.sort(key=lambda item: item[0], reverse=True)
-                    for _, rec in scored[: max_candidates - len(candidates_by_id)]:
-                        candidates_by_id.setdefault(rec["id"], rec)
+                    remaining = max_candidates - len(candidates_by_id)
+                    vcache = getattr(db, "knowledge_vector_cache", None)
+                    ranked = (
+                        vcache.top_k_ids(
+                            conn,
+                            "statements",
+                            space.identity,
+                            q_vec,
+                            limit=remaining,
+                            min_sim=-1.0,
+                            include_historical=False,
+                            statement_type=statement_type,
+                            exclude_ids=set(candidates_by_id.keys()),
+                        )
+                        if vcache is not None
+                        else None
+                    )
+                    if ranked is not None:
+                        if ranked:
+                            top_ids = [rid for rid, _ in ranked]
+                            order_map = {rid: idx for idx, rid in enumerate(top_ids)}
+                            ph = ",".join("?" for _ in top_ids)
+                            rows = conn.execute(f"SELECT * FROM statements WHERE id IN ({ph})", top_ids).fetchall()
+                            ordered_rows = sorted((dict(r) for r in rows), key=lambda r: order_map.get(r["id"], 999999))
+                            for rec in ordered_rows:
+                                candidates_by_id.setdefault(rec["id"], rec)
+                    else:
+                        vec_rows = conn.execute(
+                            """
+                            SELECT * FROM statements
+                            WHERE statement_type = ? AND is_current = 1 AND verification_status <> 'REJECTED'
+                              AND embedding IS NOT NULL AND embedding_space_id = ?
+                            """,
+                            (statement_type, space.identity),
+                        ).fetchall()
+                        scored = []
+                        for r in vec_rows:
+                            if r["id"] in candidates_by_id:
+                                continue
+                            r_vec = blob_to_vector(r["embedding"])
+                            if r_vec is not None:
+                                scored.append((EmbeddingEngine.cosine_similarity(q_vec, r_vec), dict(r)))
+                        scored.sort(key=lambda item: item[0], reverse=True)
+                        for _, rec in scored[:remaining]:
+                            candidates_by_id.setdefault(rec["id"], rec)
             except Exception:
                 pass
 
@@ -193,31 +220,57 @@ def _retrieve_decision_candidates(
             except Exception:
                 pass
 
-        # 3. Stored vector candidates (catches cross-lingual / synonym duplicates with zero lexical overlap, #64/#71)
+        # 3. Stored vector candidates (catches cross-lingual / synonym duplicates with zero lexical overlap, #64/#71/#84)
         if len(candidates_by_id) < max_candidates:
             try:
                 eng = _get_embedder(embedder)
                 q_vec = eng.embed_text(search_text)
                 space = getattr(q_vec, "space", None)
                 if space is not None and not (getattr(q_vec, "degraded", False) and eng.active_backend != "native"):
-                    vec_rows = conn.execute(
-                        """
-                        SELECT * FROM decisions
-                        WHERE UPPER(status) = ? AND verification_status <> 'REJECTED'
-                          AND embedding IS NOT NULL AND embedding_space_id = ?
-                        """,
-                        (clean_status, space.identity),
-                    ).fetchall()
-                    scored = []
-                    for r in vec_rows:
-                        if r["id"] in candidates_by_id:
-                            continue
-                        r_vec = blob_to_vector(r["embedding"])
-                        if r_vec is not None:
-                            scored.append((EmbeddingEngine.cosine_similarity(q_vec, r_vec), dict(r)))
-                    scored.sort(key=lambda item: item[0], reverse=True)
-                    for _, rec in scored[: max_candidates - len(candidates_by_id)]:
-                        candidates_by_id.setdefault(rec["id"], rec)
+                    remaining = max_candidates - len(candidates_by_id)
+                    vcache = getattr(db, "knowledge_vector_cache", None)
+                    ranked = (
+                        vcache.top_k_ids(
+                            conn,
+                            "decisions",
+                            space.identity,
+                            q_vec,
+                            limit=remaining,
+                            min_sim=-1.0,
+                            status=clean_status,
+                            exclude_ids=set(candidates_by_id.keys()),
+                        )
+                        if vcache is not None
+                        else None
+                    )
+                    if ranked is not None:
+                        if ranked:
+                            top_ids = [rid for rid, _ in ranked]
+                            order_map = {rid: idx for idx, rid in enumerate(top_ids)}
+                            ph = ",".join("?" for _ in top_ids)
+                            rows = conn.execute(f"SELECT * FROM decisions WHERE id IN ({ph})", top_ids).fetchall()
+                            ordered_rows = sorted((dict(r) for r in rows), key=lambda r: order_map.get(r["id"], 999999))
+                            for rec in ordered_rows:
+                                candidates_by_id.setdefault(rec["id"], rec)
+                    else:
+                        vec_rows = conn.execute(
+                            """
+                            SELECT * FROM decisions
+                            WHERE UPPER(status) = ? AND verification_status <> 'REJECTED'
+                              AND embedding IS NOT NULL AND embedding_space_id = ?
+                            """,
+                            (clean_status, space.identity),
+                        ).fetchall()
+                        scored = []
+                        for r in vec_rows:
+                            if r["id"] in candidates_by_id:
+                                continue
+                            r_vec = blob_to_vector(r["embedding"])
+                            if r_vec is not None:
+                                scored.append((EmbeddingEngine.cosine_similarity(q_vec, r_vec), dict(r)))
+                        scored.sort(key=lambda item: item[0], reverse=True)
+                        for _, rec in scored[:remaining]:
+                            candidates_by_id.setdefault(rec["id"], rec)
             except Exception:
                 pass
 

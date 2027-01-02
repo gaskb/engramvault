@@ -1,4 +1,5 @@
 import asyncio
+import os
 import threading
 import logging
 from contextlib import asynccontextmanager
@@ -47,6 +48,7 @@ from engramvault.security.auth import (
     SecurityManager,
     verify_web_session,
 )
+from engramvault.security.rate_limit import AuthRateLimiter
 from engramvault.settings.manager import SettingsManager
 from engramvault.themes import ThemeManager
 from engramvault.web.routes.curation import require_curator
@@ -60,6 +62,58 @@ from engramvault.web.routes import (
 logger = logging.getLogger("engramvault.web")
 TEMPLATES_DIR = Path(__file__).parent / "templates"
 STATIC_DIR = Path(__file__).parent / "static"
+
+CONTENT_SECURITY_POLICY = (
+    "default-src 'self'; "
+    "script-src 'self'; "
+    "style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data:; "
+    "font-src 'self' data:; "
+    "connect-src 'self'; "
+    "object-src 'none'; "
+    "base-uri 'self'; "
+    "frame-ancestors 'none'; "
+    "form-action 'self'"
+)
+
+
+def _acquire_server_lock(db_path: Path):
+    """Acquires a best-effort non-blocking POSIX flock indicating a live serve process (#83)."""
+    if str(db_path) == ":memory:":
+        return None
+    try:
+        import fcntl
+
+        lock_path = db_path.with_name(db_path.name + ".serve.lock")
+        lock_path.parent.mkdir(parents=True, exist_ok=True)
+        handle = open(lock_path, "a+", encoding="utf-8")
+        try:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            handle.seek(0)
+            handle.truncate()
+            handle.write(f"{os.getpid()}\n")
+            handle.flush()
+            return handle
+        except OSError:
+            handle.close()
+            return None
+    except Exception:
+        return None
+
+
+def _release_server_lock(handle) -> None:
+    if handle is None:
+        return
+    try:
+        import fcntl
+
+        fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+    except Exception:
+        pass
+    try:
+        handle.close()
+    except Exception:
+        pass
 
 
 class QueryRequest(BaseModel):
@@ -94,6 +148,7 @@ def create_app(db_path: Path | str = DEFAULT_DB_PATH) -> FastAPI:  # noqa: C901 
     db = Database(db_path)
     settings_mgr = SettingsManager(db)
     security_mgr = SecurityManager(db)
+    auth_rate_limiter = AuthRateLimiter()
     theme_mgr = ThemeManager(db)
     planner = QueryPlanner(db)
     watcher = DropFolderWatcher(
@@ -106,6 +161,7 @@ def create_app(db_path: Path | str = DEFAULT_DB_PATH) -> FastAPI:  # noqa: C901 
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        server_lock = _acquire_server_lock(db.db_path)
         stop_event = asyncio.Event()
 
         async def _watch_loop():
@@ -134,6 +190,8 @@ def create_app(db_path: Path | str = DEFAULT_DB_PATH) -> FastAPI:  # noqa: C901 
             except asyncio.CancelledError:
                 pass
         enricher.stop()
+        db.close()
+        _release_server_lock(server_lock)
 
     app = FastAPI(
         title=f"{APP_TITLE} — {APP_SUBTITLE}",
@@ -144,6 +202,7 @@ def create_app(db_path: Path | str = DEFAULT_DB_PATH) -> FastAPI:  # noqa: C901 
     app.state.db = db
     app.state.planner = planner
     app.state.security_mgr = security_mgr
+    app.state.auth_rate_limiter = auth_rate_limiter
     if STATIC_DIR.exists():
         app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
@@ -160,15 +219,17 @@ def create_app(db_path: Path | str = DEFAULT_DB_PATH) -> FastAPI:  # noqa: C901 
 
     @app.middleware("http")
     async def protect_web_and_api_security(request: Request, call_next):
+        path = request.url.path
+        method = request.method.upper()
+
         def _apply_headers(resp: Response) -> Response:
             resp.headers.setdefault("X-Content-Type-Options", "nosniff")
             resp.headers.setdefault("X-Frame-Options", "DENY")
             resp.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
             resp.headers.setdefault("Permissions-Policy", "geolocation=(), microphone=(), camera=()")
+            if not path.startswith(("/docs", "/redoc")):
+                resp.headers.setdefault("Content-Security-Policy", CONTENT_SECURITY_POLICY)
             return resp
-
-        path = request.url.path
-        method = request.method.upper()
         if path in ("/health", "/api/health") or path.startswith(("/api/auth/", "/api/v1/agent", "/mcp")):
             response = _apply_headers(await call_next(request))
             response.headers["Cache-Control"] = "no-store"
@@ -202,6 +263,7 @@ def create_app(db_path: Path | str = DEFAULT_DB_PATH) -> FastAPI:  # noqa: C901 
             security_mgr=security_mgr,
             theme_mgr=theme_mgr,
             templates=templates,
+            rate_limiter=auth_rate_limiter,
         )
     )
     app.include_router(build_curation_router(db=db, enricher=enricher))
@@ -383,13 +445,14 @@ def create_app(db_path: Path | str = DEFAULT_DB_PATH) -> FastAPI:  # noqa: C901 
 
     @app.get("/api/stats")
     def get_stats():
-        s = db.get_stats()
+        s: Dict[str, Any] = dict(db.get_stats())
         s["app_version"] = APP_VERSION
         s["ui_version"] = UI_VERSION
         s["api_version"] = API_VERSION
-        s["embedding_engine"] = planner.searcher.embedder.get_status()
+        emb_status = planner.searcher.embedder.get_status()
+        emb_status.pop("api_url", None)
+        s["embedding_engine"] = emb_status
         s["jev_system_one"] = planner.jev.get_public_status()
-        s["embedding_engine"].pop("api_url", None)
         return s
 
     @app.post("/api/query")

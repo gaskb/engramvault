@@ -44,6 +44,7 @@ class AgentContextRequest(BaseModel):
     max_facts: int = Field(default=50, ge=1, le=500)
     max_decisions: int = Field(default=20, ge=1, le=200)
     blocks: Optional[Union[str, List[str]]] = None
+    include_all_blocks: bool = Field(default=False)
     format: str = Field(default="json", max_length=16)
 
 
@@ -154,6 +155,7 @@ def build_agent_router(db: Database, planner: QueryPlanner) -> APIRouter:  # noq
         categories: Optional[str] = None,
         category: Optional[str] = None,
         blocks: Optional[str] = None,
+        include_all_blocks: bool = False,
         max_facts: int = 50,
         max_decisions: int = 20,
         format: str = "json",
@@ -167,6 +169,7 @@ def build_agent_router(db: Database, planner: QueryPlanner) -> APIRouter:  # noq
             max_facts=max_facts,
             max_decisions=max_decisions,
             blocks=blocks,
+            include_all_blocks=include_all_blocks,
         )
         if format.lower() in ("markdown", "text", "md"):
             return Response(content=ctx["context_markdown"], media_type="text/markdown")
@@ -183,13 +186,14 @@ def build_agent_router(db: Database, planner: QueryPlanner) -> APIRouter:  # noq
             max_facts=payload.max_facts,
             max_decisions=payload.max_decisions,
             blocks=payload.blocks,
+            include_all_blocks=payload.include_all_blocks,
         )
         if payload.format.lower() in ("markdown", "text", "md"):
             return Response(content=ctx["context_markdown"], media_type="text/markdown")
         return ctx
 
     @router.post("/api/v1/agent/check_conflict", dependencies=[Depends(require_agent_auth)])
-    async def agent_check_conflict(payload: AgentCheckConflictRequest):
+    def agent_check_conflict(payload: AgentCheckConflictRequest):
         cat = payload.category or guess_category(payload.subject, db=db)
         report = detect_contradiction(
             db=db,
@@ -244,7 +248,7 @@ def build_agent_router(db: Database, planner: QueryPlanner) -> APIRouter:  # noq
         return res
 
     @router.post("/api/v1/agent/relation", dependencies=[Depends(require_agent_write)])
-    async def agent_create_relation(payload: AgentRelationRequest, request: Request):
+    def agent_create_relation(payload: AgentRelationRequest, request: Request):
         from_ent = payload.from_entity.strip()
         to_ent = payload.to_entity.strip()
         if not from_ent or not to_ent or from_ent.lower() == to_ent.lower():
@@ -329,9 +333,10 @@ def build_agent_router(db: Database, planner: QueryPlanner) -> APIRouter:  # noq
                     responses.append(res)
             if not responses:
                 return Response(status_code=202)
-            resp_payload = responses
+            resp_payload: Any = responses
         else:
-            resp_payload = await asyncio.to_thread(handle_mcp_jsonrpc, body, db=db, planner=planner, base_url=base_url, trusted_write=trusted_write_authorized(request), scopes=principal.scopes)
+            rpc_body: dict[str, Any] = body if isinstance(body, dict) else {}
+            resp_payload = await asyncio.to_thread(handle_mcp_jsonrpc, rpc_body, db=db, planner=planner, base_url=base_url, trusted_write=trusted_write_authorized(request), scopes=principal.scopes)
             if resp_payload is None:
                 return Response(status_code=202)
 

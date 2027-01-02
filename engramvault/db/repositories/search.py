@@ -29,10 +29,15 @@ _STOPWORDS = {
 
 
 class KnowledgeSearchRepository:
-    """Searches statements, decisions, and conversation titles using FTS5 with LIKE fallback."""
+    """Searches statements, decisions, and conversation titles using FTS5 + vectorized cache with LIKE fallback."""
 
-    def __init__(self, get_connection: Callable[[], sqlite3.Connection]):
+    def __init__(
+        self,
+        get_connection: Callable[[], sqlite3.Connection],
+        vector_cache: Optional[Any] = None,
+    ):
         self._get_connection = get_connection
+        self._vector_cache = vector_cache
 
     def search(
         self,
@@ -291,6 +296,39 @@ class KnowledgeSearchRepository:
         if not q_vec or not space_id:
             return []
         try:
+            if self._vector_cache is not None:
+                ranked = self._vector_cache.top_k_ids(
+                    conn,
+                    "statements",
+                    space_id,
+                    q_vec,
+                    limit=limit,
+                    min_sim=_VECTOR_MIN_SIM,
+                    include_historical=include_historical,
+                    category=category,
+                    provider=provider,
+                )
+                if ranked is not None:
+                    if not ranked:
+                        return []
+                    top_ids = [rid for rid, _ in ranked]
+                    order_map = {rid: idx for idx, rid in enumerate(top_ids)}
+                    ph = ",".join("?" for _ in top_ids)
+                    rows = conn.execute(
+                        f"""
+                        SELECT s.*, e.name AS entity_name, e.category AS entity_category,
+                               c.title AS conversation_title, c.provider AS conversation_provider
+                        FROM statements s
+                        LEFT JOIN entities e ON s.entity_id = e.id
+                        LEFT JOIN conversations c ON s.source_conversation_id = c.id
+                        WHERE s.id IN ({ph})
+                        """,
+                        top_ids,
+                    ).fetchall()
+                    out = [_row_dict(r) for r in rows]
+                    out.sort(key=lambda r: order_map.get(r["id"], 999999))
+                    return out
+
             from engramvault.knowledge.embeddings import cosine_with_blob
 
             sql = """
@@ -333,6 +371,35 @@ class KnowledgeSearchRepository:
         if not q_vec or not space_id:
             return []
         try:
+            if self._vector_cache is not None:
+                ranked = self._vector_cache.top_k_ids(
+                    conn,
+                    "decisions",
+                    space_id,
+                    q_vec,
+                    limit=limit,
+                    min_sim=_VECTOR_MIN_SIM,
+                    provider=provider,
+                )
+                if ranked is not None:
+                    if not ranked:
+                        return []
+                    top_ids = [rid for rid, _ in ranked]
+                    order_map = {rid: idx for idx, rid in enumerate(top_ids)}
+                    ph = ",".join("?" for _ in top_ids)
+                    rows = conn.execute(
+                        f"""
+                        SELECT d.*, c.title AS conversation_title, c.provider AS conversation_provider
+                        FROM decisions d
+                        LEFT JOIN conversations c ON d.source_conversation_id = c.id
+                        WHERE d.id IN ({ph})
+                        """,
+                        top_ids,
+                    ).fetchall()
+                    out = [_row_dict(r) for r in rows]
+                    out.sort(key=lambda r: order_map.get(r["id"], 999999))
+                    return out
+
             from engramvault.knowledge.embeddings import cosine_with_blob
 
             sql = """

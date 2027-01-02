@@ -6,7 +6,7 @@ import re
 import sqlite3
 import uuid
 from datetime import datetime, timezone
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from engramvault.adapters.base import NormalizedConversation
 from engramvault.embedding_space import register_embedding
@@ -93,7 +93,7 @@ class ConversationRepository:
         self,
         conv_id: str,
         conv: NormalizedConversation,
-        chunk_texts_with_vectors: List[Tuple[int, str, Optional[bytes]]],
+        chunk_texts_with_vectors: Sequence[Tuple[int, str, Optional[bytes]]],
         append_only: bool = False,
     ) -> Dict[str, Any]:
         """
@@ -345,7 +345,7 @@ class ConversationRepository:
     def insert_with_chunks(
         self,
         conv: NormalizedConversation,
-        chunk_texts_with_vectors: List[Tuple[int, str, Optional[bytes]]],
+        chunk_texts_with_vectors: Sequence[Tuple[int, str, Optional[bytes]]],
     ) -> str:
         """Atomically inserts a normalized conversation, its messages, and its chunks."""
         conv_id = str(uuid.uuid4())

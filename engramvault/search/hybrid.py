@@ -43,8 +43,12 @@ class HybridSearcher:
         self._cached_matrix: Optional[Any] = None
         self._cached_count: int = 0
         self._cached_epoch: int = -1
+        self._cached_full_epoch: int = -1
+        self._cached_max_rowid: int = 0
         self._cached_file_sig: Optional[tuple] = None
         self._conn_data_versions: Dict[int, int] = {}
+        self._full_reloads: int = 0
+        self._incremental_appends: int = 0
 
     def _get_db_file_sig(self) -> Optional[tuple]:
         """Returns (db_mtime_ns, db_size, wal_mtime_ns, wal_size) for cross-process invalidation."""
@@ -61,8 +65,40 @@ class HybridSearcher:
         except OSError:
             return None
 
+    @staticmethod
+    def _decode_valid_chunk_rows(rows: list) -> tuple[List[str], List[str], Optional[Any], int]:
+        """Vectorized BLOB unpacking and finite validation for chunk rows (#84)."""
+        expected_blob_size = EMBEDDING_DIM * 4
+        max_rowid = 0
+        blobs: List[bytes] = []
+        chunk_ids: List[str] = []
+        providers: List[str] = []
+        for r in rows:
+            rid = int(r[0])
+            if rid > max_rowid:
+                max_rowid = rid
+            blob = r[2]
+            if blob and len(blob) == expected_blob_size:
+                blobs.append(blob)
+                chunk_ids.append(r[1])
+                providers.append(r[3] or "")
+            else:
+                logger.warning(
+                    "Skipping chunk %s with invalid embedding BLOB size %s (expected %s bytes)",
+                    r[1], len(blob) if blob else 0, expected_blob_size,
+                )
+        if not blobs:
+            return [], [], None, max_rowid
+        mat = np.frombuffer(b"".join(blobs), dtype="<f4").reshape((len(blobs), EMBEDDING_DIM))
+        finite_mask = np.isfinite(mat).all(axis=1)
+        if not finite_mask.all():
+            mat = mat[finite_mask]
+            chunk_ids = [cid for cid, ok in zip(chunk_ids, finite_mask) if ok]
+            providers = [prov for prov, ok in zip(providers, finite_mask) if ok]
+        return chunk_ids, providers, (mat if len(chunk_ids) else None), max_rowid
+
     def _ensure_vector_cache(self, space_id: Optional[str] = None):
-        """Loads and caches normalized vector matrix in RAM with cross-process invalidation."""
+        """Loads and caches normalized vector matrix in RAM with incremental append and cross-process invalidation (#84)."""
         if not HAS_NUMPY:
             return
         if space_id is None:
@@ -73,6 +109,7 @@ class HybridSearcher:
 
         with self._cache_lock:
             current_epoch = getattr(self.db, "vector_epoch", 0)
+            current_full_epoch = getattr(self.db, "vector_full_epoch", current_epoch)
             current_file_sig = self._get_db_file_sig()
 
             with self.db.get_connection() as conn:
@@ -91,20 +128,70 @@ class HybridSearcher:
                     self._conn_data_versions[conn_id] = data_version
                     return
 
+                # Incremental append fast path: only new chunks appended in-process (#84)
+                if (
+                    self._cached_matrix is not None
+                    and self._cached_chunk_ids is not None
+                    and self._cached_space_id == space_id
+                    and not external_write
+                    and self._cached_full_epoch == current_full_epoch
+                    and self._cached_max_rowid > 0
+                ):
+                    new_rows = conn.execute(
+                        """
+                        SELECT c.rowid, c.id, c.embedding, conv.provider
+                        FROM chunks c
+                        JOIN conversations conv ON c.conversation_id = conv.id
+                        WHERE c.rowid > ? AND c.embedding IS NOT NULL AND c.embedding_space_id = ?
+                        ORDER BY c.rowid ASC
+                        """,
+                        (self._cached_max_rowid, space_id),
+                    ).fetchall()
+                    self._conn_data_versions[conn_id] = data_version
+                    self._cached_file_sig = current_file_sig
+                    self._cached_epoch = current_epoch
+                    if new_rows:
+                        new_ids, new_provs, new_mat, new_max = self._decode_valid_chunk_rows(new_rows)
+                        self._cached_max_rowid = max(self._cached_max_rowid, new_max)
+                        self._cached_count += len(new_rows)
+                        if new_mat is not None and new_ids:
+                            base = len(self._cached_chunk_ids)
+                            prov_additions: Dict[str, List[int]] = {}
+                            for offset, (cid, prov) in enumerate(zip(new_ids, new_provs)):
+                                idx = base + offset
+                                self._cached_chunk_ids.append(cid)
+                                self._cached_chunk_id_to_idx[cid] = idx
+                                prov_additions.setdefault(prov, []).append(idx)
+                            for prov, idxs in prov_additions.items():
+                                add_arr = np.array(idxs, dtype=np.int64)
+                                existing_arr = self._cached_provider_indices.get(prov)
+                                self._cached_provider_indices[prov] = (
+                                    np.concatenate([existing_arr, add_arr])
+                                    if existing_arr is not None
+                                    else add_arr
+                                )
+                            self._cached_matrix = np.vstack([self._cached_matrix, new_mat])
+                            self._incremental_appends += 1
+                    return
+
                 cur = conn.execute(
                     """
-                    SELECT c.id, c.embedding, conv.provider
+                    SELECT c.rowid, c.id, c.embedding, conv.provider
                     FROM chunks c
                     JOIN conversations conv ON c.conversation_id = conv.id
                     WHERE c.embedding IS NOT NULL AND c.embedding_space_id = ?
-                    """, (space_id,)
+                    ORDER BY c.rowid ASC
+                    """,
+                    (space_id,),
                 )
                 rows = cur.fetchall()
                 total = len(rows)
                 self._conn_data_versions = {conn_id: data_version}
                 self._cached_file_sig = current_file_sig
                 self._cached_epoch = current_epoch
+                self._cached_full_epoch = current_full_epoch
                 self._cached_space_id = space_id
+                self._full_reloads += 1
 
                 if not rows:
                     self._cached_chunk_ids = []
@@ -112,21 +199,12 @@ class HybridSearcher:
                     self._cached_provider_indices = {}
                     self._cached_matrix = None
                     self._cached_count = 0
+                    self._cached_max_rowid = 0
                     return
 
-                expected_blob_size = EMBEDDING_DIM * 4
-                valid_rows = []
-                for r in rows:
-                    blob = r[1]
-                    if blob and len(blob) == expected_blob_size and np.isfinite(np.frombuffer(blob, dtype="<f4")).all():
-                        valid_rows.append(r)
-                    else:
-                        logger.warning(
-                            "Skipping chunk %s with invalid embedding BLOB size %s (expected %s bytes)",
-                            r[0], len(blob) if blob else 0, expected_blob_size
-                        )
-
-                if not valid_rows:
+                chunk_ids, providers, mat, max_rowid = self._decode_valid_chunk_rows(rows)
+                self._cached_max_rowid = max_rowid
+                if mat is None or not chunk_ids:
                     self._cached_chunk_ids = []
                     self._cached_chunk_id_to_idx = {}
                     self._cached_provider_indices = {}
@@ -134,13 +212,9 @@ class HybridSearcher:
                     self._cached_count = total
                     return
 
-                chunk_ids: List[str] = []
                 id_to_idx: Dict[str, int] = {}
                 provider_buckets: Dict[str, List[int]] = {}
-                for idx, r in enumerate(valid_rows):
-                    cid = r[0]
-                    prov = r[2] or ""
-                    chunk_ids.append(cid)
+                for idx, (cid, prov) in enumerate(zip(chunk_ids, providers)):
                     id_to_idx[cid] = idx
                     provider_buckets.setdefault(prov, []).append(idx)
 
@@ -150,8 +224,7 @@ class HybridSearcher:
                     prov: np.array(idxs, dtype=np.int64)
                     for prov, idxs in provider_buckets.items()
                 }
-                raw_blobs = b"".join(r[1] for r in valid_rows)
-                self._cached_matrix = np.frombuffer(raw_blobs, dtype="<f4").reshape((len(valid_rows), EMBEDDING_DIM))
+                self._cached_matrix = mat
                 self._cached_count = total
 
     def search_bm25(
@@ -175,7 +248,7 @@ class HybridSearcher:
             JOIN messages m ON c.message_id = m.id
             WHERE chunks_fts MATCH ?
         """
-        params = [fts_query]
+        params: List[Any] = [fts_query]
         if provider:
             sql += " AND conv.provider = ?"
             params.append(provider)
@@ -242,11 +315,14 @@ class HybridSearcher:
 
         selected_ids: List[str] = []
         scores_map: Dict[str, float] = {}
+        chunk_ids = self._cached_chunk_ids
+        if chunk_ids is None:
+            return [], {}
         for pos in sorted_pos:
             sim = float(scores[pos])
             if sim > 0.05:
                 global_idx = int(eligible_indices[pos]) if eligible_indices is not None else int(pos)
-                cid = self._cached_chunk_ids[global_idx]
+                cid = chunk_ids[global_idx]
                 selected_ids.append(cid)
                 scores_map[cid] = sim
         return selected_ids, scores_map
@@ -423,6 +499,8 @@ class HybridSearcher:
                 score += w_vec / (rrf_k + v_hit["vector_rank"])
 
             base_item = b_hit or v_hit
+            if base_item is None:
+                continue
             item_copy = dict(base_item)
             item_copy["rrf_score"] = round(score, 6)
             item_copy["bm25_rank"] = b_hit["bm25_rank"] if b_hit else None
