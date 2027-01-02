@@ -53,7 +53,7 @@ def test_v30_drops_legacy_relations_table_and_dead_theme_css(tmp_path):
     # Cache-busting query strings on static JS/CSS and updated Service Worker version
     sw = Path("engramvault/web/static/service-worker.js").read_text(encoding="utf-8")
     assert "v2.15.2" not in sw
-    assert "engramvault-shell-v3.0.0" in sw
+    assert "engramvault-shell-v3.0." in sw
 
     index_html = Path("engramvault/web/templates/index.html").read_text(encoding="utf-8")
     assert "/static/js/core_query.js?v={{ ui_version }}" in index_html

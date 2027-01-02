@@ -1,8 +1,8 @@
-# EngramVault — AI Memory Vault (`engramvault.net` · `engramvault.dev`) — v3.0.0
+# EngramVault — AI Memory Vault (`engramvault.net` · `engramvault.dev`) — v3.0.1
 
 > **Self-hosted, local-first AI Conversation Vault, Epistemic Knowledge Layer (`Core Memory Blocks` · `FACT` · `DECISION` · `CLAIM`), Hybrid FTS5 + Vector Search Engine, and Native MCP 2.0 Server for AI Agents.**
 
-[![Version](https://img.shields.io/badge/EngramVault-v3.0.0-emerald.svg)](https://engramvault.net)
+[![Version](https://img.shields.io/badge/EngramVault-v3.0.1-emerald.svg)](https://engramvault.net)
 [![REST API](https://img.shields.io/badge/REST_API-v1-teal.svg)](#agent-api--native-mcp-20-server)
 [![MCP Ready](https://img.shields.io/badge/MCP-2.0-indigo.svg)](#agent-api--native-mcp-20-server)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
@@ -12,8 +12,9 @@
 
 ---
 
-## ✨ What's New (`v2.25` → `v3.0.0`)
+## ✨ What's New (`v2.25` → `v3.0.1`)
 
+- **Post-v3.0 Reliability & Integrity Bugfixes (`v3.0.1`, #80–#82)**: Handled `partial_conflict` responses in remote `AntigravitySyncer` and `ClaudeCodeSyncer` batches (preventing infinite re-upload loops under scoped `memory:write` tokens) and re-queued incrementally appended conversations for batch enrichment via `enriched_message_count` + `json_extract` (#80); protected `USER_CONFIRMED` and manual knowledge by default on `--rebuild` (adding explicit `--wipe-all` opt-in), propagated entity renames to `statements`, FTS5, and embeddings with `409 Conflict` on duplicates, and wrote `verification_events` audit entries on `update_block` via REST and MCP (#81); fixed PWA Service Worker caching for versioned `?v=` static assets, enabled reverse-proxy HTTPS header support (`--proxy-headers` / `ENGRAMVAULT_FORWARDED_ALLOW_IPS`) so `Secure` cookies and `https://` URLs work behind Nginx/Caddy/Traefik, fixed CLI `enrich --provider` credentials and `reindex` output counters, and aligned `ARCHITECTURE.md` FastEmbed model and Gemini model filters (#82).
 - **EngramVault `v3.0.0` Major Release (#56, #78, #79)**: Clean breaking cut dropping the 11 deprecated `memoria_*` MCP aliases (exposing exclusively the 11 canonical `engramvault_*` tools with clean Unicode Markdown arrows), dropping the legacy empty `relations` table (`v10`), deleting dead theme CSS files, adding `?v={{ ui_version }}` static asset cache-busting and `v3.0.0` Service Worker, updating `ARCHITECTURE.md` / `SECURITY.md` / `docker-compose.yml`, making `scripts/eval_retrieval.py` work out-of-the-box, and seeding Core Memory Blocks + Graph Relations in the Demo Dataset.
 - **Web UI Polish, Verified Restore & CLI Ops (`v2.29.4`, #76–#77)**: Fixed live EN ↔ IT switching and all 29 missing i18n keys, consistent HTTP error handling, Web UI Logout, seamless cookie refresh on password rotation, HTTP-LAN clipboard fallback, real Ingest drag-and-drop, modal accessibility, and `"engramvault"` MCP onboarding config; added `engramvault restore` (with `PRAGMA integrity_check`, pre-restore safety snapshot, and master-key diagnostics), `engramvault reindex`, Admin Settings Online Backups UI, lazy local DB init + `--api-token` for remote sync, `SettingsManager`-backed `enrich`, `fastembed` in `pyproject.toml`, leaner production Dockerfile (no `pytest`, 60s healthcheck start-period), and sanitized systemd/macOS sync templates.
 - **Knowledge Graph, Retrieval & Incremental Append (`v2.29.3`, #54, #74–#75)**: Fixed unified `stats.relations`, orphan cleanup (`object_entity_id`), verification-aware `merge_entities()` dedup, stale knowledge embeddings, FTS5 `WHEN` trigger guards (`v8`), and `/api/embeddings/status` knowledge counts; deduplicated batch enrichment, aligned `/context` category filtering with taxonomy keywords, injected Core Memory Blocks and token-based budgeting into `/ask`, fixed `structured` filtering and Jev reranker keys; added immutable `source_excerpt` (`v9`), incremental prefix-preserving conversation append, `keep_msg_by_seq` dedup provenance, and per-conversation `append_only` batch conflict reporting.
@@ -79,7 +80,7 @@ For deeper internals, schema migrations, and retrieval benchmarks, see **[ARCHIT
 docker run -d --name engramvault \
   -p 5006:8080 \
   -v engramvault_data:/app/data \
-  gaskb/engramvault:v3.0.0
+  gaskb/engramvault:v3.0.1
 ```
 
 1. **Owner-Only First-Run Bootstrap**: On a brand-new vault, read the one-time setup token from the host volume:
@@ -143,8 +144,8 @@ All 11 MCP tools use exclusively canonical `engramvault_*` names (the legacy `me
 - **100% Local-First**: Runs entirely inside your LAN with local SQLite and local CPU ONNX embeddings. External LLM calls are strictly optional.
 - **Scoped Revocable Credentials**: Manage least-privilege Bearer tokens in **Settings → Security** (`POST/GET /api/security/credentials`, `DELETE /api/security/credentials/{id}`):
   - `memory:read` — Search, `/context`, `/ask`, graph & conversation reads via REST/MCP.
-  - `memory:write` — Agent proposals (`remember`, `relation`, `forget`) and untrusted sync/uploads.
-  - `memory:curate` — Review Queue approvals, edits, and deletions.
+  - `memory:write` — Agent proposals (`remember`, `relation`) and `append_only` sync/uploads.
+  - `memory:curate` — Review Queue approvals/edits/deletions, `forget_fact`, and `update_block`.
   - `admin` — Security settings, credential lifecycle, and provider configuration.
 - **Secrets at Rest & Input Hardening**: Provider API keys and tokens are Fernet-encrypted in SQLite (`ENGRAMVAULT_MASTER_KEY` or `0600` `.engramvault.key`); uploads enforce extension allowlists and streaming size limits (`ENGRAMVAULT_MAX_UPLOAD_MB`); all rendered Markdown is sanitized via DOMPurify; credentials in URL query strings are rejected.
 - **Sensitive Workspace Exclusion**: Drop a `.no-vault`, `.no-engramvault`, or `.engramvaultignore` sentinel file in any confidential repo (or configure `ENGRAMVAULT_SYNC_EXCLUDE` / `~/.engramvault/sync_ignore.txt`) to exclude it from Antigravity and Claude Code syncers.
@@ -171,6 +172,8 @@ ENGRAMVAULT_LLM_PROVIDER=                   # Optional: ollama | openrouter | ge
 ENGRAMVAULT_JEV_ENABLED=false               # Optional System 1 Jev router (true | false)
 ENGRAMVAULT_JEV_MODEL=typesafe/jev-1.13     # Jev model ID
 ENGRAMVAULT_JEV_TIMEOUT=12.0                # Timeout (s) before local heuristic fallback
+ENGRAMVAULT_PROXY_HEADERS=true              # Trust X-Forwarded-Proto/For from reverse proxies
+ENGRAMVAULT_FORWARDED_ALLOW_IPS=127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
 ```
 
 ---
