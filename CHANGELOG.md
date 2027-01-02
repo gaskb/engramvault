@@ -4,6 +4,22 @@ All notable changes to **EngramVault** from `v2.0.0` onwards are documented in t
 
 ---
 
+## [v3.0.0] — 2027-01-02
+### BREAKING CHANGES
+- Removed the 11 deprecated `memoria_*` MCP tool aliases from `tools/list` and tool dispatch — MCP `2.0` now exposes exclusively the 11 canonical `engramvault_*` tools, halving per-turn schema token overhead (#79). Update any MCP client prompts or custom rules still referencing `memoria_*` to `engramvault_*`.
+- Dropped the emptied legacy `relations` SQLite table via schema migration `v10` (`drop_legacy_relations_table`, after `v5` migrates all legacy edges into `statements.object_entity_id`) (#79).
+
+### Changed
+- Replaced raw LaTeX arrows (`$\rightarrow$`, `$\xrightarrow$`) in MCP Markdown outputs with clean Unicode arrows (`→`), deleted 6 unreferenced theme CSS files, updated `service-worker.js` cache key to `engramvault-shell-v3.0.0`, removed stale `Engram AI` / `v2.0.1` template fallbacks, and added `?v={{ ui_version }}` cache-busting to static CSS/JS imports (#79).
+- Rewrote `ARCHITECTURE.md` / `ARCHITECTURE.it.md` and `SECURITY.md` / `SECURITY.it.md` for `v3.0`, fixed `README.md` / `README.it.md` (`PATCH /api/memory-blocks/{label}`, `ENGRAMVAULT_JEV_TIMEOUT=12.0`, localized IT links), reconciled root `docker-compose.yml` and `deploy/docker-compose.yml`, fixed `scripts/eval_retrieval.py` to run out of the box against `benchmarks/retrieval_golden.json`, upgraded `seed_data.py` to seed Core Memory Blocks and Knowledge Graph Relations alongside demo conversations, and scrubbed legacy audio/ham-radio placeholders from UI templates, locales, and MCP schemas (#78).
+- Completed `v3.0.0` release readiness verification (clean-room Docker & migration checks, backup/restore drill, retrieval benchmark, and coordinated GitHub Release) (#56).
+
+### Italiano
+- **BREAKING CHANGE**: rimossi gli 11 alias MCP deprecati `memoria_*` da `tools/list` e dal dispatcher — MCP `2.0` espone ora esclusivamente gli 11 tool canonici `engramvault_*` dimezzando il costo in token dello schema (#79). Aggiorna eventuali prompt o regole client che richiamano ancora `memoria_*`.
+- **BREAKING CHANGE**: eliminata la tabella SQLite legacy vuota `relations` tramite la migrazione `v10` (`drop_legacy_relations_table`) (#79).
+- Sostituite le frecce LaTeX negli output Markdown MCP con frecce Unicode (`→`), rimossi 6 file CSS tema inutilizzati, aggiornato `service-worker.js` a `v3.0.0` e aggiunto cache-busting `?v={{ ui_version }}` sugli asset statici (#79).
+- Riscritti `ARCHITECTURE.{md,it.md}` e `SECURITY.{md,it.md}` per la `v3.0`, corretti `README.{md,it.md}`, allineati `docker-compose.yml` e `deploy/docker-compose.yml`, reso `scripts/eval_retrieval.py` eseguibile out-of-the-box su `benchmarks/retrieval_golden.json`, arricchito `seed_data.py` con Core Memory Blocks e relazioni del grafo, e ripuliti i placeholder legacy audio/radio (#78, #56).
+
 ## [v2.29.4] — 2027-01-02
 ### Added
 - Added `engramvault restore <backup_path>` (`Database.restore_from`) with `PRAGMA integrity_check`, required-table validation, automatic pre-restore safety snapshot, atomic WAL/SHM replacement, and explicit `.engramvault.key` / `ENGRAMVAULT_MASTER_KEY` diagnostics; added `engramvault reindex` CLI command and an **Online Vault Backups** card in Admin Settings UI (`GET /api/admin/backups`, `POST /api/admin/backup`) (#77).

@@ -1,8 +1,8 @@
-# EngramVault — AI Memory Vault (`engramvault.net` · `engramvault.dev`) — v2.29.4
+# EngramVault — AI Memory Vault (`engramvault.net` · `engramvault.dev`) — v3.0.0
 
 > **Self-hosted, local-first AI Conversation Vault, Epistemic Knowledge Layer (`Core Memory Blocks` · `FACT` · `DECISION` · `CLAIM`), Hybrid FTS5 + Vector Search Engine, and Native MCP 2.0 Server for AI Agents.**
 
-[![Version](https://img.shields.io/badge/EngramVault-v2.29.4-emerald.svg)](https://engramvault.net)
+[![Version](https://img.shields.io/badge/EngramVault-v3.0.0-emerald.svg)](https://engramvault.net)
 [![REST API](https://img.shields.io/badge/REST_API-v1-teal.svg)](#agent-api--native-mcp-20-server)
 [![MCP Ready](https://img.shields.io/badge/MCP-2.0-indigo.svg)](#agent-api--native-mcp-20-server)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
@@ -12,8 +12,9 @@
 
 ---
 
-## ✨ What's New (`v2.25` → `v2.29`)
+## ✨ What's New (`v2.25` → `v3.0.0`)
 
+- **EngramVault `v3.0.0` Major Release (#56, #78, #79)**: Clean breaking cut dropping the 11 deprecated `memoria_*` MCP aliases (exposing exclusively the 11 canonical `engramvault_*` tools with clean Unicode Markdown arrows), dropping the legacy empty `relations` table (`v10`), deleting dead theme CSS files, adding `?v={{ ui_version }}` static asset cache-busting and `v3.0.0` Service Worker, updating `ARCHITECTURE.md` / `SECURITY.md` / `docker-compose.yml`, making `scripts/eval_retrieval.py` work out-of-the-box, and seeding Core Memory Blocks + Graph Relations in the Demo Dataset.
 - **Web UI Polish, Verified Restore & CLI Ops (`v2.29.4`, #76–#77)**: Fixed live EN ↔ IT switching and all 29 missing i18n keys, consistent HTTP error handling, Web UI Logout, seamless cookie refresh on password rotation, HTTP-LAN clipboard fallback, real Ingest drag-and-drop, modal accessibility, and `"engramvault"` MCP onboarding config; added `engramvault restore` (with `PRAGMA integrity_check`, pre-restore safety snapshot, and master-key diagnostics), `engramvault reindex`, Admin Settings Online Backups UI, lazy local DB init + `--api-token` for remote sync, `SettingsManager`-backed `enrich`, `fastembed` in `pyproject.toml`, leaner production Dockerfile (no `pytest`, 60s healthcheck start-period), and sanitized systemd/macOS sync templates.
 - **Knowledge Graph, Retrieval & Incremental Append (`v2.29.3`, #54, #74–#75)**: Fixed unified `stats.relations`, orphan cleanup (`object_entity_id`), verification-aware `merge_entities()` dedup, stale knowledge embeddings, FTS5 `WHEN` trigger guards (`v8`), and `/api/embeddings/status` knowledge counts; deduplicated batch enrichment, aligned `/context` category filtering with taxonomy keywords, injected Core Memory Blocks and token-based budgeting into `/ask`, fixed `structured` filtering and Jev reranker keys; added immutable `source_excerpt` (`v9`), incremental prefix-preserving conversation append, `keep_msg_by_seq` dedup provenance, and per-conversation `append_only` batch conflict reporting.
 - **Core Engine Reliability (`v2.29.2`, #71–#73)**: Fixed FastEmbed cold-start Knowledge Layer vector search, unified onto a single shared `EmbeddingEngine` outside SQLite write locks, honored `ENGRAMVAULT_LLM_*` env vars without false default Ollama on clean containers, stopped transient LLM errors from marking chats enriched, fixed the watcher `.err.txt` loop, respected `#65` and upload filenames in `/api/ingest`, and hardened Gemini/Claude Code/ChatGPT adapters and syncers.
@@ -78,7 +79,7 @@ For deeper internals, schema migrations, and retrieval benchmarks, see **[ARCHIT
 docker run -d --name engramvault \
   -p 5006:8080 \
   -v engramvault_data:/app/data \
-  gaskb/engramvault:v2.29.4
+  gaskb/engramvault:v3.0.0
 ```
 
 1. **Owner-Only First-Run Bootstrap**: On a brand-new vault, read the one-time setup token from the host volume:
@@ -105,13 +106,13 @@ docker run -d --name engramvault \
 
 ## 🤖 Agent API & Native MCP 2.0 Server
 
-All 11 MCP tools use canonical `engramvault_*` names. Legacy `memoria_*` names remain available as `[DEPRECATED]` aliases for backward compatibility.
+All 11 MCP tools use exclusively canonical `engramvault_*` names (the legacy `memoria_*` aliases were removed in `v3.0.0`).
 
 | Canonical MCP Tool | REST Endpoint (`v1`) | Description |
 |---|---|---|
 | `engramvault_get_context` | `GET\|POST /api/v1/agent/context` | Sub-50ms session context injection: Core Memory Blocks + query-scoped or category-filtered verified `FACT`s and `DECISION`s. |
 | `engramvault_get_blocks` | `GET /api/memory-blocks` | Lists active Core Memory Blocks (optionally filtered by category or label). |
-| `engramvault_update_block` | `PUT /api/memory-blocks/{label}` | Creates or updates a Core Memory Block within its configured character budget. |
+| `engramvault_update_block` | `PATCH /api/memory-blocks/{label}` | Updates an existing Core Memory Block within its configured character budget (`POST /api/memory-blocks` creates). |
 | `engramvault_search` | `GET /api/v1/agent/search?q=...` | Hybrid FTS5 + Vector (RRF) search across `FACT`, `CLAIM`, `DECISION`, graph relations, and conversation chunks. |
 | `engramvault_ask` | `POST /api/v1/agent/ask` | Multi-hop grounded synthesis combining verified facts, graph topology, decisions, and archived excerpts with citations. |
 | `engramvault_get_conversation` | `GET /api/v1/agent/conversation/{id}` | Retrieves the full chronological transcript of a conversation by `conversation_id`. |
@@ -169,7 +170,7 @@ ENGRAMVAULT_MAX_UPLOAD_MB=100               # Streaming upload size ceiling
 ENGRAMVAULT_LLM_PROVIDER=                   # Optional: ollama | openrouter | gemini | anthropic | openai | deepseek | grok
 ENGRAMVAULT_JEV_ENABLED=false               # Optional System 1 Jev router (true | false)
 ENGRAMVAULT_JEV_MODEL=typesafe/jev-1.13     # Jev model ID
-ENGRAMVAULT_JEV_TIMEOUT=5.0                 # Timeout (s) before local heuristic fallback
+ENGRAMVAULT_JEV_TIMEOUT=12.0                # Timeout (s) before local heuristic fallback
 ```
 
 ---
