@@ -33,6 +33,21 @@ class GraphRepository:
             or "relates_to"
         )
         now_iso = _utc_now_iso()
+        # Resolve entity names and compute embedding outside SQLite BEGIN IMMEDIATE write lock (#71)
+        with self._get_connection() as conn:
+            from_row = conn.execute("SELECT name FROM entities WHERE id = ?", (rel.from_entity_id,)).fetchone()
+            to_row = conn.execute("SELECT name FROM entities WHERE id = ?", (rel.to_entity_id,)).fetchone()
+        if not from_row or not to_row:
+            raise LookupError("Source or target entity not found for relation")
+
+        from engramvault.knowledge.embeddings import embed_knowledge_text, statement_embedding_text
+
+        auto_blob, auto_space = embed_knowledge_text(
+            statement_embedding_text(from_row["name"], clean_type, to_row["name"], notes)
+        )
+        emb_blob = bytes(auto_blob) if auto_blob is not None else None
+        space_obj = getattr(auto_blob, "space", None)
+
         with self._get_connection() as conn:
             conn.execute("BEGIN IMMEDIATE")
             existing = conn.execute(
@@ -48,11 +63,6 @@ class GraphRepository:
                 conn.commit()
                 return existing["id"]
 
-            from_row = conn.execute("SELECT name FROM entities WHERE id = ?", (rel.from_entity_id,)).fetchone()
-            to_row = conn.execute("SELECT name FROM entities WHERE id = ?", (rel.to_entity_id,)).fetchone()
-            if not from_row or not to_row:
-                raise LookupError("Source or target entity not found for relation")
-
             src_conv_id = None
             if rel.source_message_id:
                 msg_row = conn.execute(
@@ -67,21 +77,13 @@ class GraphRepository:
             verified_at = now_iso if state in TRUSTED_STATES else None
             verified_by = author if verified_at else None
 
-            from engramvault.knowledge.embeddings import embed_knowledge_text, statement_embedding_text
+            if emb_blob is not None and auto_space and space_obj is not None:
+                import json as _json
 
-            auto_blob, auto_space = embed_knowledge_text(
-                statement_embedding_text(from_row["name"], clean_type, to_row["name"], notes)
-            )
-            emb_blob = bytes(auto_blob) if auto_blob is not None else None
-            if emb_blob is not None and auto_space:
-                space_obj = getattr(auto_blob, "space", None)
-                if space_obj is not None:
-                    import json as _json
-
-                    conn.execute(
-                        "INSERT OR IGNORE INTO embedding_spaces(id, descriptor) VALUES (?, ?)",
-                        (auto_space, _json.dumps(space_obj.as_dict(), sort_keys=True)),
-                    )
+                conn.execute(
+                    "INSERT OR IGNORE INTO embedding_spaces(id, descriptor) VALUES (?, ?)",
+                    (auto_space, _json.dumps(space_obj.as_dict(), sort_keys=True)),
+                )
 
             conn.execute(
                 """

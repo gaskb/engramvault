@@ -6,21 +6,15 @@ import math
 from typing import Any, List, Optional, Tuple
 
 from engramvault.embedding_space import EMBEDDING_DIM, EmbeddingSpace
-from engramvault.search.embeddings import EmbeddingEngine
+from engramvault.search.embeddings import EmbeddingEngine, get_shared_embedding_engine
 
 logger = logging.getLogger("engramvault.knowledge.embeddings")
 
-_SHARED_KNOWLEDGE_EMBEDDER: Optional[EmbeddingEngine] = None
 _EXPECTED_BYTES = EMBEDDING_DIM * 4
 
 
 def get_knowledge_embedder(embedder: Optional[EmbeddingEngine] = None) -> EmbeddingEngine:
-    global _SHARED_KNOWLEDGE_EMBEDDER
-    if embedder is not None:
-        return embedder
-    if _SHARED_KNOWLEDGE_EMBEDDER is None:
-        _SHARED_KNOWLEDGE_EMBEDDER = EmbeddingEngine()
-    return _SHARED_KNOWLEDGE_EMBEDDER
+    return get_shared_embedding_engine(embedder)
 
 
 def statement_embedding_text(

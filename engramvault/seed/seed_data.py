@@ -1,7 +1,7 @@
 from typing import List
 from engramvault.adapters.base import NormalizedConversation, NormalizedMessage
 from engramvault.db.engine import Database
-from engramvault.search.embeddings import EmbeddingEngine
+from engramvault.search.embeddings import get_shared_embedding_engine
 from engramvault.knowledge.extractor import KnowledgeExtractor
 from engramvault.config import CHUNK_SIZE, CHUNK_OVERLAP
 
@@ -150,7 +150,7 @@ def chunk_text(text: str, chunk_size: int = CHUNK_SIZE, overlap: int = CHUNK_OVE
 
 def seed_database(db: Database, trusted_source: bool = True) -> int:
     """Populates database with sample conversations, embeddings, and knowledge items."""
-    embedder = EmbeddingEngine()
+    embedder = get_shared_embedding_engine()
     extractor = KnowledgeExtractor(db, trusted_source=trusted_source)
     conversations = get_sample_conversations()
     count = 0

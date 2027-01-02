@@ -561,9 +561,49 @@ class EmbeddingEngine:
         return max(-1.0, min(1.0, dot))
 
 
+_SHARED_ENGINE_LOCK = threading.Lock()
+_SHARED_ENGINE: Optional[EmbeddingEngine] = None
+_SHARED_ENGINE_KEY: Optional[tuple] = None
+
+
+def _current_default_engine_key() -> tuple:
+    return (
+        (os.getenv("ENGRAMVAULT_EMBEDDING_BACKEND") or os.getenv("MEMORIA_EMBEDDING_BACKEND") or EMBEDDING_BACKEND or "auto").lower(),
+        os.getenv("ENGRAMVAULT_EMBEDDING_MODEL") or os.getenv("MEMORIA_EMBEDDING_MODEL") or EMBEDDING_MODEL or "default",
+        (os.getenv("ENGRAMVAULT_EMBEDDING_API_URL") or os.getenv("MEMORIA_EMBEDDING_API_URL") or "").rstrip("/"),
+        os.getenv("ENGRAMVAULT_EMBEDDING_API_KEY") or os.getenv("MEMORIA_EMBEDDING_API_KEY") or "",
+    )
+
+
+def get_shared_embedding_engine(embedder: Optional[EmbeddingEngine] = None) -> EmbeddingEngine:
+    """Returns the process-wide shared EmbeddingEngine to avoid loading duplicate ONNX models (#71)."""
+    if embedder is not None:
+        return embedder
+    global _SHARED_ENGINE, _SHARED_ENGINE_KEY
+    key = _current_default_engine_key()
+    with _SHARED_ENGINE_LOCK:
+        if _SHARED_ENGINE is None or _SHARED_ENGINE_KEY != key:
+            _SHARED_ENGINE = EmbeddingEngine(
+                backend_mode=key[0],
+                model_name=key[1],
+                api_url=key[2] or None,
+                api_key=key[3] or None,
+            )
+            _SHARED_ENGINE_KEY = key
+        return _SHARED_ENGINE
+
+
+def set_shared_embedding_engine(embedder: Optional[EmbeddingEngine]) -> None:
+    """Overrides or resets the shared EmbeddingEngine (primarily for app wiring and tests)."""
+    global _SHARED_ENGINE, _SHARED_ENGINE_KEY
+    with _SHARED_ENGINE_LOCK:
+        _SHARED_ENGINE = embedder
+        _SHARED_ENGINE_KEY = _current_default_engine_key() if embedder is not None else None
+
+
 def reindex_database_embeddings(
     db: Any, engine: Optional[EmbeddingEngine] = None, batch_size: int = 500, embed_batch_size: int = 32
 ) -> Dict[str, Any]:
     from engramvault.search.reindex import reindex_database_embeddings as run
 
-    return run(db, engine or EmbeddingEngine(), batch_size, embed_batch_size)
+    return run(db, engine or get_shared_embedding_engine(), batch_size, embed_batch_size)

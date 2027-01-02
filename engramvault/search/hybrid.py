@@ -4,7 +4,7 @@ import re
 import threading
 from typing import List, Dict, Any, Optional
 from engramvault.db.engine import Database
-from engramvault.search.embeddings import EmbeddingEngine, EMBEDDING_DIM
+from engramvault.search.embeddings import EmbeddingEngine, EMBEDDING_DIM, get_shared_embedding_engine
 from engramvault.config import RRF_K, BM25_WEIGHT, VEC_WEIGHT
 from engramvault.search.reindex import vector_search_allowed
 
@@ -33,7 +33,7 @@ def clean_fts_query(query: str) -> str:
 class HybridSearcher:
     def __init__(self, db: Database, embedder: Optional[EmbeddingEngine] = None):
         self.db = db
-        self.embedder = embedder or EmbeddingEngine()
+        self.embedder = embedder or get_shared_embedding_engine()
         self._cache_lock = threading.RLock()
         self._cached_space_id: Optional[str] = None
         self._retrieval_local = threading.local()

@@ -83,6 +83,21 @@ class KnowledgeRepository:
             "supersedes_id, notes, conflict_json, verification_status, verified_at, verified_by, embedding, embedding_space_id) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
         )
+        # Compute embedding outside SQLite BEGIN IMMEDIATE write lock (#71)
+        emb_blob = bytes(stmt.embedding) if stmt.embedding is not None else None
+        emb_space_id = stmt.embedding_space_id
+        space_obj = getattr(stmt.embedding, "space", None)
+        if emb_blob is None:
+            from engramvault.knowledge.embeddings import embed_knowledge_text, statement_embedding_text
+
+            auto_blob, auto_space = embed_knowledge_text(
+                statement_embedding_text(stmt.subject, stmt.predicate, stmt.object, stmt.notes)
+            )
+            if auto_blob is not None and auto_space:
+                emb_blob = bytes(auto_blob)
+                emb_space_id = auto_space
+                space_obj = getattr(auto_blob, "space", None)
+
         with self._get_connection() as conn:
             conn.execute("BEGIN IMMEDIATE")
             if deduplicate:
@@ -100,19 +115,6 @@ class KnowledgeRepository:
                 ).fetchone()
                 if ent_match and ent_match["id"] != stmt.entity_id:
                     obj_entity_id = ent_match["id"]
-            emb_blob = bytes(stmt.embedding) if stmt.embedding is not None else None
-            emb_space_id = stmt.embedding_space_id
-            space_obj = getattr(stmt.embedding, "space", None)
-            if emb_blob is None:
-                from engramvault.knowledge.embeddings import embed_knowledge_text, statement_embedding_text
-
-                auto_blob, auto_space = embed_knowledge_text(
-                    statement_embedding_text(stmt.subject, stmt.predicate, stmt.object, stmt.notes)
-                )
-                if auto_blob is not None and auto_space:
-                    emb_blob = bytes(auto_blob)
-                    emb_space_id = auto_space
-                    space_obj = getattr(auto_blob, "space", None)
             if emb_blob is not None and emb_space_id and space_obj is not None:
                 import json as _json
 
@@ -254,6 +256,21 @@ class KnowledgeRepository:
             "source_conversation_id, author, verification_status, verified_at, verified_by, embedding, embedding_space_id) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
         )
+        # Compute embedding outside SQLite BEGIN IMMEDIATE write lock (#71)
+        emb_blob = bytes(dec.embedding) if dec.embedding is not None else None
+        emb_space_id = dec.embedding_space_id
+        space_obj = getattr(dec.embedding, "space", None)
+        if emb_blob is None:
+            from engramvault.knowledge.embeddings import decision_embedding_text, embed_knowledge_text
+
+            auto_blob, auto_space = embed_knowledge_text(
+                decision_embedding_text(dec.topic, dec.decision_text)
+            )
+            if auto_blob is not None and auto_space:
+                emb_blob = bytes(auto_blob)
+                emb_space_id = auto_space
+                space_obj = getattr(auto_blob, "space", None)
+
         with self._get_connection() as conn:
             conn.execute("BEGIN IMMEDIATE")
             if deduplicate:
@@ -261,19 +278,6 @@ class KnowledgeRepository:
                     AND LOWER(topic)=LOWER(?) AND LOWER(decision_text)=LOWER(?) LIMIT 1""", (dec.status, dec.topic, dec.decision_text)).fetchone()
                 if existing:
                     return existing["id"]
-            emb_blob = bytes(dec.embedding) if dec.embedding is not None else None
-            emb_space_id = dec.embedding_space_id
-            space_obj = getattr(dec.embedding, "space", None)
-            if emb_blob is None:
-                from engramvault.knowledge.embeddings import decision_embedding_text, embed_knowledge_text
-
-                auto_blob, auto_space = embed_knowledge_text(
-                    decision_embedding_text(dec.topic, dec.decision_text)
-                )
-                if auto_blob is not None and auto_space:
-                    emb_blob = bytes(auto_blob)
-                    emb_space_id = auto_space
-                    space_obj = getattr(auto_blob, "space", None)
             if emb_blob is not None and emb_space_id and space_obj is not None:
                 import json as _json
 

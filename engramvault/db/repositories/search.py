@@ -65,8 +65,9 @@ class KnowledgeSearchRepository:
             if not decisions:
                 decisions = self._search_decisions_like(conn, tokens, limit, provider)
 
-            vec_statements = self._search_statements_vector(conn, query, limit, category, provider, include_historical)
-            vec_decisions = self._search_decisions_vector(conn, query, limit, provider)
+            q_vec, space_id = self._embed_query_once(query)
+            vec_statements = self._search_statements_vector(conn, q_vec, space_id, limit, category, provider, include_historical)
+            vec_decisions = self._search_decisions_vector(conn, q_vec, space_id, limit, provider)
 
             statements = self._fuse_rrf(statements, vec_statements, limit, boost_trusted_fact=True)
             decisions = self._fuse_rrf(decisions, vec_decisions, limit, boost_trusted_fact=False)
@@ -254,28 +255,44 @@ class KnowledgeSearchRepository:
         )
         return [by_id[rid] for rid in ordered_ids[:limit]]
 
+    @staticmethod
+    def _embed_query_once(query: str) -> tuple[Optional[List[float]], Optional[str]]:
+        """Embeds the query once (initializing dense space on cold start, #71)."""
+        clean_q = (query or "").strip()
+        if not clean_q:
+            return None, None
+        try:
+            from engramvault.knowledge.embeddings import get_knowledge_embedder
+
+            eng = get_knowledge_embedder()
+            q_vec = eng.embed_text(clean_q)
+            if not q_vec:
+                return None, None
+            space = getattr(q_vec, "space", None)
+            if space is None:
+                return None, None
+            if getattr(q_vec, "degraded", False) and eng.active_backend != "native":
+                return None, None
+            return q_vec, space.identity
+        except Exception as exc:
+            logger.debug("knowledge query embedding fallback: %s", exc)
+            return None, None
+
     def _search_statements_vector(
         self,
         conn: sqlite3.Connection,
-        query: str,
+        q_vec: Optional[List[float]],
+        space_id: Optional[str],
         limit: int,
         category: Optional[str],
         provider: Optional[str],
         include_historical: bool = False,
     ) -> List[Dict[str, Any]]:
-        clean_q = (query or "").strip()
-        if not clean_q:
+        if not q_vec or not space_id:
             return []
         try:
-            from engramvault.knowledge.embeddings import cosine_with_blob, get_knowledge_embedder
+            from engramvault.knowledge.embeddings import cosine_with_blob
 
-            eng = get_knowledge_embedder()
-            space = eng.current_space()
-            if space is None:
-                return []
-            q_vec = eng.embed_text(clean_q)
-            if not q_vec:
-                return []
             sql = """
                 SELECT s.*, e.name AS entity_name, e.category AS entity_category,
                        c.title AS conversation_title, c.provider AS conversation_provider
@@ -285,7 +302,7 @@ class KnowledgeSearchRepository:
                 WHERE s.embedding IS NOT NULL AND s.embedding_space_id = ?
                   AND s.verification_status <> 'REJECTED'
             """
-            params: List[Any] = [space.identity]
+            params: List[Any] = [space_id]
             if not include_historical:
                 sql += " AND s.is_current = 1"
             if category:
@@ -308,23 +325,16 @@ class KnowledgeSearchRepository:
     def _search_decisions_vector(
         self,
         conn: sqlite3.Connection,
-        query: str,
+        q_vec: Optional[List[float]],
+        space_id: Optional[str],
         limit: int,
         provider: Optional[str],
     ) -> List[Dict[str, Any]]:
-        clean_q = (query or "").strip()
-        if not clean_q:
+        if not q_vec or not space_id:
             return []
         try:
-            from engramvault.knowledge.embeddings import cosine_with_blob, get_knowledge_embedder
+            from engramvault.knowledge.embeddings import cosine_with_blob
 
-            eng = get_knowledge_embedder()
-            space = eng.current_space()
-            if space is None:
-                return []
-            q_vec = eng.embed_text(clean_q)
-            if not q_vec:
-                return []
             sql = """
                 SELECT d.*, c.title AS conversation_title, c.provider AS conversation_provider
                 FROM decisions d
@@ -332,7 +342,7 @@ class KnowledgeSearchRepository:
                 WHERE d.embedding IS NOT NULL AND d.embedding_space_id = ?
                   AND d.verification_status <> 'REJECTED'
             """
-            params: List[Any] = [space.identity]
+            params: List[Any] = [space_id]
             if provider:
                 sql += " AND LOWER(c.provider) = LOWER(?)"
                 params.append(provider)

@@ -5,7 +5,7 @@ from typing import Any, Dict, Optional
 from engramvault.adapters.registry import detect_provider, parse_source
 from engramvault.db.engine import Database
 from engramvault.knowledge.extractor import KnowledgeExtractor
-from engramvault.search.embeddings import EmbeddingEngine
+from engramvault.search.embeddings import EmbeddingEngine, get_shared_embedding_engine
 from engramvault.seed.seed_data import chunk_text
 
 
@@ -46,7 +46,7 @@ def ingest_source(
     if not conversations and p.is_file() and p.stat().st_size > 0:
         raise ValueError(f"Nessuna conversazione valida trovata in '{p.name}'. Formato non riconosciuto o corrotto.")
 
-    embedder = embedder or EmbeddingEngine()
+    embedder = embedder or get_shared_embedding_engine()
     use_heuristics = True
     if extractor is None:
         if _has_explicit_llm_configured(db):

@@ -5,10 +5,9 @@ from typing import Any, Dict, List, Optional
 
 from engramvault.config import DEDUP_THRESHOLD
 from engramvault.knowledge.embeddings import blob_to_vector
-from engramvault.search.embeddings import EmbeddingEngine
+from engramvault.search.embeddings import EmbeddingEngine, get_shared_embedding_engine
 
 _DIGIT_TOKEN_RE = re.compile(r"\b(?=[a-z0-9._-]*\d)[a-z0-9._-]+\b")
-_SHARED_EMBEDDER: Optional[EmbeddingEngine] = None
 _STOPWORDS = {
     "il", "lo", "la", "i", "gli", "le", "un", "uno", "una", "di", "a", "da", "in",
     "con", "su", "per", "tra", "fra", "che", "non", "del", "della", "dei", "delle",
@@ -17,12 +16,7 @@ _STOPWORDS = {
 
 
 def _get_embedder(embedder: Optional[EmbeddingEngine] = None) -> EmbeddingEngine:
-    global _SHARED_EMBEDDER
-    if embedder is not None:
-        return embedder
-    if _SHARED_EMBEDDER is None:
-        _SHARED_EMBEDDER = EmbeddingEngine()
-    return _SHARED_EMBEDDER
+    return get_shared_embedding_engine(embedder)
 
 
 def _extract_digit_tokens(text: str) -> set[str]:
@@ -62,6 +56,7 @@ def _retrieve_statement_candidates(
     search_text: str,
     statement_type: str,
     max_candidates: int = 25,
+    embedder: Optional[EmbeddingEngine] = None,
 ) -> List[Dict[str, Any]]:
     """
     Retrieves up to `max_candidates` candidate statements across the entire DB using:
@@ -107,13 +102,13 @@ def _retrieve_statement_candidates(
             except Exception:
                 pass
 
-        # 3. Stored vector candidates (catches cross-lingual / synonym duplicates with zero lexical overlap, #64)
+        # 3. Stored vector candidates (catches cross-lingual / synonym duplicates with zero lexical overlap, #64/#71)
         if len(candidates_by_id) < max_candidates:
             try:
-                eng = _get_embedder()
-                space = eng.current_space()
-                if space is not None:
-                    q_vec = eng.embed_text(search_text)
+                eng = _get_embedder(embedder)
+                q_vec = eng.embed_text(search_text)
+                space = getattr(q_vec, "space", None)
+                if space is not None and not (getattr(q_vec, "degraded", False) and eng.active_backend != "native"):
                     vec_rows = conn.execute(
                         """
                         SELECT * FROM statements
@@ -158,6 +153,7 @@ def _retrieve_decision_candidates(
     search_text: str,
     clean_status: str,
     max_candidates: int = 25,
+    embedder: Optional[EmbeddingEngine] = None,
 ) -> List[Dict[str, Any]]:
     """Retrieves up to `max_candidates` decisions using indexed topic lookup + `decisions_fts`."""
     candidates_by_id: Dict[str, Dict[str, Any]] = {}
@@ -197,13 +193,13 @@ def _retrieve_decision_candidates(
             except Exception:
                 pass
 
-        # 3. Stored vector candidates (catches cross-lingual / synonym duplicates with zero lexical overlap, #64)
+        # 3. Stored vector candidates (catches cross-lingual / synonym duplicates with zero lexical overlap, #64/#71)
         if len(candidates_by_id) < max_candidates:
             try:
-                eng = _get_embedder()
-                space = eng.current_space()
-                if space is not None:
-                    q_vec = eng.embed_text(search_text)
+                eng = _get_embedder(embedder)
+                q_vec = eng.embed_text(search_text)
+                space = getattr(q_vec, "space", None)
+                if space is not None and not (getattr(q_vec, "degraded", False) and eng.active_backend != "native"):
                     vec_rows = conn.execute(
                         """
                         SELECT * FROM decisions
@@ -273,6 +269,7 @@ def find_duplicate_statement(
         search_text=f"{clean_subj} {clean_obj}",
         statement_type=statement_type,
         max_candidates=25,
+        embedder=embedder,
     )
 
     # Stage 1: Exact match check (0 embedding calls)
@@ -293,6 +290,7 @@ def find_duplicate_statement(
     # Stage 2: Semantic cosine similarity on top pre-filtered candidates (<= 25)
     eng = _get_embedder(embedder)
     incoming_vec = eng.embed_text(incoming_text)
+    active_space_id = getattr(getattr(incoming_vec, "space", None), "identity", None)
     incoming_obj_vec: Optional[List[float]] = None
 
     best_score = -1.0
@@ -311,7 +309,15 @@ def find_duplicate_statement(
                 incoming_obj_vec = eng.embed_text(clean_obj)
             score = EmbeddingEngine.cosine_similarity(incoming_obj_vec, eng.embed_text(r_obj))
         else:
-            score = EmbeddingEngine.cosine_similarity(incoming_vec, eng.embed_text(cand_text))
+            stored_vec = None
+            if (
+                active_space_id
+                and row.get("embedding") is not None
+                and row.get("embedding_space_id") == active_space_id
+            ):
+                stored_vec = blob_to_vector(row["embedding"])
+            cand_vec = stored_vec if stored_vec is not None else eng.embed_text(cand_text)
+            score = EmbeddingEngine.cosine_similarity(incoming_vec, cand_vec)
 
         if score > best_score:
             best_score = score
@@ -356,6 +362,7 @@ def find_duplicate_decision(
         search_text=f"{clean_topic} {clean_text}",
         clean_status=clean_status,
         max_candidates=25,
+        embedder=embedder,
     )
 
     for row in candidates:
@@ -374,6 +381,7 @@ def find_duplicate_decision(
     incoming_text = f"{clean_topic} {clean_text}"
     eng = _get_embedder(embedder)
     incoming_vec = eng.embed_text(incoming_text)
+    active_space_id = getattr(getattr(incoming_vec, "space", None), "identity", None)
 
     best_score = -1.0
     best_record: Optional[Dict[str, Any]] = None
@@ -382,7 +390,14 @@ def find_duplicate_decision(
         cand_text = f"{cand.get('topic', '')} {cand.get('decision_text', '')}".strip()
         if not cand_text or _has_conflicting_identifiers(incoming_text, cand_text):
             continue
-        cand_vec = eng.embed_text(cand_text)
+        stored_vec = None
+        if (
+            active_space_id
+            and cand.get("embedding") is not None
+            and cand.get("embedding_space_id") == active_space_id
+        ):
+            stored_vec = blob_to_vector(cand["embedding"])
+        cand_vec = stored_vec if stored_vec is not None else eng.embed_text(cand_text)
         score = EmbeddingEngine.cosine_similarity(incoming_vec, cand_vec)
         if score > best_score:
             best_score = score
