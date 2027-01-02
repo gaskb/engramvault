@@ -30,7 +30,7 @@
             </div>
         </div>
 
-        <form id="login-form" onsubmit="handleLogin(event)" class="space-y-4">
+        <form id="login-form" class="space-y-4">
             {% if bootstrap_required %}
             <p class="text-sm text-slate-300">{{ i18n.get('bootstrap_help', 'Enter the one-time setup credential from the owner-only vault.db.bootstrap file on the vault host. Set a Web password and choose agent access.') }}</p>
             <label for="bootstrap-token" class="block text-xs font-medium text-slate-300">{{ i18n.get('bootstrap_token', 'One-time setup credential') }}</label>
@@ -66,33 +66,6 @@
         </div>
     </div>
 
-    <script>
-        async function handleLogin(e) {
-            e.preventDefault();
-            const password = document.getElementById('login-password').value;
-            const errBox = document.getElementById('login-error');
-            errBox.classList.add('hidden');
-            try {
-                const bootstrap = document.getElementById('bootstrap-token');
-                const headers = { 'Content-Type': 'application/json' };
-                const payload = { password };
-                if (bootstrap) {
-                    headers.Authorization = 'Bearer ' + bootstrap.value.trim();
-                    payload.agent_policy = document.getElementById('bootstrap-agent-policy').value;
-                }
-                const res = await fetch(bootstrap ? '/api/auth/bootstrap' : '/api/auth/login', {
-                    method: 'POST', headers, body: JSON.stringify(payload)
-                });
-                if (res.ok) {
-                    window.location.href = '/';
-                } else {
-                    errBox.classList.remove('hidden');
-                }
-            } catch (err) {
-                errBox.innerText = 'Network error: ' + err;
-                errBox.classList.remove('hidden');
-            }
-        }
-    </script>
+    <script defer src="/static/js/login.js?v={{ app_version }}"></script>
 </body>
 </html>

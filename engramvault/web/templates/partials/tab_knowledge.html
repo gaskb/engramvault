@@ -7,32 +7,32 @@
                     </h2>
                     <p class="text-xs text-slate-400" data-i18n="knowledge_subtitle">{{ i18n.get('knowledge_subtitle', 'Click on [FACT / CLAIM] or [CURRENT / PAST] badges to validate and curate your memory.') }}</p>
                     <div class="flex flex-wrap items-center gap-1.5 mt-2">
-                        <button id="btn-view-entities" onclick="switchKnowledgeView('entities')" class="px-3 py-1.5 sm:py-1 rounded-lg text-xs font-semibold bg-emerald-600/30 text-emerald-400 border border-emerald-500/30 transition flex items-center gap-1.5">
+                        <button type="button" id="btn-view-entities" data-click="switchKnowledgeView" data-arg="entities" class="px-3 py-1.5 sm:py-1 rounded-lg text-xs font-semibold bg-emerald-600/30 text-emerald-400 border border-emerald-500/30 transition flex items-center gap-1.5">
                             <svg class="w-3.5 h-3.5 shrink-0"><use href="#icon-package"></use></svg> <span data-i18n="tab_entities_sub">{{ i18n.get('tab_entities_sub', 'Entities & Facts') }}</span>
                         </button>
-                        <button id="btn-view-relations" onclick="switchKnowledgeView('relations')" class="px-3 py-1.5 sm:py-1 rounded-lg text-xs font-semibold bg-slate-800 text-slate-400 border border-transparent hover:text-white transition flex items-center gap-1.5">
+                        <button type="button" id="btn-view-relations" data-click="switchKnowledgeView" data-arg="relations" class="px-3 py-1.5 sm:py-1 rounded-lg text-xs font-semibold bg-slate-800 text-slate-400 border border-transparent hover:text-white transition flex items-center gap-1.5">
                             <svg class="w-3.5 h-3.5 shrink-0"><use href="#icon-network"></use></svg> <span data-i18n="tab_relations_sub">{{ i18n.get('tab_relations_sub', 'Knowledge Graph Relations') }}</span>
                         </button>
-                        <button id="btn-view-review" onclick="switchKnowledgeView('review')" class="px-3 py-1.5 sm:py-1 rounded-lg text-xs font-semibold bg-slate-800 text-slate-400 border border-transparent hover:text-white transition flex items-center gap-1.5">
+                        <button type="button" id="btn-view-review" data-click="switchKnowledgeView" data-arg="review" class="px-3 py-1.5 sm:py-1 rounded-lg text-xs font-semibold bg-slate-800 text-slate-400 border border-transparent hover:text-white transition flex items-center gap-1.5">
                             <span data-i18n="review_title">{{ i18n.get('review_title', 'Review Queue') }}</span>
                             <span id="review-queue-badge" class="hidden px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30">0</span>
                         </button>
-                        <button id="btn-view-blocks" onclick="switchKnowledgeView('blocks')" class="px-3 py-1.5 sm:py-1 rounded-lg text-xs font-semibold bg-slate-800 text-slate-400 border border-transparent hover:text-white transition flex items-center gap-1.5">
+                        <button type="button" id="btn-view-blocks" data-click="switchKnowledgeView" data-arg="blocks" class="px-3 py-1.5 sm:py-1 rounded-lg text-xs font-semibold bg-slate-800 text-slate-400 border border-transparent hover:text-white transition flex items-center gap-1.5">
                             <span data-i18n="tab_blocks_sub">{{ i18n.get('tab_blocks_sub', 'Core Memory') }}</span>
                         </button>
                     </div>
                 </div>
                 <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-                    <button id="btn-add-fact" onclick="openNewStatementModal()" class="bg-emerald-600 hover:bg-emerald-500 text-white px-3 py-2 sm:py-1.5 rounded-lg text-xs font-medium transition flex items-center justify-center gap-1">
+                    <button type="button" id="btn-add-fact" data-click="openNewStatementModal" class="bg-emerald-600 hover:bg-emerald-500 text-white px-3 py-2 sm:py-1.5 rounded-lg text-xs font-medium transition flex items-center justify-center gap-1">
                         <span data-i18n="btn_add_fact">{{ i18n.get('btn_add_fact', '+ New Fact') }}</span>
                     </button>
-                    <button id="btn-add-relation" onclick="openNewRelationModal()" class="hidden bg-indigo-600 hover:bg-indigo-500 text-white px-3 py-2 sm:py-1.5 rounded-lg text-xs font-medium transition flex items-center justify-center gap-1">
+                    <button type="button" id="btn-add-relation" data-click="openNewRelationModal" class="hidden bg-indigo-600 hover:bg-indigo-500 text-white px-3 py-2 sm:py-1.5 rounded-lg text-xs font-medium transition flex items-center justify-center gap-1">
                         <span data-i18n="btn_add_relation">{{ i18n.get('btn_add_relation', '+ New Relation') }}</span>
                     </button>
-                    <button id="btn-add-block" onclick="openMemoryBlockModal()" class="hidden bg-teal-600 hover:bg-teal-500 text-white px-3 py-2 sm:py-1.5 rounded-lg text-xs font-medium transition flex items-center justify-center gap-1">
+                    <button type="button" id="btn-add-block" data-click="openMemoryBlockModal" class="hidden bg-teal-600 hover:bg-teal-500 text-white px-3 py-2 sm:py-1.5 rounded-lg text-xs font-medium transition flex items-center justify-center gap-1">
                         <span data-i18n="btn_add_block">{{ i18n.get('btn_add_block', '+ New Block') }}</span>
                     </button>
-                    <select id="entity-cat-filter" onchange="loadEntities()" class="flex-1 sm:flex-none bg-[#10141d] border border-cardborder rounded-lg px-3 py-2 sm:py-1.5 text-xs text-white">
+                    <select id="entity-cat-filter" data-change="loadEntities" class="flex-1 sm:flex-none bg-[#10141d] border border-cardborder rounded-lg px-3 py-2 sm:py-1.5 text-xs text-white">
                         <option value="" data-i18n="cat_all">{{ i18n.get('cat_all', 'All categories') }}</option>
                         <option value="project" data-i18n="cat_project">{{ i18n.get('cat_project', 'Projects') }}</option>
                         <option value="software" data-i18n="cat_software">{{ i18n.get('cat_software', 'Software & Code') }}</option>
@@ -60,19 +60,19 @@
                 </div>
                 <div class="flex flex-col sm:flex-row sm:items-center gap-2 w-full sm:w-auto">
                     <div class="relative w-full sm:w-64">
-                        <input type="text" id="decisions-search-input" oninput="debounceDecisionsSearch()"
+                        <input type="text" id="decisions-search-input" data-input="debounceDecisionsSearch"
                                placeholder="{{ i18n.get('decisions_search_placeholder', 'Search topic or text...') }}"
                                class="w-full bg-[#10141d] border border-cardborder rounded-xl pl-3 pr-7 py-2 sm:py-1.5 text-xs text-white focus:outline-none focus:ring-1 focus:ring-amber-500">
-                        <button type="button" id="decisions-search-clear" onclick="clearDecisionsSearch()" class="hidden absolute right-2.5 top-2.5 sm:top-2 text-slate-500 hover:text-slate-300"><svg class="w-3 h-3"><use href="#icon-x"></use></svg></button>
+                        <button type="button" id="decisions-search-clear" data-click="clearDecisionsSearch" class="hidden absolute right-2.5 top-2.5 sm:top-2 text-slate-500 hover:text-slate-300"><svg class="w-3 h-3"><use href="#icon-x"></use></svg></button>
                     </div>
                     <div class="flex items-center gap-2 w-full sm:w-auto">
-                        <select id="decisions-status-filter" onchange="loadDecisions(true)" class="flex-1 sm:flex-none bg-[#10141d] border border-cardborder rounded-xl px-3 py-2 sm:py-1.5 text-xs text-white">
+                        <select id="decisions-status-filter" data-change="loadDecisions" data-arg="true" class="flex-1 sm:flex-none bg-[#10141d] border border-cardborder rounded-xl px-3 py-2 sm:py-1.5 text-xs text-white">
                             <option value="" data-i18n="status_all">{{ i18n.get('status_all', 'All statuses') }}</option>
                             <option value="ADOPTED">ADOPTED</option>
                             <option value="EVALUATING">EVALUATING</option>
                             <option value="ABANDONED">ABANDONED</option>
                         </select>
-                        <button onclick="openNewDecisionModal()" class="bg-amber-600 hover:bg-amber-500 text-white px-3 py-2 sm:py-1.5 rounded-lg text-xs font-medium transition flex items-center gap-1 shrink-0">
+                        <button type="button" data-click="openNewDecisionModal" class="bg-amber-600 hover:bg-amber-500 text-white px-3 py-2 sm:py-1.5 rounded-lg text-xs font-medium transition flex items-center gap-1 shrink-0">
                             <span data-i18n="btn_add_decision">{{ i18n.get('btn_add_decision', '+ New Decision') }}</span>
                         </button>
                     </div>
@@ -88,7 +88,7 @@
                     </h3>
                     <div id="decisions-list" class="space-y-3"></div>
                     <div id="decisions-load-more-container" class="pt-2 text-center hidden">
-                        <button type="button" id="decisions-load-more-btn" onclick="loadMoreDecisions()" class="w-full py-2 rounded-xl bg-card border border-cardborder text-xs text-slate-300 hover:text-white hover:border-amber-500/50 transition">
+                        <button type="button" id="decisions-load-more-btn" data-click="loadMoreDecisions" class="w-full py-2 rounded-xl bg-card border border-cardborder text-xs text-slate-300 hover:text-white hover:border-amber-500/50 transition">
                             <span data-i18n="load_more_decisions">{{ i18n.get('load_more_decisions', 'Load more decisions...') }}</span>
                         </button>
                     </div>
@@ -114,12 +114,12 @@
                 </div>
                 <div class="flex flex-col sm:flex-row sm:items-center gap-2 w-full sm:w-auto">
                     <div class="relative w-full sm:w-72">
-                        <input type="text" id="vault-search-input" oninput="debounceVaultSearch()"
+                        <input type="text" id="vault-search-input" data-input="debounceVaultSearch"
                                placeholder="{{ i18n.get('vault_search_placeholder', 'Search title or message content...') }}"
                                class="w-full bg-[#10141d] border border-cardborder rounded-xl pl-3 pr-7 py-2 sm:py-1.5 text-xs text-white focus:outline-none focus:ring-1 focus:ring-emerald-500">
-                        <button type="button" id="vault-search-clear" onclick="clearVaultSearch()" class="hidden absolute right-2.5 top-2.5 sm:top-2 text-slate-500 hover:text-slate-300"><svg class="w-3 h-3"><use href="#icon-x"></use></svg></button>
+                        <button type="button" id="vault-search-clear" data-click="clearVaultSearch" class="hidden absolute right-2.5 top-2.5 sm:top-2 text-slate-500 hover:text-slate-300"><svg class="w-3 h-3"><use href="#icon-x"></use></svg></button>
                     </div>
-                    <select id="vault-provider-filter" onchange="loadVault(true)" class="w-full sm:w-auto bg-[#10141d] border border-cardborder rounded-xl px-3 py-2 sm:py-1.5 text-xs text-white">
+                    <select id="vault-provider-filter" data-change="loadVault" data-arg="true" class="w-full sm:w-auto bg-[#10141d] border border-cardborder rounded-xl px-3 py-2 sm:py-1.5 text-xs text-white">
                         <option value="" data-i18n="vault_all_providers">{{ i18n.get('vault_all_providers', 'All providers') }}</option>
                         <option value="antigravity">Antigravity</option>
                         <option value="chatgpt">ChatGPT</option>
@@ -136,7 +136,7 @@
                 <div class="lg:col-span-5 flex flex-col max-h-[45vh] lg:max-h-[73vh]">
                     <div id="vault-list" class="space-y-2 overflow-y-auto pr-1 flex-1"></div>
                     <div id="vault-load-more-container" class="pt-2 text-center hidden">
-                        <button type="button" id="vault-load-more-btn" onclick="loadMoreVault()" class="w-full py-2 rounded-xl bg-card border border-cardborder text-xs text-slate-300 hover:text-white hover:border-emerald-500/50 transition">
+                        <button type="button" id="vault-load-more-btn" data-click="loadMoreVault" class="w-full py-2 rounded-xl bg-card border border-cardborder text-xs text-slate-300 hover:text-white hover:border-emerald-500/50 transition">
                             <span data-i18n="vault_load_more">{{ i18n.get('vault_load_more', 'Load more conversations...') }}</span>
                         </button>
                     </div>
@@ -150,10 +150,10 @@
                             <p id="vault-detail-meta" class="text-[11px] text-slate-400 font-mono mt-0.5">—</p>
                         </div>
                         <div class="flex items-center gap-2">
-                            <button type="button" id="vault-delete-btn" onclick="deleteCurrentVaultConversation()" class="hidden px-2.5 py-1 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-400 hover:bg-rose-500/20 whitespace-nowrap transition flex items-center gap-1.5" title="{{ i18n.get('vault_delete_conv', 'Delete conversation') }}">
+                            <button type="button" id="vault-delete-btn" data-click="deleteCurrentVaultConversation" class="hidden px-2.5 py-1 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-400 hover:bg-rose-500/20 whitespace-nowrap transition flex items-center gap-1.5" title="{{ i18n.get('vault_delete_conv', 'Delete conversation') }}">
                                 <svg class="w-3.5 h-3.5"><use href="#icon-trash"></use></svg> <span data-i18n="vault_delete_conv">{{ i18n.get('vault_delete_conv', 'Delete conversation') }}</span>
                             </button>
-                            <button type="button" id="vault-expand-modal-btn" onclick="if(window.activeVaultConvId) openModal(window.activeVaultConvId)" class="px-2.5 py-1 rounded-lg bg-[#10141d] border border-cardborder text-xs text-slate-300 hover:text-white whitespace-nowrap">
+                            <button type="button" id="vault-expand-modal-btn" data-click="expandActiveVaultModal" class="px-2.5 py-1 rounded-lg bg-[#10141d] border border-cardborder text-xs text-slate-300 hover:text-white whitespace-nowrap">
                                 ⤢ Modal
                             </button>
                         </div>

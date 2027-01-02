@@ -13,6 +13,7 @@ from engramvault.config import API_VERSION, APP_VERSION, MCP_PROTOCOL_VERSION, D
 from engramvault.i18n import get_locale_bundle
 from engramvault.security.auth import COOKIE_NAME, SecurityManager
 from engramvault.security.credentials import ADMIN
+from engramvault.security.rate_limit import AuthRateLimiter
 from engramvault.themes import ThemeManager
 
 
@@ -87,15 +88,25 @@ def require_admin(request: Request) -> None:
         raise HTTPException(status_code=403, detail="Administrative scope required")
 
 
+def _client_ip(request: Request) -> str:
+    return request.client.host if request.client and request.client.host else "unknown"
+
+
+def _resolve_rate_limiter(request: Request, default_limiter: AuthRateLimiter) -> AuthRateLimiter:
+    return getattr(request.app.state, "auth_rate_limiter", default_limiter)
+
+
 def build_security_router(
     security_mgr: SecurityManager,
     theme_mgr: ThemeManager,
     templates: Jinja2Templates,
+    rate_limiter: Optional[AuthRateLimiter] = None,
 ) -> APIRouter:
     router = APIRouter()
+    limiter = rate_limiter or AuthRateLimiter()
 
     @router.get("/login", response_class=HTMLResponse)
-    async def login_page(request: Request, lang: str = DEFAULT_LANG):
+    def login_page(request: Request, lang: str = DEFAULT_LANG):
         return templates.TemplateResponse(
             request=request,
             name="login.html",
@@ -110,19 +121,41 @@ def build_security_router(
 
     @router.post("/api/auth/bootstrap")
     def bootstrap(payload: BootstrapRequest, request: Request):
+        client_ip = _client_ip(request)
+        active_limiter = _resolve_rate_limiter(request, limiter)
+        retry_after = active_limiter.check("bootstrap", client_ip)
+        if retry_after is not None:
+            return JSONResponse(
+                status_code=429,
+                content={"detail": "Too many failed bootstrap attempts. Please try again later."},
+                headers={"Retry-After": str(retry_after)},
+            )
         token = security_mgr._extract_bearer_or_header_token(request)
         if not security_mgr.complete_bootstrap(token, payload.password, payload.agent_policy == "protected"):
+            active_limiter.record_failure("bootstrap", client_ip)
             raise HTTPException(status_code=401, detail="Invalid or already-used bootstrap credential")
+        active_limiter.record_success("bootstrap", client_ip)
         response = JSONResponse({"status": "success"})
         response.set_cookie(COOKIE_NAME, security_mgr.create_session_cookie_value(), httponly=True, samesite="lax", secure=request.url.scheme == "https", max_age=86400 * 30)
         return response
 
     @router.post("/api/auth/login")
     def auth_login(payload: AuthLoginRequest, request: Request):
+        client_ip = _client_ip(request)
+        active_limiter = _resolve_rate_limiter(request, limiter)
+        retry_after = active_limiter.check("login", client_ip)
+        if retry_after is not None:
+            return JSONResponse(
+                status_code=429,
+                content={"detail": "Too many failed login attempts. Please try again later."},
+                headers={"Retry-After": str(retry_after)},
+            )
         password = str(payload.password or "")
         cookie_val = security_mgr.login_cookie(password)
         if not cookie_val:
+            active_limiter.record_failure("login", client_ip)
             raise HTTPException(status_code=401, detail="Invalid password")
+        active_limiter.record_success("login", client_ip)
         resp = JSONResponse({"status": "success"})
         resp.set_cookie(
             key=COOKIE_NAME,
@@ -197,18 +230,18 @@ def build_security_router(
     # --- Multi-Theme Engine Endpoints (Issue #20) ---
 
     @router.get("/api/themes")
-    async def list_themes():
+    def list_themes():
         return theme_mgr.get_active_theme_info()
 
     @router.post("/api/themes/active", dependencies=[Depends(require_mutation_auth)])
-    async def set_active_theme(payload: SetActiveThemeRequest):
+    def set_active_theme(payload: SetActiveThemeRequest):
         return theme_mgr.set_active_theme(
             palette_id=payload.palette,
             mode=payload.mode,
         )
 
     @router.post("/api/themes", dependencies=[Depends(require_mutation_auth)])
-    async def save_custom_theme(payload: CustomThemeRequest):
+    def save_custom_theme(payload: CustomThemeRequest):
         try:
             return theme_mgr.save_custom_theme(
                 name=payload.name,
@@ -224,11 +257,11 @@ def build_security_router(
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     @router.delete("/api/themes/{theme_id}", dependencies=[Depends(require_mutation_auth)])
-    async def delete_custom_theme(theme_id: str):
+    def delete_custom_theme(theme_id: str):
         return theme_mgr.delete_custom_theme(theme_id)
 
     @router.get("/api/onboarding/mcp-config", dependencies=[Depends(require_admin)])
-    async def get_onboarding_mcp_config(request: Request):
+    def get_onboarding_mcp_config(request: Request):
         base_url = str(request.base_url).rstrip("/")
         sec = security_mgr.get_status()
         mcp_url = f"{base_url}/mcp"

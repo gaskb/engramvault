@@ -1,7 +1,7 @@
             <section id="tab-ask" class="tab-content space-y-6">
                 <!-- 4 Sleek KPI Cards (Mockup 2) -->
                 <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-                    <div onclick="switchTab('vault')" class="glass-panel p-3.5 sm:p-4 rounded-2xl flex items-center justify-between gap-2 cursor-pointer hover:border-emerald-500/40 transition group min-w-0">
+                    <div data-click="switchTab" data-arg="vault" class="glass-panel p-3.5 sm:p-4 rounded-2xl flex items-center justify-between gap-2 cursor-pointer hover:border-emerald-500/40 transition group min-w-0">
                         <div class="min-w-0">
                             <div id="stat-convs" class="text-xl sm:text-2xl font-extrabold text-white tracking-tight">{{ stats.conversations or 0 }}</div>
                             <div class="text-xs text-slate-400 font-medium mt-0.5 truncate" data-i18n="banner_chats">{{ i18n.get('banner_chats', 'Chats') }}</div>
@@ -11,7 +11,7 @@
                         </div>
                     </div>
 
-                    <div onclick="switchTab('knowledge')" class="glass-panel p-3.5 sm:p-4 rounded-2xl flex items-center justify-between gap-2 cursor-pointer hover:border-emerald-500/40 transition group min-w-0">
+                    <div data-click="switchTab" data-arg="knowledge" class="glass-panel p-3.5 sm:p-4 rounded-2xl flex items-center justify-between gap-2 cursor-pointer hover:border-emerald-500/40 transition group min-w-0">
                         <div class="min-w-0">
                             <div id="stat-facts" class="text-xl sm:text-2xl font-extrabold text-white tracking-tight">{{ stats.verified_facts if stats.verified_facts is defined else (stats.facts or 0) }}</div>
                             <div class="text-xs text-slate-400 font-medium mt-0.5 truncate" data-i18n="banner_facts">{{ i18n.get('banner_facts', 'Verified Facts') }}</div>
@@ -21,7 +21,7 @@
                         </div>
                     </div>
 
-                    <div onclick="switchTab('decisions')" class="glass-panel p-3.5 sm:p-4 rounded-2xl flex items-center justify-between gap-2 cursor-pointer hover:border-emerald-500/40 transition group min-w-0">
+                    <div data-click="switchTab" data-arg="decisions" class="glass-panel p-3.5 sm:p-4 rounded-2xl flex items-center justify-between gap-2 cursor-pointer hover:border-emerald-500/40 transition group min-w-0">
                         <div class="min-w-0">
                             <div id="stat-decisions" class="text-xl sm:text-2xl font-extrabold text-white tracking-tight">{{ stats.decisions or 0 }}</div>
                             <div class="text-xs text-slate-400 font-medium mt-0.5 truncate" data-i18n="banner_decisions">{{ i18n.get('banner_decisions', 'Decisions') }}</div>
@@ -31,7 +31,7 @@
                         </div>
                     </div>
 
-                    <div onclick="switchTab('settings')" class="glass-panel p-3.5 sm:p-4 rounded-2xl flex items-center justify-between gap-2 cursor-pointer hover:border-emerald-500/40 transition group min-w-0" title="Click to configure Active LLM & Embeddings">
+                    <div data-click="switchTab" data-arg="settings" class="glass-panel p-3.5 sm:p-4 rounded-2xl flex items-center justify-between gap-2 cursor-pointer hover:border-emerald-500/40 transition group min-w-0" title="Click to configure Active LLM & Embeddings">
                         <div class="min-w-0">
                             <div id="stat-chunks" class="text-xl sm:text-2xl font-extrabold text-white tracking-tight">{{ stats.chunks or 0 }}</div>
                             <div class="text-[11px] text-slate-400 font-mono truncate mt-0.5">
@@ -54,16 +54,16 @@
                             </div>
                             <p id="share-target-preview" class="text-slate-300 font-mono text-[11px] truncate bg-[#0c0f17] p-2 rounded-lg border border-cardborder"></p>
                         </div>
-                        <button type="button" onclick="dismissShareBanner()" class="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800 transition" title="Chiudi"><svg class="w-3.5 h-3.5"><use href="#icon-x"></use></svg></button>
+                        <button type="button" data-click="dismissShareBanner" class="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800 transition" title="Chiudi"><svg class="w-3.5 h-3.5"><use href="#icon-x"></use></svg></button>
                     </div>
                     <div class="flex flex-wrap items-center gap-2 pt-3">
-                        <button type="button" onclick="submitQuery()" class="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs transition flex items-center gap-1.5 shadow">
+                        <button type="button" data-click="submitQuery" class="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs transition flex items-center gap-1.5 shadow">
                             <svg class="w-3.5 h-3.5"><use href="#icon-search"></use></svg> <span>Cerca nel Vault</span>
                         </button>
-                        <button type="button" onclick="saveShareAsFact()" class="px-3.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-cardborder text-slate-200 text-xs transition flex items-center gap-1.5">
+                        <button type="button" data-click="saveShareAsFact" class="px-3.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-cardborder text-slate-200 text-xs transition flex items-center gap-1.5">
                             <svg class="w-3.5 h-3.5"><use href="#icon-sparkles"></use></svg> <span>Salva come Fact</span>
                         </button>
-                        <button type="button" onclick="saveShareAsDecision()" class="px-3.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-cardborder text-slate-200 text-xs transition flex items-center gap-1.5">
+                        <button type="button" data-click="saveShareAsDecision" class="px-3.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-cardborder text-slate-200 text-xs transition flex items-center gap-1.5">
                             <svg class="w-3.5 h-3.5"><use href="#icon-scale"></use></svg> <span>Salva come Decision</span>
                         </button>
                     </div>
@@ -78,11 +78,11 @@
                         </div>
                         <div class="flex flex-col sm:flex-row gap-2">
                             <input id="query-input" type="text"
-                                   onkeydown="if(event.key === 'Enter') { event.preventDefault(); submitQuery(); }"
+                                   data-enter="submitQuery"
                                    data-i18n-placeholder="ask_placeholder"
                                    placeholder="{{ i18n.get('ask_placeholder', 'Ask your memory or search facts, hardware, and past decisions...') }}"
                                    class="flex-1 min-w-0 bg-[#10141d] border border-cardborder rounded-xl px-4 py-3 sm:py-3.5 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-500 text-sm">
-                            <button onclick="submitQuery()" id="btn-submit-query"
+                            <button type="button" data-click="submitQuery" id="btn-submit-query"
                                     class="w-full sm:w-auto min-h-[44px] justify-center bg-emerald-600 hover:bg-emerald-500 text-white px-6 py-3 sm:py-3.5 rounded-xl font-semibold text-sm transition flex items-center gap-2 shadow-lg shrink-0">
                                 <span data-i18n="btn_ask">{{ i18n.get('btn_ask', 'Search') }}</span>
                             </button>
@@ -94,7 +94,7 @@
                             <span class="text-slate-400" data-i18n="mode_label">{{ i18n.get('mode_label', 'Mode:') }}</span>
 
                             <div class="mode-tip-wrap">
-                                <button onclick="setQueryMode('auto')" id="mode-auto" aria-describedby="tip-mode-auto" data-i18n="mode_auto" class="mode-btn px-2.5 py-1 rounded-md bg-emerald-500/20 text-emerald-400 border border-emerald-500/40">{{ i18n.get('mode_auto', 'Auto (Recommended)') }}</button>
+                                <button type="button" data-click="setQueryMode" data-arg="auto" id="mode-auto" aria-describedby="tip-mode-auto" data-i18n="mode_auto" class="mode-btn px-2.5 py-1 rounded-md bg-emerald-500/20 text-emerald-400 border border-emerald-500/40">{{ i18n.get('mode_auto', 'Auto (Recommended)') }}</button>
                                 <div id="tip-mode-auto" role="tooltip" class="mode-tip-popover">
                                     <div class="font-semibold text-emerald-300 mb-1" data-i18n="mode_auto">{{ i18n.get('mode_auto', 'Auto (Recommended)') }}</div>
                                     <p class="text-slate-300 leading-snug" data-i18n="mode_auto_tip_desc">{{ i18n.get('mode_auto_tip_desc', 'Automatically picks the best engine based on your question.') }}</p>
@@ -103,7 +103,7 @@
                             </div>
 
                             <div class="mode-tip-wrap">
-                                <button onclick="setQueryMode('synthetic')" id="mode-synthetic" aria-describedby="tip-mode-synthetic" data-i18n="mode_synthetic" class="mode-btn px-2.5 py-1 rounded-md bg-[#10141d] text-slate-400 border border-cardborder hover:text-white">{{ i18n.get('mode_synthetic', 'Synthetic') }}</button>
+                                <button type="button" data-click="setQueryMode" data-arg="synthetic" id="mode-synthetic" aria-describedby="tip-mode-synthetic" data-i18n="mode_synthetic" class="mode-btn px-2.5 py-1 rounded-md bg-[#10141d] text-slate-400 border border-cardborder hover:text-white">{{ i18n.get('mode_synthetic', 'Synthetic') }}</button>
                                 <div id="tip-mode-synthetic" role="tooltip" class="mode-tip-popover">
                                     <div class="font-semibold text-indigo-300 mb-1" data-i18n="mode_synthetic">{{ i18n.get('mode_synthetic', 'Synthetic') }}</div>
                                     <p class="text-slate-300 leading-snug" data-i18n="mode_synthetic_tip_desc">{{ i18n.get('mode_synthetic_tip_desc', 'Conversational AI answer with citations.') }}</p>
@@ -112,7 +112,7 @@
                             </div>
 
                             <div class="mode-tip-wrap">
-                                <button onclick="setQueryMode('structured')" id="mode-structured" aria-describedby="tip-mode-structured" data-i18n="mode_structured" class="mode-btn px-2.5 py-1 rounded-md bg-[#10141d] text-slate-400 border border-cardborder hover:text-white">{{ i18n.get('mode_structured', 'Structured') }}</button>
+                                <button type="button" data-click="setQueryMode" data-arg="structured" id="mode-structured" aria-describedby="tip-mode-structured" data-i18n="mode_structured" class="mode-btn px-2.5 py-1 rounded-md bg-[#10141d] text-slate-400 border border-cardborder hover:text-white">{{ i18n.get('mode_structured', 'Structured') }}</button>
                                 <div id="tip-mode-structured" role="tooltip" class="mode-tip-popover">
                                     <div class="font-semibold text-amber-300 mb-1" data-i18n="mode_structured">{{ i18n.get('mode_structured', 'Structured') }}</div>
                                     <p class="text-slate-300 leading-snug" data-i18n="mode_structured_tip_desc">{{ i18n.get('mode_structured_tip_desc', 'Direct list of verified FACTs, Decisions, or Timeline entries.') }}</p>
@@ -121,7 +121,7 @@
                             </div>
 
                             <div class="mode-tip-wrap">
-                                <button onclick="setQueryMode('extractive')" id="mode-extractive" aria-describedby="tip-mode-extractive" data-i18n="mode_extractive" class="mode-btn px-2.5 py-1 rounded-md bg-[#10141d] text-slate-400 border border-cardborder hover:text-white">{{ i18n.get('mode_extractive', 'Extractive (Sources)') }}</button>
+                                <button type="button" data-click="setQueryMode" data-arg="extractive" id="mode-extractive" aria-describedby="tip-mode-extractive" data-i18n="mode_extractive" class="mode-btn px-2.5 py-1 rounded-md bg-[#10141d] text-slate-400 border border-cardborder hover:text-white">{{ i18n.get('mode_extractive', 'Extractive (Sources)') }}</button>
                                 <div id="tip-mode-extractive" role="tooltip" class="mode-tip-popover">
                                     <div class="font-semibold text-cyan-300 mb-1" data-i18n="mode_extractive">{{ i18n.get('mode_extractive', 'Extractive (Sources)') }}</div>
                                     <p class="text-slate-300 leading-snug" data-i18n="mode_extractive_tip_desc">{{ i18n.get('mode_extractive_tip_desc', 'Raw matching excerpts from original conversations.') }}</p>
@@ -133,11 +133,11 @@
                         <!-- Domain-Agnostic Quick Prompts -->
                         <div class="flex flex-wrap items-center gap-2 text-xs">
                             <span class="text-slate-500" data-i18n="quick_try_label">{{ i18n.get('quick_try_label', 'Quick Prompts:') }}</span>
-                            <button onclick="useQuickI18nPrompt('quick_inventory_query')"
+                            <button type="button" data-click="useQuickI18nPrompt" data-arg="quick_inventory_query"
                                     class="bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-500/30 text-indigo-300 px-3 py-1.5 sm:py-1 rounded-md transition flex items-center gap-1.5">
                                 <svg class="w-3.5 h-3.5 shrink-0"><use href="#icon-package"></use></svg> <span data-i18n="quick_inventory">{{ i18n.get('quick_inventory', 'My Verified Inventory') }}</span>
                             </button>
-                            <button onclick="useQuickI18nPrompt('quick_decisions_query')"
+                            <button type="button" data-click="useQuickI18nPrompt" data-arg="quick_decisions_query"
                                     class="bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-300 px-3 py-1.5 sm:py-1 rounded-md transition flex items-center gap-1.5">
                                 <svg class="w-3.5 h-3.5 shrink-0"><use href="#icon-scale"></use></svg> <span data-i18n="quick_decisions">{{ i18n.get('quick_decisions', 'Architectural & Tech Decisions') }}</span>
                             </button>

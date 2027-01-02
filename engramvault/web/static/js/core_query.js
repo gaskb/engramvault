@@ -1,3 +1,6 @@
+        // Initialize currentLang from <html lang="..."> without inline scripts (#83 CSP)
+        window.currentLang = window.currentLang || document.documentElement.getAttribute('lang') || 'en';
+
         // --- SVG Icon Helper (gaskb_style) ---
         function svgIcon(name, cls = 'w-4 h-4') {
             return `<svg class="${cls} inline-block shrink-0" fill="none" stroke="currentColor"><use href="#icon-${name}"></use></svg>`;
@@ -117,6 +120,140 @@
                 document.getElementById('theme-popover-menu')?.classList.add('hidden');
             }
         });
+
+        // Strict CSP delegated UI event dispatcher (zero inline on* handlers, #83)
+        function initDelegatedUiEvents() {
+            if (window._delegatedUiEventsBound) return;
+            window._delegatedUiEventsBound = true;
+
+            const CLICK_ACTIONS = {
+                switchTab: (el) => switchTab(el.dataset.arg),
+                toggleMobileNav: () => toggleMobileNav(),
+                toggleSidebarCollapse: () => toggleSidebarCollapse(),
+                openQuickstart: () => { toggleOnboardingBanner(true); toggleMobileNav(false); },
+                closeOnboarding: () => toggleOnboardingBanner(false),
+                logoutSession: () => logoutSession(),
+                toggleThemeMenu: () => toggleThemeMenu(),
+                toggleTheme: () => toggleTheme(),
+                openCustomThemeModal: () => openCustomThemeModal(),
+                loadDemoDatasetFromWizard: () => loadDemoDatasetFromWizard(),
+                copyMcpConfigSnippet: () => copyMcpConfigSnippet(),
+                dismissShareBanner: () => dismissShareBanner(),
+                submitQuery: () => submitQuery(),
+                saveShareAsFact: () => saveShareAsFact(),
+                saveShareAsDecision: () => saveShareAsDecision(),
+                setQueryMode: (el) => setQueryMode(el.dataset.arg),
+                useQuickI18nPrompt: (el) => useQuickI18nPrompt(el.dataset.arg),
+                switchKnowledgeView: (el) => switchKnowledgeView(el.dataset.arg),
+                openNewStatementModal: () => openNewStatementModal(),
+                openNewRelationModal: () => openNewRelationModal(),
+                openMemoryBlockModal: () => openMemoryBlockModal(),
+                clearDecisionsSearch: () => clearDecisionsSearch(),
+                openNewDecisionModal: () => openNewDecisionModal(),
+                loadMoreDecisions: () => loadMoreDecisions(),
+                clearVaultSearch: () => clearVaultSearch(),
+                loadMoreVault: () => loadMoreVault(),
+                deleteCurrentVaultConversation: () => deleteCurrentVaultConversation(),
+                expandActiveVaultModal: () => { if (window.activeVaultConvId) openModal(window.activeVaultConvId); },
+                triggerUploadInput: (_el, e) => {
+                    const input = document.getElementById('file-upload-input');
+                    if (input && e.target !== input) input.click();
+                },
+                triggerDropScan: () => triggerDropScan(),
+                startEnrich: (el) => startEnrich(el.dataset.arg === 'true'),
+                stopEnrich: () => stopEnrich(),
+                reindexEmbeddings: () => reindexEmbeddings(),
+                refreshAllModelsFromApi: () => refreshAllModelsFromApi(),
+                saveActiveSelection: () => saveActiveSelection(),
+                refreshModelsFromApi: () => refreshModelsFromApi(),
+                promptCustomModel: () => promptCustomModel(),
+                testActiveConnection: () => testActiveConnection(),
+                saveAllApiKeys: () => saveAllApiKeys(),
+                testJevRouter: () => testJevRouter(),
+                saveJevSettings: () => saveJevSettings(),
+                saveSecuritySettings: () => saveSecuritySettings(),
+                createAgentCredential: () => createAgentCredential(),
+                copyApiToken: () => copyApiToken(),
+                regenerateApiToken: () => regenerateApiToken(),
+                createAdminBackup: () => createAdminBackup(),
+                closeModal: (el) => closeModal(el.dataset.arg),
+                exportCustomThemeJson: () => exportCustomThemeJson(),
+                importCustomThemeJson: () => importCustomThemeJson(),
+                loadReviewQueue: (el) => loadReviewQueue(el.dataset.arg, el.dataset.offset !== undefined ? Number(el.dataset.offset) : 0),
+                submitReview: (el) => (el.dataset.index !== undefined ? submitReview(el.dataset.arg, Number(el.dataset.index)) : submitReview(el.dataset.arg)),
+                openReviewSource: (el) => openReviewSource(Number(el.dataset.index)),
+                resolveConflictChoice: (el) => resolveConflictChoice(Number(el.dataset.index), el.dataset.arg),
+                updateReviewDecisionAt: (el) => updateReviewDecisionAt(Number(el.dataset.index), el.dataset.arg),
+                editReview: (el) => editReview(Number(el.dataset.index)),
+            };
+
+            const CHANGE_ACTIONS = {
+                changeLanguage: (el) => changeLanguage(el.value),
+                loadEntities: () => loadEntities(),
+                loadDecisions: (el) => loadDecisions(el.dataset.arg === 'true'),
+                loadVault: (el) => loadVault(el.dataset.arg === 'true'),
+                fileSelected: (el) => fileSelected(el),
+                onProviderSelectChange: () => onProviderSelectChange(),
+                onReviewAuthorChange: (el) => onReviewAuthorChange(el.value),
+                onReviewToggleClaims: (el) => onReviewToggleClaims(el.checked),
+                updateReviewSelection: () => updateReviewSelection(),
+            };
+
+            const INPUT_ACTIONS = {
+                debounceDecisionsSearch: () => debounceDecisionsSearch(),
+                debounceVaultSearch: () => debounceVaultSearch(),
+                previewCustomTheme: () => previewCustomTheme(),
+                updateBlockCharCounter: () => updateBlockCharCounter(),
+                onReviewSearchInput: (el) => onReviewSearchInput(el.value),
+            };
+
+            const SUBMIT_ACTIONS = {
+                handleUpload: (_el, e) => handleUpload(e),
+                saveCustomTheme: (_el, e) => saveCustomTheme(e),
+                handleCreateDecision: (_el, e) => handleCreateDecision(e),
+                handleCreateStatement: (_el, e) => handleCreateStatement(e),
+                handleCreateRelation: (_el, e) => handleCreateRelation(e),
+                handleSaveMemoryBlock: (_el, e) => handleSaveMemoryBlock(e),
+            };
+
+            document.addEventListener('click', (e) => {
+                const el = e.target.closest('[data-click]');
+                if (!el || el.disabled) return;
+                const fn = CLICK_ACTIONS[el.dataset.click];
+                if (fn) fn(el, e);
+            });
+
+            document.addEventListener('change', (e) => {
+                const el = e.target.closest('[data-change]');
+                if (!el) return;
+                const fn = CHANGE_ACTIONS[el.dataset.change];
+                if (fn) fn(el, e);
+            });
+
+            document.addEventListener('input', (e) => {
+                const el = e.target.closest('[data-input]');
+                if (!el) return;
+                const fn = INPUT_ACTIONS[el.dataset.input];
+                if (fn) fn(el, e);
+            });
+
+            document.addEventListener('submit', (e) => {
+                const form = e.target.closest('form[data-submit]');
+                if (!form) return;
+                const fn = SUBMIT_ACTIONS[form.dataset.submit];
+                if (fn) fn(form, e);
+            });
+
+            document.addEventListener('keydown', (e) => {
+                if (e.key !== 'Enter') return;
+                const el = e.target.closest('[data-enter]');
+                if (!el) return;
+                e.preventDefault();
+                const fn = CLICK_ACTIONS[el.dataset.enter];
+                if (fn) fn(el, e);
+            });
+        }
+        window.addEventListener('DOMContentLoaded', initDelegatedUiEvents);
 
         function toggleTheme() {
             const html = document.documentElement;
@@ -342,7 +479,7 @@
                                     <span class="font-mono text-amber-300/90 break-all">${errMsg}</span>
                                 </div>
                             </div>
-                            <button type="button" onclick="switchTab('settings')" class="shrink-0 px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-100 font-semibold transition">
+                            <button type="button" data-click="switchTab" data-arg="settings" class="shrink-0 px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-100 font-semibold transition">
                                 Controlla Settings
                             </button>
                         </div>`;

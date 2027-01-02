@@ -21,6 +21,7 @@ const PRECACHE_ASSETS = [
     '/static/css/components/buttons_forms.css',
     '/static/css/components/cards_modals.css',
     '/static/css/themes/themes.css',
+    '/static/js/login.js',
     '/static/js/core_query.js',
     '/static/js/knowledge.js',
     '/static/js/decisions_vault.js',
