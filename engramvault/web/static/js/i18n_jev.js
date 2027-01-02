@@ -23,7 +23,10 @@
         }
 
         function applyI18n(lang) {
-            const bundle = (window.i18nBundles && window.i18nBundles[lang]) || (window.i18nBundles && window.i18nBundles['en']);
+            const effLang = (lang || 'en').slice(0, 2).toLowerCase();
+            window.currentLang = effLang;
+            document.documentElement.lang = effLang;
+            const bundle = (window.i18nBundles && window.i18nBundles[effLang]) || (window.i18nBundles && window.i18nBundles['en']);
             if (!bundle || !bundle.ui) return;
             const ui = bundle.ui;
             document.querySelectorAll('[data-i18n]').forEach(el => {
@@ -39,18 +42,29 @@
         async function changeLanguage(newLang) {
             localStorage.setItem('memoria_lang', newLang);
             applyI18n(newLang);
-            // Re-render dynamic data views so cards/badges reflect the selected language immediately
-            if (typeof currentSettingsData !== 'undefined' && currentSettingsData) {
+            // Re-render only the currently visible tab so toggling language never fires extraneous API fetches (#76)
+            if (
+                !document.getElementById('tab-settings')?.classList.contains('hidden') &&
+                typeof currentSettingsData !== 'undefined' && currentSettingsData
+            ) {
                 renderApiKeysCards(currentSettingsData);
             }
-            if (!document.getElementById('panel-entities')?.classList.contains('hidden')) {
-                loadEntities();
+            if (!document.getElementById('tab-knowledge')?.classList.contains('hidden')) {
+                if (!document.getElementById('relations-container')?.classList.contains('hidden') && typeof loadRelations === 'function') {
+                    loadRelations();
+                } else if (!document.getElementById('review-queue-container')?.classList.contains('hidden') && typeof loadReviewQueue === 'function') {
+                    loadReviewQueue();
+                } else if (!document.getElementById('memory-blocks-container')?.classList.contains('hidden') && typeof loadMemoryBlocks === 'function') {
+                    loadMemoryBlocks();
+                } else if (typeof loadEntities === 'function') {
+                    loadEntities();
+                }
             }
-            if (!document.getElementById('panel-decisions')?.classList.contains('hidden')) {
+            if (!document.getElementById('tab-decisions')?.classList.contains('hidden')) {
                 loadDecisions();
                 loadTimeline();
             }
-            if (!document.getElementById('panel-vault')?.classList.contains('hidden')) {
+            if (!document.getElementById('tab-vault')?.classList.contains('hidden')) {
                 loadVault();
             }
             try {

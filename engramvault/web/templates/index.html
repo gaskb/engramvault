@@ -283,6 +283,10 @@
                     <svg class="w-4 h-4 shrink-0"><use href="#icon-rocket"></use></svg>
                     <span class="sidebar-label text-xs font-semibold" data-i18n="quickstart_btn">{{ i18n.get('quickstart_btn', 'Quickstart & MCP') }}</span>
                 </button>
+                <button type="button" id="btn-logout-sidebar" onclick="logoutSession()" class="hidden sidebar-item text-rose-400 hover:text-rose-300">
+                    <svg class="w-4 h-4 shrink-0"><use href="#icon-lock"></use></svg>
+                    <span class="sidebar-label text-xs font-semibold" data-i18n="btn_logout">{{ i18n.get('btn_logout', 'Log Out') }}</span>
+                </button>
 
                 <!-- Theme & Language Row -->
                 <div class="pt-2 border-t border-cardborder/50 flex items-center justify-between gap-1.5 relative">
@@ -347,9 +351,9 @@
             <div id="onboarding-wizard-banner" class="{% if stats.conversations > 0 %}hidden{% endif %} mb-6 glass-panel rounded-2xl p-5 border border-emerald-500/30 space-y-4">
                 <div class="flex items-start justify-between gap-3 border-b border-cardborder pb-3">
                     <div>
-                        <h2 class="text-sm font-bold text-white flex items-center gap-2" data-i18n="onboarding_title">
+                        <h2 class="text-sm font-bold text-white flex items-center gap-2">
                             <svg class="w-4 h-4 text-emerald-400 shrink-0"><use href="#icon-rocket"></use></svg>
-                            <span>{{ i18n.get('onboarding_title', 'Welcome to EngramVault — 60-Second Quickstart & MCP Setup') }}</span>
+                            <span data-i18n="onboarding_title">{{ i18n.get('onboarding_title', 'Welcome to EngramVault — 60-Second Quickstart & MCP Setup') }}</span>
                         </h2>
                         <p class="text-xs text-slate-400 mt-0.5" data-i18n="onboarding_subtitle">
                             {{ i18n.get('onboarding_subtitle', 'Follow these 3 steps to populate your Vault and connect your AI coding agents (Antigravity, Claude Code, Claude Desktop, Cursor).') }}

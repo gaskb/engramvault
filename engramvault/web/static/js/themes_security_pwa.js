@@ -153,6 +153,10 @@
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ name, primary, secondary, dark_bg, dark_card })
                 });
+                if (!res.ok) {
+                    alert(await extractApiError(res, 'Error saving theme'));
+                    return;
+                }
                 const data = await res.json();
                 localStorage.setItem('memoria_palette', data.active_palette);
                 closeModal('custom-theme-modal');
@@ -180,8 +184,7 @@
                 dark_bg: document.getElementById('custom-theme-bg')?.value || '#09111e',
                 dark_card: document.getElementById('custom-theme-card')?.value || '#122036'
             };
-            navigator.clipboard.writeText(JSON.stringify(payload, null, 2));
-            alert('Custom Theme JSON copied to clipboard!');
+            copyToClipboard(JSON.stringify(payload, null, 2), 'Custom Theme JSON copied to clipboard!');
         }
 
         function importCustomThemeJson() {
@@ -210,6 +213,8 @@
                 const reqToggle = document.getElementById('sec-require-token-toggle');
                 const tokInput = document.getElementById('sec-api-token-input');
                 const badge = document.getElementById('sec-status-badge');
+                const logoutBtn = document.getElementById('btn-logout-sidebar');
+                if (logoutBtn) logoutBtn.classList.toggle('hidden', !data.web_password_enabled);
                 if (reqToggle) reqToggle.checked = !!data.api_token_required;
                 if (tokInput) { tokInput.value = data.api_token_masked || ''; tokInput.dataset.secret = 'false'; }
                 const legacy = document.getElementById('sec-legacy-token-toggle');
@@ -230,6 +235,15 @@
             }
         }
 
+        async function logoutSession() {
+            try {
+                await fetch('/api/auth/logout', { method: 'POST' });
+            } catch (_) {
+                // ignore network error and redirect to login
+            }
+            window.location.href = '/login';
+        }
+
         async function saveSecuritySettings() {
             const api_token_required = document.getElementById('sec-require-token-toggle')?.checked || false;
             const web_password = document.getElementById('sec-web-password-input')?.value || '';
@@ -239,24 +253,30 @@
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ api_token_required, web_password, legacy_token_enabled: document.getElementById('sec-legacy-token-toggle')?.checked || false })
                 });
-                if (!response.ok) throw new Error('Access denied or invalid settings');
+                if (!response.ok) throw new Error(await extractApiError(response, 'Access denied or invalid settings'));
                 const pwField = document.getElementById('sec-web-password-input');
                 if (pwField) pwField.value = '';
                 await loadSecuritySettings();
                 alert('Security settings updated!');
             } catch (e) {
-                alert('Error saving security settings: ' + e);
+                alert('Error saving security settings: ' + e.message);
             }
         }
 
         async function regenerateApiToken() {
-            const res = await fetch('/api/security/token/generate', { method: 'POST' });
-            if (res.ok) {
+            try {
+                const res = await fetch('/api/security/token/generate', { method: 'POST' });
+                if (!res.ok) {
+                    alert(await extractApiError(res, 'Unable to regenerate token'));
+                    return;
+                }
                 const data = await res.json();
                 await loadSecuritySettings();
                 const tokenInput = document.getElementById('sec-api-token-input');
                 tokenInput.value = data.api_token;
                 tokenInput.dataset.secret = 'true';
+            } catch (e) {
+                alert('Error regenerating token: ' + e);
             }
         }
 
@@ -264,8 +284,64 @@
             const input = document.getElementById('sec-api-token-input');
             const tok = input?.dataset.secret === 'true' ? input.value : '';
             if (tok) {
-                navigator.clipboard.writeText(tok);
-                alert('Bearer Token copied to clipboard!');
+                copyToClipboard(tok, 'Bearer Token copied to clipboard!');
+            }
+        }
+
+        async function loadBackupsList() {
+            const list = document.getElementById('admin-backups-list');
+            if (!list) return;
+            try {
+                const res = await fetch('/api/admin/backups', { cache: 'no-store' });
+                if (!res.ok) return;
+                const data = await res.json();
+                const items = data.backups || [];
+                list.replaceChildren();
+                if (!items.length) {
+                    const p = document.createElement('p');
+                    p.className = 'text-slate-500';
+                    p.textContent = tr('backup_none', 'No backups created yet.');
+                    list.appendChild(p);
+                    return;
+                }
+                items.forEach((b) => {
+                    const row = document.createElement('div');
+                    row.className = 'flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl bg-[#10141d] border border-cardborder';
+                    const name = document.createElement('span');
+                    name.className = 'font-mono text-emerald-300';
+                    name.textContent = b.filename || b.path || 'backup.db';
+                    const meta = document.createElement('span');
+                    meta.className = 'text-[11px] text-slate-400 font-mono';
+                    const sizeKb = ((b.size_bytes || 0) / 1024).toFixed(1);
+                    meta.textContent = `${sizeKb} KB · ${(b.created_at || b.modified_at || '').slice(0, 19).replace('T', ' ')}`;
+                    row.append(name, meta);
+                    list.appendChild(row);
+                });
+            } catch (e) {
+                console.warn('Error loading backups:', e);
+            }
+        }
+
+        async function createAdminBackup() {
+            const btn = document.getElementById('btn-create-backup');
+            if (btn) btn.disabled = true;
+            try {
+                const res = await fetch('/api/admin/backup', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ keep: 7 })
+                });
+                if (!res.ok) {
+                    alert(await extractApiError(res, 'Backup failed'));
+                    return;
+                }
+                const data = await res.json();
+                await loadBackupsList();
+                alert(`Backup created: ${data.filename || data.path} (${data.duration_ms ?? 0} ms)`);
+            } catch (e) {
+                alert('Error creating backup: ' + e);
+            } finally {
+                if (btn) btn.disabled = false;
             }
         }
 
@@ -345,8 +421,7 @@
         function copyMcpConfigSnippet() {
             const pre = document.getElementById('onboarding-mcp-snippet');
             if (pre) {
-                navigator.clipboard.writeText(pre.innerText);
-                alert('MCP Configuration JSON copied to clipboard!');
+                copyToClipboard(pre.innerText, 'MCP Configuration JSON copied to clipboard!');
             }
         }
 
@@ -358,11 +433,13 @@
             }
             try {
                 const res = await fetch('/api/seed', { method: 'POST' });
-                const data = await res.json();
-                if (res.ok) {
-                    await fetchStats();
-                    alert(`Loaded Demo Dataset (${data.seeded_conversations || 6} conversations, verified Facts & Decisions)!`);
+                if (!res.ok) {
+                    alert(await extractApiError(res, 'Error loading demo dataset'));
+                    return;
                 }
+                const data = await res.json();
+                await fetchStats();
+                alert(`Loaded Demo Dataset (${data.seeded_conversations || 6} conversations, verified Facts & Decisions)!`);
             } catch (e) {
                 alert('Error loading demo dataset: ' + e);
             } finally {

@@ -16,6 +16,46 @@
                 .replace(/'/g, '&#039;');
         }
 
+        async function extractApiError(res, fallback = 'Request failed') {
+            try {
+                const data = await res.json();
+                return data?.detail || data?.message || data?.error || `${fallback} (HTTP ${res.status})`;
+            } catch (_) {
+                return `${fallback} (HTTP ${res.status})`;
+            }
+        }
+
+        async function copyToClipboard(text, successMsg = 'Copied to clipboard!') {
+            if (!text) return false;
+            try {
+                if (navigator.clipboard && window.isSecureContext) {
+                    await navigator.clipboard.writeText(text);
+                    if (successMsg) alert(successMsg);
+                    return true;
+                }
+            } catch (_) {
+                // Fall back to execCommand for plain HTTP LAN origins (#76)
+            }
+            try {
+                const ta = document.createElement('textarea');
+                ta.value = text;
+                ta.setAttribute('readonly', '');
+                ta.style.position = 'fixed';
+                ta.style.top = '-9999px';
+                ta.style.opacity = '0';
+                document.body.appendChild(ta);
+                ta.select();
+                ta.setSelectionRange(0, text.length);
+                const ok = document.execCommand('copy');
+                document.body.removeChild(ta);
+                if (ok && successMsg) alert(successMsg);
+                return ok;
+            } catch (err) {
+                alert('Copy failed: ' + err);
+                return false;
+            }
+        }
+
         async function fetchStats() {
             try {
                 const res = await fetch('/api/stats');
@@ -67,6 +107,14 @@
                 switchTab('ask');
                 const q = document.getElementById('query-input');
                 if (q) q.focus();
+            } else if (e.key === 'Escape') {
+                ['conv-modal', 'decision-modal', 'statement-modal', 'relation-modal', 'memory-block-modal', 'custom-theme-modal'].forEach((mid) => {
+                    const el = document.getElementById(mid);
+                    if (el && !el.classList.contains('hidden') && typeof closeModal === 'function') {
+                        closeModal(mid);
+                    }
+                });
+                document.getElementById('theme-popover-menu')?.classList.add('hidden');
             }
         });
 
@@ -111,11 +159,21 @@
             if (mobileBtn) mobileBtn.classList.add('active');
             toggleMobileNav(false);
 
-            if (tabId === 'knowledge') loadEntities();
+            if (tabId === 'knowledge') {
+                if (!document.getElementById('relations-container')?.classList.contains('hidden') && typeof loadRelations === 'function') {
+                    loadRelations();
+                } else if (!document.getElementById('review-queue-container')?.classList.contains('hidden') && typeof loadReviewQueue === 'function') {
+                    loadReviewQueue();
+                } else if (!document.getElementById('memory-blocks-container')?.classList.contains('hidden') && typeof loadMemoryBlocks === 'function') {
+                    loadMemoryBlocks();
+                } else {
+                    loadEntities();
+                }
+            }
             if (tabId === 'decisions') { loadDecisions(); loadTimeline(); }
             if (tabId === 'vault') loadVault();
             if (tabId === 'import') { checkEnrichStatus(); loadEmbeddingStatus(); }
-            if (tabId === 'settings') { loadSettings(); loadEmbeddingStatus(); }
+            if (tabId === 'settings') { loadSettings(); loadEmbeddingStatus(); if (typeof loadBackupsList === 'function') loadBackupsList(); }
         }
 
         function setQueryMode(mode) {
@@ -261,6 +319,12 @@
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ query: query, mode: currentMode, lang: window.currentLang || 'en' })
                 });
+                if (!res.ok) {
+                    const errMsg = await extractApiError(res, 'Query failed');
+                    document.getElementById('result-mode-badge').innerText = `HTTP ${res.status}`;
+                    document.getElementById('query-answer-content').innerHTML = `<div class="p-3 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs">${escapeHtml(errMsg)}</div>`;
+                    return;
+                }
                 const data = await res.json();
 
                 document.getElementById('result-mode-badge').innerText = data.mode;

@@ -1,5 +1,5 @@
     <!-- Modal: View Full Conversation -->
-    <div id="conv-modal" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 hidden flex items-center justify-center p-3 sm:p-4">
+    <div id="conv-modal" role="dialog" aria-modal="true" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 hidden flex items-center justify-center p-3 sm:p-4">
         <div class="bg-cardbg border border-cardborder rounded-2xl max-w-3xl w-full max-h-[90dvh] flex flex-col shadow-2xl">
             <div class="p-3.5 sm:p-4 border-b border-cardborder flex items-center justify-between gap-2">
                 <div class="min-w-0">
@@ -13,7 +13,7 @@
     </div>
 
     <!-- Modal: New Decision -->
-    <div id="decision-modal" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 hidden flex items-center justify-center p-3 sm:p-4">
+    <div id="decision-modal" role="dialog" aria-modal="true" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 hidden flex items-center justify-center p-3 sm:p-4">
         <div class="bg-cardbg border border-cardborder rounded-2xl max-w-md w-full max-h-[90dvh] overflow-y-auto p-4 sm:p-6 shadow-2xl space-y-4">
             <div class="flex justify-between items-center border-b border-cardborder pb-3">
                 <h3 class="text-base font-bold text-white" data-i18n="modal_dec_title">{{ i18n.get('modal_dec_title', 'New Personal / Technical Decision') }}</h3>
@@ -47,7 +47,7 @@
     </div>
 
     <!-- Modal: New Statement / Fact -->
-    <div id="statement-modal" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 hidden flex items-center justify-center p-3 sm:p-4">
+    <div id="statement-modal" role="dialog" aria-modal="true" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 hidden flex items-center justify-center p-3 sm:p-4">
         <div class="bg-cardbg border border-cardborder rounded-2xl max-w-md w-full max-h-[90dvh] overflow-y-auto p-4 sm:p-6 shadow-2xl space-y-4">
             <div class="flex justify-between items-center border-b border-cardborder pb-3">
                 <h3 class="text-base font-bold text-white" data-i18n="modal_stmt_title">{{ i18n.get('modal_stmt_title', 'New Manual Fact / Claim') }}</h3>
@@ -100,7 +100,7 @@
     </div>
 
     <!-- Modal: New Knowledge Graph Relation -->
-    <div id="relation-modal" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 hidden flex items-center justify-center p-3 sm:p-4">
+    <div id="relation-modal" role="dialog" aria-modal="true" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 hidden flex items-center justify-center p-3 sm:p-4">
         <div class="bg-cardbg border border-cardborder rounded-2xl max-w-md w-full max-h-[90dvh] overflow-y-auto p-4 sm:p-6 shadow-2xl space-y-4">
             <div class="flex justify-between items-center border-b border-cardborder pb-3">
                 <h3 class="text-base font-bold text-white flex items-center gap-2">
@@ -144,7 +144,7 @@
     </div>
 
     <!-- Modal: Create / Edit Core Memory Block (#37) -->
-    <div id="memory-block-modal" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 hidden flex items-center justify-center p-3 sm:p-4">
+    <div id="memory-block-modal" role="dialog" aria-modal="true" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 hidden flex items-center justify-center p-3 sm:p-4">
         <div class="bg-cardbg border border-cardborder rounded-2xl max-w-lg w-full max-h-[90dvh] overflow-y-auto p-4 sm:p-6 shadow-2xl space-y-4">
             <div class="flex justify-between items-center border-b border-cardborder pb-3">
                 <h3 id="block-modal-heading" class="text-base font-bold text-white" data-i18n="modal_block_title">{{ i18n.get('modal_block_title', 'Core Memory Block') }}</h3>

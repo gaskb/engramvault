@@ -91,6 +91,12 @@
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ active_provider: prov, active_model: model })
                 });
+                if (!res.ok) {
+                    alert(await extractApiError(res, 'Errore salvataggio impostazioni'));
+                    btn.disabled = false;
+                    btn.innerHTML = `<span class="flex items-center gap-1.5">${svgIcon('save', 'w-3.5 h-3.5')} Salva Predefinito</span>`;
+                    return;
+                }
                 const data = await res.json();
                 if (data.status === 'success') {
                     currentSettingsData = data.settings;
@@ -103,6 +109,10 @@
                         btn.disabled = false;
                         btn.innerHTML = `<span class="flex items-center gap-1.5">${svgIcon('save', 'w-3.5 h-3.5')} Salva Predefinito</span>`;
                     }, 1800);
+                } else {
+                    alert(data.detail || data.message || 'Errore salvataggio impostazioni');
+                    btn.disabled = false;
+                    btn.innerHTML = `<span class="flex items-center gap-1.5">${svgIcon('save', 'w-3.5 h-3.5')} Salva Predefinito</span>`;
                 }
             } catch (e) {
                 alert('Errore salvataggio: ' + e);
@@ -123,6 +133,10 @@
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ provider: prov })
                 });
+                if (!res.ok) {
+                    alert(await extractApiError(res, 'Errore recupero modelli'));
+                    return;
+                }
                 const data = await res.json();
                 if (data.status === 'success') {
                     alert(`Aggiornamento completato: trovati ${data.count} modelli dall'API per ${prov.toUpperCase()}!`);
@@ -152,6 +166,10 @@
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ provider: 'all' })
                 });
+                if (!res.ok) {
+                    alert(await extractApiError(res, 'Errore aggiornamento cataloghi'));
+                    return;
+                }
                 const data = await res.json();
                 if (data.status === 'success') {
                     const currentProv = document.getElementById('settings-provider-select').value;

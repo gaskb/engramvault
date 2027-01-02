@@ -13,7 +13,7 @@
 
                     <div onclick="switchTab('knowledge')" class="glass-panel p-3.5 sm:p-4 rounded-2xl flex items-center justify-between gap-2 cursor-pointer hover:border-emerald-500/40 transition group min-w-0">
                         <div class="min-w-0">
-                            <div id="stat-facts" class="text-xl sm:text-2xl font-extrabold text-white tracking-tight">{{ stats.facts or 0 }}</div>
+                            <div id="stat-facts" class="text-xl sm:text-2xl font-extrabold text-white tracking-tight">{{ stats.verified_facts if stats.verified_facts is defined else (stats.facts or 0) }}</div>
                             <div class="text-xs text-slate-400 font-medium mt-0.5 truncate" data-i18n="banner_facts">{{ i18n.get('banner_facts', 'Verified Facts') }}</div>
                         </div>
                         <div class="w-9 h-9 sm:w-10 sm:h-10 shrink-0 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 group-hover:scale-105 transition">

@@ -147,7 +147,7 @@ def build_security_router(
     @router.post("/api/security/config", dependencies=[Depends(require_admin)])
     def update_security_config(payload: UpdateSecurityConfigRequest, request: Request):
         try:
-            return security_mgr.update_config(
+            result = security_mgr.update_config(
                 api_token_required=payload.api_token_required,
                 custom_api_token=payload.custom_api_token,
                 web_password=payload.web_password,
@@ -156,6 +156,18 @@ def build_security_router(
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+        resp = JSONResponse(result)
+        # Refresh active browser session cookie after password rotation so a logged-in admin is not logged out with 401 (#76)
+        if payload.web_password and result.get("web_password_enabled") and request.cookies.get(COOKIE_NAME):
+            resp.set_cookie(
+                key=COOKIE_NAME,
+                value=security_mgr.create_session_cookie_value(),
+                httponly=True,
+                samesite="lax",
+                secure=request.url.scheme == "https",
+                max_age=86400 * 30,
+            )
+        return resp
 
     @router.post("/api/security/token/generate", dependencies=[Depends(require_admin)])
     def generate_security_token():
@@ -229,7 +241,7 @@ def build_security_router(
         return {
             "mcp_url": mcp_url,
             "api_token_required": sec.get("api_token_required"),
-            "config": {"mcpServers": {"memoria": server_entry}},
+            "config": {"mcpServers": {"engramvault": server_entry}},
         }
 
     return router

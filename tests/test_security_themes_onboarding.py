@@ -139,8 +139,8 @@ def test_onboarding_mcp_config_generator(tmp_path: Path):
     res_open = client.get("/api/onboarding/mcp-config", headers=ADMIN_HEADERS)
     assert res_open.status_code == 200
     cfg_open = res_open.json()["config"]
-    assert "memoria" in cfg_open["mcpServers"]
-    assert "Authorization" not in cfg_open["mcpServers"]["memoria"].get("headers", {})
+    assert "engramvault" in cfg_open["mcpServers"]
+    assert "Authorization" not in cfg_open["mcpServers"]["engramvault"].get("headers", {})
 
     # 2. Generate token and enable token enforcement
     gen_res = client.post("/api/security/token/generate", headers=ADMIN_HEADERS)
@@ -156,6 +156,6 @@ def test_onboarding_mcp_config_generator(tmp_path: Path):
     res = client.get("/api/onboarding/mcp-config", headers={"Authorization": f"Bearer {token}"})
     assert res.status_code == 200
     cfg = res.json()["config"]
-    assert "memoria" in cfg["mcpServers"]
-    assert "Authorization" in cfg["mcpServers"]["memoria"]["headers"]
-    assert cfg["mcpServers"]["memoria"]["headers"]["Authorization"] == "Bearer <agent-credential>"
+    assert "engramvault" in cfg["mcpServers"]
+    assert "Authorization" in cfg["mcpServers"]["engramvault"]["headers"]
+    assert cfg["mcpServers"]["engramvault"]["headers"]["Authorization"] == "Bearer <agent-credential>"
