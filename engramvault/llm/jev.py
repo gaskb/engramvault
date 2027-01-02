@@ -52,7 +52,7 @@ class JevSystemOneEngine:
         self._explicit_model = model
         self._explicit_threshold = threshold
         self._explicit_timeout = timeout_seconds
-        self.stats = {
+        self.stats: Dict[str, Any] = {
             "calls_total": 0,
             "calls_succeeded": 0,
             "local_fallbacks": 0,
@@ -67,7 +67,7 @@ class JevSystemOneEngine:
             return bool(self._explicit_enabled)
         if self.db:
             raw_en = self.db.get_setting("jev_enabled", "")
-            if raw_en != "":
+            if raw_en:
                 return raw_en.lower() in ("true", "1", "yes")
         return bool(JEV_ENABLED)
 
@@ -89,9 +89,9 @@ class JevSystemOneEngine:
             try:
                 from engramvault.settings.manager import SettingsManager
 
-                or_cfg = SettingsManager(self.db).get_provider_config("openrouter")
-                if or_cfg and or_cfg.get("api_key"):
-                    api_key = or_cfg["api_key"]
+                or_key = SettingsManager(self.db).get_api_key("openrouter")
+                if or_key:
+                    api_key = or_key
             except Exception:
                 pass
         return api_key or os.getenv("OPENROUTER_API_KEY", "")

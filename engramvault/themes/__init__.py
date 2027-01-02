@@ -171,9 +171,9 @@ class ThemeManager:
             "themes": list(all_themes.values()),
         }
 
-    def set_active_theme(self, palette_id: str, mode: Optional[str] = None) -> Dict[str, Any]:
+    def set_active_theme(self, palette_id: Optional[str] = None, mode: Optional[str] = None) -> Dict[str, Any]:
         all_themes = self.get_all_themes()
-        if palette_id in all_themes:
+        if palette_id and palette_id in all_themes:
             self.db.set_setting("active_theme_palette", palette_id)
         if mode in ("dark", "light"):
             self.db.set_setting("active_theme_mode", mode)

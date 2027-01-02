@@ -242,6 +242,7 @@ class KnowledgeRepository:
 
             existing_notes = (target.get("notes") or "").strip()
             clean_reason = (reason or "").strip()
+            new_notes: Optional[str]
             if clean_reason:
                 new_notes = f"{existing_notes} | Forgotten: {clean_reason}" if existing_notes else f"Forgotten: {clean_reason}"
             else:
@@ -501,7 +502,8 @@ class KnowledgeRepository:
         notes: Optional[str] = None,
         conflict_json: Optional[str] = None,
     ) -> bool:
-        fields, params = [], []
+        fields: List[str] = []
+        params: List[Any] = []
         if statement_type is not None:
             fields.append("statement_type = ?")
             params.append(statement_type)
@@ -560,7 +562,8 @@ class KnowledgeRepository:
         status: Optional[str] = None,
         decision_text: Optional[str] = None,
     ) -> bool:
-        fields, params = [], []
+        fields: List[str] = []
+        params: List[Any] = []
         if status is not None:
             fields.append("status = ?")
             params.append(status)

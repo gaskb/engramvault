@@ -224,7 +224,9 @@ def assemble_context(db, query: str, hits: list[dict], category: str = "all") ->
             if row.get("id")
         ],
     ]
-    records, facts, sources = [], [], []
+    records: list[dict] = []
+    facts: list[dict] = []
+    sources: list[dict] = []
     omitted = (
         max(0, len(verified) - MAX_RECORDS)
         + max(0, len(uncertain) - MAX_RECORDS)

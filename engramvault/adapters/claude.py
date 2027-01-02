@@ -53,7 +53,7 @@ def _parse_claude_messages(chat_messages: List[Dict[str, Any]]) -> List[Normaliz
     role_map = {"human": "user", "user": "user", "assistant": "assistant"}
     messages: List[NormalizedMessage] = []
     for m in chat_messages:
-        role = role_map.get(m.get("sender") or m.get("role"))
+        role = role_map.get(str(m.get("sender") or m.get("role") or ""))
         if not role:
             continue
         text = _extract_claude_text(m.get("text") or m.get("content") or "")

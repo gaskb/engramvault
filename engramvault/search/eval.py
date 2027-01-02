@@ -1,7 +1,7 @@
 """Retrieval evaluation with explicit relevance sets and deduplicated ranks."""
 
 import time
-from typing import Any, Dict, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, Optional, Sequence, Tuple
 
 from engramvault.db.engine import Database
 from engramvault.search.hybrid import HybridSearcher
@@ -83,14 +83,14 @@ def evaluate_retrieval(
     if not 1 <= repeats <= 20:
         raise ValueError("Repeats must be between 1 and 20")
     srch = searcher or HybridSearcher(db)
-    searches = {
+    searches: Dict[str, Callable[..., Any]] = {
         "bm25": srch.search_bm25,
         "vector": srch.search_vector,
         "hybrid": srch.hybrid_search,
     }
     for case in golden_cases:
         _case_relevance(case)
-    summary = {
+    summary: Dict[str, Any] = {
         "total_queries": len(golden_cases),
         "k_values": list(k_values),
         "repeats": repeats,
@@ -98,21 +98,22 @@ def evaluate_retrieval(
     }
 
     for name in modes:
-        search = searches[name]
-        diagnostics = []
+        search: Callable[..., Any] = searches[name]
+        diagnostics: list[dict[str, Any]] = []
         degraded_queries = 0
-        cold = []
-        warm = []
+        cold: list[float] = []
+        warm: list[float] = []
         for index, case in enumerate(golden_cases):
             query = (case.get("query") or "").strip()
             limit = 50 if _case_relevance(case)[0] == "conversation" else max(k_values)
             current = HybridSearcher(db, srch.embedder) if cold_cache else srch
             if cold_cache:
-                search = {
+                cold_searches: Dict[str, Callable[..., Any]] = {
                     "bm25": current.search_bm25,
                     "vector": current.search_vector,
                     "hybrid": current.hybrid_search,
-                }[name]
+                }
+                search = cold_searches[name]
             for repeat in range(repeats):
                 started = time.perf_counter()
                 results = search(query, limit=limit, provider=case.get("provider")) if query else []

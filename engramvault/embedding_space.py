@@ -49,6 +49,8 @@ class EmbeddedVector(list):
 class EmbeddedBlob(bytes):
     """Bytes-compatible embedding carrying provenance until persisted by SQLite."""
 
+    space: EmbeddingSpace
+
     def __new__(cls, data: bytes, space: EmbeddingSpace):
         obj = super().__new__(cls, data)
         obj.space = space
@@ -56,6 +58,8 @@ class EmbeddedBlob(bytes):
 
 
 def register_embedding(conn, blob: bytes | None) -> str | None:
+    if blob is None:
+        return None
     space = getattr(blob, "space", None)
     if not isinstance(space, EmbeddingSpace) or len(blob) != space.dimension * 4:
         return None

@@ -208,7 +208,7 @@ class KnowledgeEnricher:
         self._thread: Optional[threading.Thread] = None
 
         m_name = self.llm.model if self.llm.is_configured() else "rule-based-heuristics"
-        self.status = {
+        self.status: Dict[str, Any] = {
             "is_running": False,
             "total_to_process": 0,
             "processed": 0,

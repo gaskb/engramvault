@@ -89,7 +89,7 @@ def _backfill_identifiable_source_evidence(conn: sqlite3.Connection) -> None:
 
     def candidates(message_id, conversation_id, text):
         if message_id not in candidates_by_message:
-            items = []
+            items: list[dict] = []
             KnowledgeExtractor._collect_user_facts_and_decisions(
                 _strip_code_and_quotes(text), "", message_id, conversation_id, items
             )
@@ -131,7 +131,7 @@ def _backfill_identifiable_source_evidence(conn: sqlite3.Connection) -> None:
                 (rid,),
             )
     # Conflicting current legacy singleton/boolean groups are ambiguous, even if both values have evidence.
-    groups = {}
+    groups: dict[tuple[str, str], dict[str, list[str]]] = {}
     for (
         rid,
         subject,

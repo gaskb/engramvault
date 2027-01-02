@@ -43,6 +43,11 @@ _CANONICAL_MCP_TOOLS: List[Dict[str, Any]] = [
                     "type": "string",
                     "description": "Filtro opzionale per label di Core Memory Blocks separati da virgola (es. 'homelab_topology,coding_standards').",
                 },
+                "include_all_blocks": {
+                    "type": "boolean",
+                    "description": "Se true include tutti i Core Memory Blocks attivi anche quando 'query' è specificata (default: false; i blocchi globali sono sempre inclusi).",
+                    "default": False,
+                },
                 "max_facts": {
                     "type": "integer",
                     "description": "Numero massimo di fatti attivi da includere nel sommario (default: 50).",

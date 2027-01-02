@@ -71,6 +71,7 @@ _EXPECTED_WEB_API_SCOPES = {
     ("GET", "/api/entities"): READ,
     ("GET", "/api/memory-blocks"): READ,
     ("GET", "/api/memory-blocks/{label}"): READ,
+    ("GET", "/api/memory-blocks/{label}/draft-updates"): READ,
     ("POST", "/api/query"): READ,
     ("GET", "/api/relations"): READ,
     ("POST", "/api/statements/check-conflict"): READ,

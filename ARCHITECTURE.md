@@ -1,4 +1,4 @@
-# EngramVault — System Architecture (`v3.0`)
+# EngramVault — System Architecture (`v3.1`)
 
 **English** · [🇮🇹 Italiano](ARCHITECTURE.it.md) · [README](README.md) · [SECURITY](SECURITY.md)
 
@@ -75,7 +75,10 @@ Migrations in `engramvault/db/migrations.py` run atomically inside `BEGIN IMMEDI
 ## 3. Retrieval, Embeddings & Grounded Synthesis
 
 - **Shared Embedding Engine (`engramvault/search/embeddings.py`)**: A single thread-safe process-wide `EmbeddingEngine` serves ingestion, hybrid search, knowledge dedup, and reindexing, avoiding duplicate ONNX models in RAM. Default `auto` mode uses local **FastEmbed** (`sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2`, 384-dim) with deterministic `native` fallback and explicit `embedding_space_id` tracking.
-- **Hybrid Search (`engramvault/search/hybrid.py`, `db/repositories/search.py`)**: Combines SQLite FTS5 BM25 and cosine vector similarity via Reciprocal Rank Fusion (RRF) across both `chunks` and the Knowledge Layer (`statements`, `decisions`).
+- **Hybrid Search & Vector Caches (`engramvault/search/hybrid.py`, `knowledge/embeddings.py`, `db/repositories/search.py`)**: Combines SQLite FTS5 BM25 and cosine vector similarity via Reciprocal Rank Fusion (RRF) across both `chunks` and the Knowledge Layer (`statements`, `decisions`).
+  - `HybridSearcher` validates chunk embeddings with vectorized NumPy operations and incrementally appends newly inserted chunks (`vector_full_epoch` vs `vector_epoch`) without reloading the full matrix on append-only conversation syncs.
+  - `KnowledgeVectorCache` caches statement and decision vector matrices across both `KnowledgeSearchRepository` and enrichment deduplication (`knowledge/dedup.py`), invalidating automatically on Knowledge Layer mutations or cross-process SQLite `PRAGMA data_version` changes.
+- **Query-Scoped Core Memory Blocks (`db/repositories/context.py`)**: When `engramvault_get_context` or `/api/v1/agent/context` is called with a `query` and no explicit `categories`/`blocks`, global blocks (`category IS NULL`) are always included while category-tagged blocks are filtered to categories matching the query or matched facts (override with `include_all_blocks=true`). A zero-LLM draft helper (`GET /api/memory-blocks/{label}/draft-updates`, CLI `engramvault draft-block <label>`) proposes updates from verified facts/decisions created or confirmed since `block.updated_at`.
 - **Query Planning (`engramvault/knowledge/query_planner.py`, `synthesis_context.py`)**:
   - `extractive`: Direct hybrid chunk search.
   - `structured`: Query-filtered verified facts, decisions, and SCD Type 2 timeline (excluding `REJECTED`).
@@ -89,4 +92,17 @@ Migrations in `engramvault/db/migrations.py` run atomically inside `BEGIN IMMEDI
   - Read (`memory:read`): `engramvault_get_context`, `engramvault_get_blocks`, `engramvault_search`, `engramvault_ask`, `engramvault_get_conversation`, `engramvault_get_entity_graph`.
   - Write (`memory:write`): `engramvault_remember_fact`, `engramvault_remember_decision`, `engramvault_remember_relation`.
   - Curate (`memory:curate`): `engramvault_forget_fact`, `engramvault_update_block`.
-- **Backup & Restore (`Database.backup_to` / `Database.restore_from`)**: Online atomic SQLite backups via `VACUUM INTO`, and verified `engramvault restore` with `PRAGMA integrity_check`, automatic pre-restore safety snapshots, and master-key decryption verification.
+- **Backup & Restore (`Database.backup_to` / `Database.restore_from`)**: Online atomic SQLite backups via `VACUUM INTO` (with Docker helper `deploy/docker-backup.sh`), and verified `engramvault restore` with live-server flock/SQLite write-lock detection (`--force` override), `PRAGMA integrity_check`, automatic pre-restore safety snapshots, and master-key decryption verification.
+
+---
+
+## 5. Architectural Decisions on Optional Subsystems (`v3.1`, Issue `#85`)
+
+Two optional subsystems were explicitly audited after `v3.0.0` to keep long-term maintenance bounded without introducing breaking removals in a minor release:
+
+1. **TypeSafe Jev System 1 (`engramvault/llm/jev*.py`, `/api/jev/*`) — Keep as Optional / Maintenance-Only**:
+   - **Status**: Disabled by default (`jev_enabled=false`). Kept intact across `3.x` for users running a local small model for query routing/reranking, with no new feature expansion planned.
+   - **Exit criterion**: Candidate for extraction into an external plugin or removal in `v4.0` if adoption remains minimal.
+2. **Legacy Regex Heuristic Extractor (`engramvault/knowledge/extractor.py`) — Keep as Offline Fallback & Migration Dependency**:
+   - **Status**: Bypassed whenever an LLM provider is configured (`KnowledgeEnricher`), and invoked only for zero-LLM offline extraction plus deterministic re-validation inside historical migration `v2` (`_backfill_identifiable_source_evidence`).
+   - **Exit criterion**: Frozen (bugfix-only, no new regex rules). Any replacement in `v4.0` must first decouple `migrations.py` v2 backfill from `KnowledgeExtractor`.

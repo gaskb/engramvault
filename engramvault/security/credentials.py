@@ -7,6 +7,7 @@ import hmac
 import json
 import logging
 import secrets
+from typing import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
@@ -40,7 +41,7 @@ class CredentialStore:
     def __init__(self, db):
         self.db = db
 
-    def create(self, name: str, scopes: list[str]) -> dict:
+    def create(self, name: str, scopes: Sequence[str]) -> dict:
         name = name.strip()
         selected = sorted(set(scopes))
         if not name or len(name) > 128 or not selected or not set(selected) <= SCOPES:

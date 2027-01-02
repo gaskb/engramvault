@@ -47,15 +47,15 @@ def handle_mcp_tool_call(
 
         if canonical == "engramvault_get_conversation":
             conv_id = str(arguments.get("conversation_id", "")).strip()
-            res = build_agent_conversation_response(
+            conv_res = build_agent_conversation_response(
                 db=db,
                 conv_id=conv_id,
                 max_messages=int(arguments.get("max_messages", 40)),
                 base_url=base_url,
             )
-            if not res:
+            if not conv_res:
                 return {"isError": True, "content": [{"type": "text", "text": f"Conversazione `{conv_id}` non trovata nel Vault."}]}
-            return {"content": [{"type": "text", "text": res["markdown_transcript"]}], "structuredContent": res}
+            return {"content": [{"type": "text", "text": conv_res["markdown_transcript"]}], "structuredContent": conv_res}
 
         if canonical == "engramvault_ask":
             res = planner.route_query(str(arguments.get("query", "")).strip(), mode=str(arguments.get("mode", "auto")))
@@ -69,6 +69,7 @@ def handle_mcp_tool_call(
                 max_facts=int(arguments.get("max_facts", 50)),
                 max_decisions=int(arguments.get("max_decisions", 20)),
                 blocks=arguments.get("blocks"),
+                include_all_blocks=bool(arguments.get("include_all_blocks", False)),
             )
             return {"content": [{"type": "text", "text": ctx["context_markdown"]}], "structuredContent": ctx}
 

@@ -72,12 +72,12 @@ class EmbeddingEngine:
         self.model_name = model_name or EMBEDDING_MODEL or "default"
         self.configured_model = self.model_name
         self.revision = (os.getenv("ENGRAMVAULT_EMBEDDING_REVISION") or "default").strip()[:128]
-        self._source_dimension = None
-        self._dense_space = None
+        self._source_dimension: Optional[int] = None
+        self._dense_space: Optional[EmbeddingSpace] = None
         self._dimension_lock = threading.Lock()
-        self._last_error = None
-        self._initialization_error = None
-        self._fastembed_artifact = None
+        self._last_error: Optional[str] = None
+        self._initialization_error: Optional[str] = None
+        self._fastembed_artifact: Optional[str] = None
         self.api_url = (
             api_url
             or os.getenv("ENGRAMVAULT_EMBEDDING_API_URL")
@@ -88,7 +88,7 @@ class EmbeddingEngine:
             or os.getenv("ENGRAMVAULT_EMBEDDING_API_KEY")
             or os.getenv("MEMORIA_EMBEDDING_API_KEY", "")
         )
-        self._fastembed_model = None
+        self._fastembed_model: Any = None
         self.active_backend = "native"
         self._init_backend()
         if self.active_backend in ("api", "ollama", "openai", "gemini"):
@@ -357,7 +357,7 @@ class EmbeddingEngine:
                     type(index) is not int or not 0 <= index < len(texts) for index in indices
                 ) or len(set(indices)) != len(indices):
                     return None
-                results = [None] * len(texts)
+                results: List[Optional[EmbeddedVector]] = [None] * len(texts)
                 for row in rows:
                     results[row["index"]] = self._dense_vector(row.get("embedding"))
                 return results
@@ -461,13 +461,13 @@ class EmbeddingEngine:
                 for text in texts
             ]
         self._last_error = None
-        results = [None] * len(texts)
+        results: List[Optional[EmbeddedVector]] = [None] * len(texts)
         positions = [index for index, text in enumerate(texts) if text]
         step = max(1, int(batch_size))
         for start in range(0, len(positions), step):
             group = positions[start : start + step]
             batch = [texts[index] for index in group]
-            vectors = None
+            vectors: Optional[List[Optional[EmbeddedVector]]] = None
             if self.active_backend in ("api", "ollama", "openai", "gemini"):
                 vectors = self._embed_batch_via_api(batch)
             elif self._fastembed_model is not None:
@@ -492,11 +492,11 @@ class EmbeddingEngine:
                     len(group),
                     self._last_error,
                 )
-        space = self.current_space()
-        for index, vector in enumerate(results):
-            if vector is None:
-                results[index] = EmbeddedVector([0.0] * EMBEDDING_DIM, space)
-        return results
+        final_space = self.current_space()
+        return [
+            vector if vector is not None else EmbeddedVector([0.0] * EMBEDDING_DIM, final_space)
+            for vector in results
+        ]
 
     def resolve_target_space(self) -> Optional[EmbeddingSpace]:
         """Resolve an unknown dense dimension with a harmless probe, never activating fallback as dense."""

@@ -42,6 +42,13 @@ def build_memory_blocks_router(db: Database) -> APIRouter:
             raise HTTPException(status_code=404, detail=f"Memory block '{label}' not found")
         return block
 
+    @router.get("/api/memory-blocks/{label}/draft-updates")
+    def draft_memory_block_updates(label: str, limit: int = 20, since: Optional[str] = None):
+        try:
+            return db.draft_memory_block_updates(label=label, limit=limit, since=since)
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
     @router.post("/api/memory-blocks", status_code=201, dependencies=[Depends(require_mutation_auth)])
     def create_memory_block(payload: CreateMemoryBlockRequest):
         try:

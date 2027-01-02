@@ -151,7 +151,7 @@ def run_stdio_server():
                     sys.stdout.write(json.dumps(resp) + "\n")
                     sys.stdout.flush()
                 continue
-            if local_db is None:
+            if local_db is None or local_planner is None:
                 local_db = Database(DEFAULT_DB_PATH)
                 local_planner = QueryPlanner(local_db)
             from engramvault.security.auth import SecurityManager

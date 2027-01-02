@@ -64,7 +64,7 @@ def cmd_sync_claude_code(args, db: Database | None):
         exclude_patterns=args.exclude.split(",") if getattr(args, "exclude", None) else None,
         ignore_file=getattr(args, "ignore_file", None),
     )
-    dest_desc = f"server remoto '{args.remote}'" if args.remote else f"database locale '{db.db_path}'"
+    dest_desc = f"server remoto '{args.remote}'" if args.remote else f"database locale '{db.db_path if db is not None else ''}'"
     print(f"Sincronizzazione log Claude Code verso {dest_desc}...")
     print(f"Sorgente: {syncer.projects_dir}")
 
@@ -95,7 +95,7 @@ def cmd_sync_antigravity(args, db: Database | None):
         exclude_patterns=args.exclude.split(",") if getattr(args, "exclude", None) else None,
         ignore_file=getattr(args, "ignore_file", None),
     )
-    dest_desc = f"server remoto '{args.remote}'" if args.remote else f"database locale '{db.db_path}'"
+    dest_desc = f"server remoto '{args.remote}'" if args.remote else f"database locale '{db.db_path if db is not None else ''}'"
     print(f"Sincronizzazione sessioni Antigravity verso {dest_desc}...")
     print(f"Sorgente: {syncer.antigravity_dir}")
 
@@ -253,8 +253,9 @@ def cmd_restore(args, _db: Database | None):
             args.backup_path,
             target_db,
             master_key=getattr(args, "master_key", None),
+            force=bool(getattr(args, "force", False)),
         )
-    except (FileNotFoundError, ValueError) as exc:
+    except (FileNotFoundError, ValueError, RuntimeError) as exc:
         print(f"Errore ripristino: {exc}", file=sys.stderr)
         sys.exit(1)
     print(f"✓ Ripristino completato (integrity_check={res['integrity']}):")
@@ -292,6 +293,59 @@ def cmd_merge_entity(args, db: Database):
         f"'{res['target_name']}' ({res['target_id']}): "
         f"{res['statements_reassigned']} statement e {res['relations_reassigned']} relazioni riassegnate."
     )
+
+
+def cmd_draft_block(args, db: Database):
+    try:
+        draft = db.draft_memory_block_updates(
+            label=args.label,
+            limit=args.limit,
+            since=args.since,
+        )
+    except LookupError as exc:
+        print(f"Errore: {exc}", file=sys.stderr)
+        sys.exit(1)
+
+    print(
+        f"\nBozza aggiornamenti Core Memory Block '{draft['label']}' ({draft['title']}):"
+    )
+    print(
+        f"  - Budget     : {draft['used_chars']}/{draft['max_chars']} chars "
+        f"({draft['remaining_chars']} residui)"
+    )
+    print(f"  - Categoria  : {draft['category'] or 'global'}")
+    print(f"  - Dal        : {draft['since'] or 'inizio'}")
+    print(
+        f"  - Candidati  : {len(draft['candidate_lines'])} "
+        f"(fatti: {draft['new_facts_count']}, decisioni: {draft['new_decisions_count']}, "
+        f"fuori budget: {draft['overflow_count']})"
+    )
+    if not draft["candidate_lines"]:
+        print("\nNessun nuovo fatto o decisione verificata da proporre.\n")
+        return
+
+    print("\n--- Proposta append (entro budget) ---")
+    print(draft["suggested_append"] or "(nessuna riga entra nel budget residuo)")
+    if draft["overflow_count"] > 0:
+        print(
+            f"\n⚠️  {draft['overflow_count']} righe superano il budget residuo: "
+            "valuta una compattazione manuale prima di applicare."
+        )
+
+    if getattr(args, "apply", False):
+        if not draft["suggested_append"]:
+            print("Nessuna modifica applicata (budget residuo insufficiente).", file=sys.stderr)
+            sys.exit(1)
+        updated = db.update_memory_block(
+            label=draft["label"],
+            content=draft["suggested_append"],
+            operation="append",
+            reviewer="user",
+        )
+        print(
+            f"\n✓ Blocco '{updated['label']}' aggiornato "
+            f"({updated['used_chars']}/{updated['max_chars']} chars)."
+        )
 
 
 def cmd_serve(args, db: Database):
@@ -431,6 +485,7 @@ def main():
     )
     p_restore.add_argument("backup_path", help="Percorso del file di backup .db da ripristinare")
     p_restore.add_argument("--master-key", default=None, help="Master key esplicita per verificare la decifratura dei segreti")
+    p_restore.add_argument("--force", action="store_true", help="Forza il ripristino anche se rileva un processo server attivo")
     p_restore.set_defaults(func=cmd_restore)
 
     # reindex (Issue #77)
@@ -451,6 +506,18 @@ def main():
     p_merge.add_argument("source_id", help="ID dell'entità da unire/rimuovere")
     p_merge.add_argument("target_id", help="ID dell'entità canonica di destinazione")
     p_merge.set_defaults(func=cmd_merge_entity)
+
+    # draft-block (Issue #85)
+    p_draft = subparsers.add_parser(
+        "draft-block",
+        parents=[base_parser],
+        help="Genera una bozza leggera (zero-LLM) di aggiornamenti per un Core Memory Block dai fatti/decisioni verificati",
+    )
+    p_draft.add_argument("label", help="Label del Core Memory Block (es. active_projects)")
+    p_draft.add_argument("--limit", type=int, default=20, help="Numero massimo di righe candidate (default: 20)")
+    p_draft.add_argument("--since", default=None, help="Timestamp ISO UTC di taglio (default: updated_at del blocco)")
+    p_draft.add_argument("--apply", action="store_true", help="Accoda subito al blocco le righe che rientrano nel budget")
+    p_draft.set_defaults(func=cmd_draft_block)
 
     # serve
     p_serve = subparsers.add_parser("serve", parents=[base_parser], help="Avvia il server web dashboard")

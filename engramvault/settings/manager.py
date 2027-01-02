@@ -235,8 +235,12 @@ class SettingsManager:
         prov = provider.lower()
         cleaned = [m.strip() for m in models if m and m.strip()]
         # Preserve order while removing duplicates
-        seen = set()
-        deduped = [m for m in cleaned if not (m in seen or seen.add(m))]
+        seen: set[str] = set()
+        deduped: List[str] = []
+        for m in cleaned:
+            if m not in seen:
+                seen.add(m)
+                deduped.append(m)
         self.db.set_setting(f"models:{prov}", json.dumps(deduped, ensure_ascii=False))
 
     def add_model_to_provider(self, provider: str, model_name: str) -> List[str]:
