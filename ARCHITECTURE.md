@@ -74,7 +74,7 @@ Migrations in `engramvault/db/migrations.py` run atomically inside `BEGIN IMMEDI
 
 ## 3. Retrieval, Embeddings & Grounded Synthesis
 
-- **Shared Embedding Engine (`engramvault/search/embeddings.py`)**: A single thread-safe process-wide `EmbeddingEngine` serves ingestion, hybrid search, knowledge dedup, and reindexing, avoiding duplicate ONNX models in RAM. Default `auto` mode uses local **FastEmbed** (`intfloat/multilingual-e5-small`, 384-dim) with deterministic `native` fallback and explicit `embedding_space_id` tracking.
+- **Shared Embedding Engine (`engramvault/search/embeddings.py`)**: A single thread-safe process-wide `EmbeddingEngine` serves ingestion, hybrid search, knowledge dedup, and reindexing, avoiding duplicate ONNX models in RAM. Default `auto` mode uses local **FastEmbed** (`sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2`, 384-dim) with deterministic `native` fallback and explicit `embedding_space_id` tracking.
 - **Hybrid Search (`engramvault/search/hybrid.py`, `db/repositories/search.py`)**: Combines SQLite FTS5 BM25 and cosine vector similarity via Reciprocal Rank Fusion (RRF) across both `chunks` and the Knowledge Layer (`statements`, `decisions`).
 - **Query Planning (`engramvault/knowledge/query_planner.py`, `synthesis_context.py`)**:
   - `extractive`: Direct hybrid chunk search.

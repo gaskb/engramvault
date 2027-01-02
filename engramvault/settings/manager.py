@@ -338,7 +338,7 @@ class SettingsManager:
         raw_models = resp.json().get("models", [])
         skip_patterns = (
             "-tuning", "-image", "-tts", "-transcribe",
-            "robotics", "computer-use", "customtools", "gemini-2.5-flash",
+            "robotics", "computer-use", "customtools",
         )
         fetched: List[str] = []
         for rm in raw_models:

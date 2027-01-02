@@ -61,6 +61,13 @@ VEC_WEIGHT = float(_env("VEC_WEIGHT", "1.0"))
 # Semantic deduplication threshold (0.0 disables deduplication)
 DEDUP_THRESHOLD = float(_env("DEDUP_THRESHOLD", "0.88"))
 
+# Reverse-proxy awareness for HTTPS deployments behind Nginx/Caddy/Traefik (#82)
+PROXY_HEADERS = _env("PROXY_HEADERS", "true").lower() in ("true", "1", "yes")
+FORWARDED_ALLOW_IPS = _env(
+    "FORWARDED_ALLOW_IPS",
+    os.getenv("FORWARDED_ALLOW_IPS", "127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"),
+)
+
 # Watcher & Incoming settings
 DEFAULT_INCOMING_DIR = Path(_env("INCOMING_DIR", str(DEFAULT_DATA_DIR / "incoming")))
 WATCH_INTERVAL = int(_env("WATCH_INTERVAL", "5"))

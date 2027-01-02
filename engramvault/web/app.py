@@ -1,15 +1,13 @@
 import asyncio
 import threading
 import logging
-import shutil
-import tempfile
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Dict, Optional
 
 from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import request_validation_exception_handler
-from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -36,7 +34,6 @@ from engramvault.config import (
 )
 from engramvault.db.engine import Database
 from engramvault.i18n import get_available_locales, get_locale_bundle, load_all_locales
-from engramvault.ingest.pipeline import ingest_source
 from engramvault.ingest.watcher import DropFolderWatcher
 from engramvault.knowledge.enricher import KnowledgeEnricher
 from engramvault.knowledge.query_planner import QueryPlanner
@@ -50,7 +47,6 @@ from engramvault.security.auth import (
     SecurityManager,
     verify_web_session,
 )
-from engramvault.seed.seed_data import seed_database
 from engramvault.settings.manager import SettingsManager
 from engramvault.themes import ThemeManager
 from engramvault.web.routes.curation import require_curator

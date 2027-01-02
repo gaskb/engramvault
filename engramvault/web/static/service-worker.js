@@ -72,14 +72,15 @@ self.addEventListener('fetch', (event) => {
         return;
     }
 
-    // Static assets: Stale-While-Revalidate
-    if (PRECACHE_ASSETS.includes(url.pathname) && !url.search) {
+    // Static assets: Stale-While-Revalidate (supports versioned ?v= cache-busting query strings, #82)
+    const isVersionedOnly = !url.search || (url.searchParams.has('v') && Array.from(url.searchParams.keys()).length === 1);
+    if (PRECACHE_ASSETS.includes(url.pathname) && isVersionedOnly) {
         event.respondWith(
             caches.open(CACHE_NAME).then((cache) => {
-                return cache.match(request).then((cachedResponse) => {
+                return cache.match(request, { ignoreSearch: true }).then((cachedResponse) => {
                     const fetchPromise = fetch(request).then((networkResponse) => {
                         if (networkResponse && networkResponse.status === 200 && !networkResponse.redirected && !networkResponse.headers.get("Cache-Control")?.includes("no-store")) {
-                            cache.put(request, networkResponse.clone());
+                            cache.put(url.pathname, networkResponse.clone());
                         }
                         return networkResponse;
                     }).catch(() => null);

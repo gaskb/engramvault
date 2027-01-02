@@ -1,7 +1,13 @@
 import argparse
 import sys
 from pathlib import Path
-from engramvault.config import DEFAULT_DB_PATH, DEFAULT_INCOMING_DIR, WATCH_INTERVAL
+from engramvault.config import (
+    DEFAULT_DB_PATH,
+    DEFAULT_INCOMING_DIR,
+    FORWARDED_ALLOW_IPS,
+    PROXY_HEADERS,
+    WATCH_INTERVAL,
+)
 from engramvault.db.engine import Database
 from engramvault.ingest.pipeline import ingest_source
 from engramvault.search.hybrid import HybridSearcher
@@ -111,27 +117,29 @@ def cmd_sync_antigravity(args, db: Database | None):
 
 def cmd_enrich(args, db: Database):
     from engramvault.knowledge.enricher import KnowledgeEnricher
-    from engramvault.llm.client import LLMClient
     from engramvault.settings.manager import SettingsManager
 
     settings_mgr = SettingsManager(db)
     if args.provider and args.provider != "auto":
-        prov_key = "qwen" if args.provider == "ollama" else args.provider
-        api_key = db.get_setting(f"llm_api_key_{prov_key}")
-        base_url = db.get_setting(f"llm_base_url_{prov_key}")
-        llm = LLMClient(provider=prov_key, api_key=api_key, model=args.model, base_url=base_url)
+        llm = settings_mgr.get_llm_client(provider_name=args.provider, model=args.model)
     else:
-        llm = settings_mgr.get_llm_client()
-        if args.model:
-            llm.model = args.model
-            if llm._provider_impl is not None:
-                llm._provider_impl.model = args.model
+        llm = settings_mgr.get_llm_client(model=args.model)
     enricher = KnowledgeEnricher(db, llm=llm, delay_between_calls=args.delay)
-    mode_desc = "ricostruzione completa (--rebuild)" if args.rebuild else "incrementale"
+    wipe_all = bool(getattr(args, "wipe_all", False))
+    eff_rebuild = bool(args.rebuild or wipe_all)
+    if wipe_all:
+        mode_desc = "ricostruzione totale (--rebuild --wipe-all)"
+    elif eff_rebuild:
+        mode_desc = "ricostruzione estratti (--rebuild, preserva USER_CONFIRMED/manuali)"
+    else:
+        mode_desc = "incrementale"
     print(f"Avvio pipeline di estrazione conoscenza [{mode_desc}]...")
     print(f"Modello: {enricher.status['extractor_model']} (delay: {args.delay}s)")
 
-    res = enricher.run_batch(limit=args.limit, rebuild=args.rebuild, delay=args.delay)
+    batch_kwargs = {"limit": args.limit, "rebuild": eff_rebuild, "delay": args.delay}
+    if wipe_all:
+        batch_kwargs["wipe_all"] = True
+    res = enricher.run_batch(**batch_kwargs)
     print(f"\n✓ Batch enrichment completato:")
     print(f"  - Elaborate       : {res['processed']} / {res['total_to_process']}")
     print(f"  - Nuovi fatti     : {res['new_facts']}")
@@ -265,12 +273,16 @@ def cmd_reindex(args, db: Database):
     engine = get_shared_embedding_engine()
     res = reindex_database_embeddings(db, engine, batch_size=args.batch_size)
     status = res.get("status", "unknown")
+    idx_status = res.get("index_status") or {}
+    failed = ((idx_status.get("reindex") or {}).get("failed")) or 0
     print(f"✓ Reindex embeddings completato (status={status}):")
-    print(f"  - Chunks elaborati : {res.get('processed', 0)}")
-    print(f"  - Falliti          : {res.get('failed', 0)}")
-    idx = (res.get("index_status") or {}).get("index") or {}
+    print(f"  - Chunks elaborati     : {res.get('reindexed_chunks', 0)}")
+    print(f"  - Statements elaborati : {res.get('reindexed_statements', 0)}")
+    print(f"  - Decisions elaborate  : {res.get('reindexed_decisions', 0)}")
+    print(f"  - Falliti              : {failed}")
+    idx = idx_status.get("index") or {}
     if idx:
-        print(f"  - Copertura chunks : {idx.get('completed', 0)} / {idx.get('total', 0)}")
+        print(f"  - Copertura chunks     : {idx.get('completed', 0)} / {idx.get('total', 0)}")
 
 
 def cmd_merge_entity(args, db: Database):
@@ -287,7 +299,13 @@ def cmd_serve(args, db: Database):
     from engramvault.web.app import create_app
     app = create_app(db.db_path)
     print(f"Avvio Dashboard Web su http://{args.host}:{args.port}")
-    uvicorn.run(app, host=args.host, port=args.port)
+    uvicorn.run(
+        app,
+        host=args.host,
+        port=args.port,
+        proxy_headers=getattr(args, "proxy_headers", PROXY_HEADERS),
+        forwarded_allow_ips=getattr(args, "forwarded_allow_ips", FORWARDED_ALLOW_IPS),
+    )
 
 
 def main():
@@ -350,7 +368,8 @@ def main():
     p_enrich.add_argument("--limit", type=int, default=None, help="Numero massimo di conversazioni da elaborare")
     p_enrich.add_argument("--provider", default=None, choices=["auto", "anthropic", "openai", "gemini", "grok", "deepseek", "qwen", "openrouter", "ollama"], help="Provider LLM da usare")
     p_enrich.add_argument("--model", default=None, help="Modello LLM specifico per estrazione")
-    p_enrich.add_argument("--rebuild", action="store_true", help="Azzera e ri-estrae da zero la conoscenza su tutte le conversazioni")
+    p_enrich.add_argument("--rebuild", action="store_true", help="Ri-estrae da zero la conoscenza derivata dalle conversazioni (preserva USER_CONFIRMED e record manuali)")
+    p_enrich.add_argument("--wipe-all", action="store_true", help="Con --rebuild, rimuove anche i record USER_CONFIRMED e manuali")
     p_enrich.add_argument("--delay", type=float, default=0.1, help="Ritardo in secondi tra le chiamate LLM")
     p_enrich.set_defaults(func=cmd_enrich)
 
@@ -437,6 +456,17 @@ def main():
     p_serve = subparsers.add_parser("serve", parents=[base_parser], help="Avvia il server web dashboard")
     p_serve.add_argument("--host", default="0.0.0.0")
     p_serve.add_argument("--port", type=int, default=8080)
+    p_serve.add_argument(
+        "--proxy-headers",
+        action=argparse.BooleanOptionalAction,
+        default=PROXY_HEADERS,
+        help="Abilita lettura X-Forwarded-Proto/X-Forwarded-For da reverse proxy fidati",
+    )
+    p_serve.add_argument(
+        "--forwarded-allow-ips",
+        default=FORWARDED_ALLOW_IPS,
+        help="IP/CIDR reverse proxy fidati per header X-Forwarded-* (default: loopback + RFC1918)",
+    )
     p_serve.set_defaults(func=cmd_serve)
 
     args = parser.parse_args()

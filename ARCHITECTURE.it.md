@@ -43,7 +43,7 @@ Le migrazioni in `engramvault/db/migrations.py` sono atomiche (`BEGIN IMMEDIATE`
 
 ## 3. Retrieval, Embedding & Sintesi Citata
 
-- **Motore Embedding Condiviso (`engramvault/search/embeddings.py`)**: Un'unica istanza thread-safe di `EmbeddingEngine` per processo serve ingestione, ricerca ibrida, deduplica e reindex senza duplicare modelli ONNX in RAM. Modalità `auto`: **FastEmbed** locale (`intfloat/multilingual-e5-small`, 384d) con fallback `native` e tracciamento esplicito di `embedding_space_id`.
+- **Motore Embedding Condiviso (`engramvault/search/embeddings.py`)**: Un'unica istanza thread-safe di `EmbeddingEngine` per processo serve ingestione, ricerca ibrida, deduplica e reindex senza duplicare modelli ONNX in RAM. Modalità `auto`: **FastEmbed** locale (`sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2`, 384d) con fallback `native` e tracciamento esplicito di `embedding_space_id`.
 - **Ricerca Ibrida (`engramvault/search/hybrid.py`, `db/repositories/search.py`)**: Combina SQLite FTS5 BM25 e similarità coseno tramite Reciprocal Rank Fusion (RRF) sia sui `chunks` sia sul Knowledge Layer (`statements`, `decisions`).
 - **Query Planner (`engramvault/knowledge/query_planner.py`, `synthesis_context.py`)**:
   - `extractive`: Ricerca ibrida diretta sui chunk.
