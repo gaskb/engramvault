@@ -270,13 +270,41 @@ class AntigravitySyncer:
                         api_token=self.api_token,
                     )
 
-                    if resp.get("status") == "success":
+                    status = resp.get("status")
+                    if status == "success":
                         for f in valid_batch:
                             rel_key = str(f.relative_to(self.antigravity_dir))
                             mtime, size = pre_stats[f]
                             synced_map[rel_key] = {"mtime": mtime, "size": size}
                             synced_count += 1
                         save_sync_state(self.state_file, state)
+                    elif status == "partial_conflict":
+                        conflict_refs = {
+                            str(c.get("external_ref") or "").strip()
+                            for c in (resp.get("conflicts") or [])
+                            if isinstance(c, dict) and str(c.get("external_ref") or "").strip()
+                        }
+                        if not conflict_refs:
+                            error_count += len(valid_batch)
+                        else:
+                            batch_synced = 0
+                            for f in valid_batch:
+                                cid = _extract_cid(f)
+                                if cid in conflict_refs:
+                                    logger.warning(
+                                        "Conflitto append-only per sessione Antigravity '%s' (%s); saltata.",
+                                        cid,
+                                        f.name,
+                                    )
+                                    error_count += 1
+                                else:
+                                    rel_key = str(f.relative_to(self.antigravity_dir))
+                                    mtime, size = pre_stats[f]
+                                    synced_map[rel_key] = {"mtime": mtime, "size": size}
+                                    synced_count += 1
+                                    batch_synced += 1
+                            if batch_synced > 0:
+                                save_sync_state(self.state_file, state)
                     else:
                         error_count += len(valid_batch)
                 except Exception as e:

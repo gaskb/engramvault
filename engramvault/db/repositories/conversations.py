@@ -134,6 +134,15 @@ class ConversationRepository:
             if changed_ids:
                 self._mark_changed_evidence_disputed(conn, conv_id, changed_ids)
 
+            # Re-queue enriched conversations when new turns are appended or history changes (#80)
+            if changed_ids:
+                merged_meta.pop("enriched", None)
+                if "enriched_message_count" in merged_meta:
+                    merged_meta["enriched_message_count"] = 0
+            elif merged_meta.get("enriched") and len(conv.messages) > prev_count:
+                merged_meta.setdefault("enriched_message_count", prev_count)
+                merged_meta.pop("enriched", None)
+
             conn.execute(
                 "UPDATE conversations SET title = ?, content_hash = ?, metadata_json = ? WHERE id = ?",
                 (
@@ -503,7 +512,11 @@ class ConversationRepository:
         sql = """
             SELECT id, provider, title, created_at, metadata_json
             FROM conversations
-            WHERE metadata_json IS NULL OR metadata_json NOT LIKE '%"enriched": true%'
+            WHERE metadata_json IS NULL
+               OR CASE
+                    WHEN json_valid(metadata_json) THEN COALESCE(json_extract(metadata_json, '$.enriched'), 0)
+                    ELSE 0
+                  END != 1
             ORDER BY created_at DESC
         """
         if limit:
@@ -517,7 +530,11 @@ class ConversationRepository:
         sql = """
             SELECT COUNT(*) AS cnt
             FROM conversations
-            WHERE metadata_json IS NULL OR metadata_json NOT LIKE '%"enriched": true%'
+            WHERE metadata_json IS NULL
+               OR CASE
+                    WHEN json_valid(metadata_json) THEN COALESCE(json_extract(metadata_json, '$.enriched'), 0)
+                    ELSE 0
+                  END != 1
         """
         with self._get_connection() as conn:
             cur = conn.execute(sql)
@@ -535,10 +552,16 @@ class ConversationRepository:
                 except Exception as exc:
                     logger.debug("Invalid metadata_json for conversation %s: %s", conv_id, exc)
 
+            msg_cnt_row = conn.execute(
+                "SELECT COUNT(*) AS c FROM messages WHERE conversation_id = ?", (conv_id,)
+            ).fetchone()
+            msg_count = int(msg_cnt_row["c"] if msg_cnt_row else 0)
+
             meta["enriched"] = True
             meta["enriched_at"] = _utc_now_iso()
             meta["extractor_model"] = model_name
             meta["extracted_count"] = extracted_count
+            meta["enriched_message_count"] = msg_count
 
             conn.execute(
                 "UPDATE conversations SET metadata_json = ? WHERE id = ?",
