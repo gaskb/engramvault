@@ -1,5 +1,6 @@
 import os
 from typing import Any, Dict, List, Optional
+from engramvault.config import _env
 from engramvault.llm.base import BaseLLMProvider, LLMResponse
 
 
@@ -15,9 +16,9 @@ class GrokProvider(BaseLLMProvider):
         model: Optional[str] = None,
     ):
         super().__init__(
-            api_key=api_key or os.getenv("XAI_API_KEY") or os.getenv("GROK_API_KEY") or os.getenv("MEMORIA_LLM_API_KEY"),
+            api_key=api_key or os.getenv("XAI_API_KEY") or os.getenv("GROK_API_KEY") or _env("LLM_API_KEY"),
             base_url=base_url or os.getenv("XAI_BASE_URL") or "https://api.x.ai/v1",
-            model=model or os.getenv("MEMORIA_LLM_MODEL") or "grok-2-1212",
+            model=model or _env("LLM_MODEL") or "grok-2-1212",
         )
 
     @property

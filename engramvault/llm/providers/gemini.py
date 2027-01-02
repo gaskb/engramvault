@@ -1,5 +1,6 @@
 import os
 from typing import Any, Dict, List, Optional
+from engramvault.config import _env
 from engramvault.llm.base import BaseLLMProvider, LLMResponse
 
 
@@ -16,13 +17,13 @@ class GeminiProvider(BaseLLMProvider):
         model: Optional[str] = None,
     ):
         super().__init__(
-            api_key=api_key or os.getenv("GEMINI_API_KEY") or os.getenv("MEMORIA_LLM_API_KEY"),
+            api_key=api_key or os.getenv("GEMINI_API_KEY") or _env("LLM_API_KEY"),
             base_url=(
                 base_url
                 or os.getenv("GEMINI_BASE_URL")
                 or "https://generativelanguage.googleapis.com"
             ),
-            model=model or os.getenv("MEMORIA_LLM_MODEL") or "gemini-3-flash-preview",
+            model=model or _env("LLM_MODEL") or "gemini-3-flash-preview",
         )
 
     @property

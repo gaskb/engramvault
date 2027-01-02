@@ -211,6 +211,7 @@ class KnowledgeEnricher:
             "is_running": False,
             "total_to_process": 0,
             "processed": 0,
+            "failed": 0,
             "new_facts": 0,
             "new_decisions": 0,
             "new_relations": 0,
@@ -548,6 +549,17 @@ class KnowledgeEnricher:
             )
         elif not self.llm.is_configured():
             extracted_count = self._ingest_heuristic_fallback(conv_record, conv_id)
+        elif self._last_llm_error:
+            # Transient LLM error (429/5xx/timeout/connection): leave unenriched for retry (#72)
+            self.status["failed"] = self.status.get("failed", 0) + 1
+            self.status["error"] = self._last_llm_error
+            logger.warning(
+                "Skipping enrichment mark for '%s' (%s) after transient LLM error: %s",
+                title,
+                conv_id,
+                self._last_llm_error,
+            )
+            return
         else:
             extracted_count = 0
 
@@ -580,6 +592,7 @@ class KnowledgeEnricher:
             "is_running": True,
             "total_to_process": total,
             "processed": 0,
+            "failed": 0,
             "new_facts": 0,
             "new_decisions": 0,
             "new_relations": 0,

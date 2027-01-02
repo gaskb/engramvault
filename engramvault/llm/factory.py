@@ -1,5 +1,6 @@
 import os
 from typing import Dict, Optional, Type
+from engramvault.config import _env
 from engramvault.llm.base import BaseLLMProvider
 from engramvault.llm.providers.anthropic import AnthropicProvider
 from engramvault.llm.providers.openai import OpenAIProvider
@@ -41,11 +42,11 @@ def detect_provider(
         p = provider_name.lower()
         return CANONICAL_PROVIDERS.get(p, p)
 
-    env_provider = os.getenv("MEMORIA_LLM_PROVIDER", "").lower()
+    env_provider = _env("LLM_PROVIDER", "").lower()
     if env_provider in PROVIDER_REGISTRY:
         return CANONICAL_PROVIDERS.get(env_provider, env_provider)
 
-    m = (model or os.getenv("MEMORIA_LLM_MODEL", "")).lower()
+    m = (model or _env("LLM_MODEL", "")).lower()
     if "claude" in m:
         return "anthropic"
     if m.startswith(("gpt", "o1", "o3", "chatgpt")):
@@ -59,7 +60,7 @@ def detect_provider(
     if "qwen" in m:
         return "qwen"
 
-    u = (base_url or os.getenv("MEMORIA_LLM_BASE_URL", "")).lower()
+    u = (base_url or _env("LLM_BASE_URL", "")).lower()
     if "anthropic.com" in u:
         return "anthropic"
     if "openai.com" in u:

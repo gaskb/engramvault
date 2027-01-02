@@ -5,7 +5,9 @@ from typing import Any, Dict, List, Optional
 
 import httpx
 
+from engramvault.config import _env
 from engramvault.db.engine import Database
+from engramvault.llm.factory import CANONICAL_PROVIDERS
 
 # Provider metadata and known out-of-the-box models
 PROVIDER_DEFAULTS: Dict[str, Dict[str, Any]] = {
@@ -123,8 +125,13 @@ class SettingsManager:
     def __init__(self, db: Database):
         self.db = db
 
+    @staticmethod
+    def _normalize_provider(provider: Optional[str]) -> str:
+        raw = (provider or "").strip().lower()
+        return CANONICAL_PROVIDERS.get(raw, raw)
+
     def get_api_key(self, provider: str) -> str:
-        prov = provider.lower()
+        prov = self._normalize_provider(provider)
         key = self.db.get_setting(f"api_key:{prov}")
         if key:
             return key
@@ -133,33 +140,61 @@ class SettingsManager:
             return os.getenv(env_var, "")
         if prov == "grok" and os.getenv("GROK_API_KEY"):
             return os.getenv("GROK_API_KEY", "")
+        generic_key = _env("LLM_API_KEY", "").strip()
+        env_prov = self._normalize_provider(_env("LLM_PROVIDER", ""))
+        if generic_key and generic_key != "dummy" and (not env_prov or env_prov == prov):
+            return generic_key
         return ""
 
     def get_base_url(self, provider: str) -> str:
-        prov = provider.lower()
+        prov = self._normalize_provider(provider)
         url = self.db.get_setting(f"base_url:{prov}")
         if url:
             return url
-        env_var = PROVIDER_DEFAULTS.get(prov, {}).get("env_url", "")
-        if env_var and os.getenv(env_var):
-            return os.getenv(env_var, "")
+        if prov == "qwen":
+            env_u = (
+                os.getenv("QWEN_BASE_URL")
+                or os.getenv("DASHSCOPE_BASE_URL")
+                or _env("LLM_BASE_URL", "")
+            ).strip()
+            if env_u:
+                return env_u
+        else:
+            env_var = PROVIDER_DEFAULTS.get(prov, {}).get("env_url", "")
+            if env_var and os.getenv(env_var):
+                return os.getenv(env_var, "")
+            env_prov = self._normalize_provider(_env("LLM_PROVIDER", ""))
+            generic_url = _env("LLM_BASE_URL", "").strip()
+            if generic_url and env_prov == prov:
+                return generic_url
         return PROVIDER_DEFAULTS.get(prov, {}).get("default_url", "")
 
     def is_provider_configured(self, provider: str) -> bool:
-        prov = provider.lower()
+        prov = self._normalize_provider(provider)
         meta = PROVIDER_DEFAULTS.get(prov)
         if not meta:
             return False
         if meta.get("is_local"):
-            return True
+            stored_prov = self._normalize_provider(self.db.get_setting("active_provider"))
+            env_prov = self._normalize_provider(_env("LLM_PROVIDER", ""))
+            return bool(
+                stored_prov == "qwen"
+                or env_prov == "qwen"
+                or (self.db.get_setting("base_url:qwen") or "").strip()
+                or (self.db.get_setting("api_key:qwen") or "").strip()
+                or os.getenv("QWEN_BASE_URL")
+                or os.getenv("DASHSCOPE_BASE_URL")
+                or os.getenv("DASHSCOPE_API_KEY")
+                or _env("LLM_BASE_URL", "").strip()
+            )
         key = self.get_api_key(prov)
         return bool(key and key != "dummy")
 
     def get_active_provider(self) -> str:
-        stored = self.db.get_setting("active_provider")
-        if stored and stored.lower() in PROVIDER_DEFAULTS:
-            return stored.lower()
-        env_p = os.getenv("MEMORIA_LLM_PROVIDER", "").lower()
+        stored = self._normalize_provider(self.db.get_setting("active_provider"))
+        if stored and stored in PROVIDER_DEFAULTS:
+            return stored
+        env_p = self._normalize_provider(_env("LLM_PROVIDER", ""))
         if env_p and env_p in PROVIDER_DEFAULTS:
             return env_p
         for p in ("deepseek", "openrouter", "anthropic", "gemini", "openai", "grok"):
@@ -170,7 +205,7 @@ class SettingsManager:
         return "qwen"
 
     def get_active_model(self, provider: Optional[str] = None) -> str:
-        prov = (provider or self.get_active_provider()).lower()
+        prov = self._normalize_provider(provider or self.get_active_provider())
         models = self.get_models_for_provider(prov)
         stored = self.db.get_setting(f"active_model:{prov}")
         if stored and (stored in models or not models):
@@ -179,8 +214,8 @@ class SettingsManager:
             global_model = self.db.get_setting("active_model")
             if global_model and (global_model in models or not models):
                 return global_model
-        env_m = os.getenv("MEMORIA_LLM_MODEL")
-        if env_m and not provider and (env_m in models or not models):
+        env_m = _env("LLM_MODEL", "").strip()
+        if env_m and (not provider or prov == self._normalize_provider(_env("LLM_PROVIDER", ""))):
             return env_m
         return models[0] if models else "qwen2.5:3b"
 
@@ -418,8 +453,10 @@ class SettingsManager:
         """Creates an initialized LLMClient using current settings."""
         from engramvault.llm.client import LLMClient
 
-        p = (provider_name or self.get_active_provider()).lower()
+        p = self._normalize_provider(provider_name or self.get_active_provider())
         m = model or self.get_active_model(p)
+        if p == "qwen" and provider_name is None and not self.is_provider_configured("qwen"):
+            return LLMClient(provider="qwen", model=m, api_key="", base_url="")
         key = self.get_api_key(p)
         url = self.get_base_url(p)
         return LLMClient(provider=p, model=m, api_key=key, base_url=url)

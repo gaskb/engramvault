@@ -1,6 +1,7 @@
 import os
 import re
 from typing import Any, Dict, List, Optional
+from engramvault.config import _env
 from engramvault.llm.base import BaseLLMProvider, LLMResponse
 
 
@@ -16,16 +17,20 @@ class QwenProvider(BaseLLMProvider):
         base_url: Optional[str] = None,
         model: Optional[str] = None,
     ):
-        super().__init__(
-            api_key=api_key or os.getenv("DASHSCOPE_API_KEY") or os.getenv("MEMORIA_LLM_API_KEY") or "dummy",
-            base_url=(
-                base_url
-                or os.getenv("QWEN_BASE_URL")
+        resolved_base = (
+            base_url
+            if base_url is not None
+            else (
+                os.getenv("QWEN_BASE_URL")
                 or os.getenv("DASHSCOPE_BASE_URL")
-                or os.getenv("MEMORIA_LLM_BASE_URL")
+                or _env("LLM_BASE_URL")
                 or "http://localhost:11434/v1"
-            ),
-            model=model or os.getenv("MEMORIA_LLM_MODEL") or "qwen2.5:3b",
+            )
+        )
+        super().__init__(
+            api_key=api_key if api_key is not None else (os.getenv("DASHSCOPE_API_KEY") or _env("LLM_API_KEY") or "dummy"),
+            base_url=resolved_base,
+            model=model or _env("LLM_MODEL") or "qwen2.5:3b",
         )
 
     @property

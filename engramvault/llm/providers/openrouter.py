@@ -1,6 +1,7 @@
 import os
 from typing import Any, Dict, List, Optional
 
+from engramvault.config import _env
 from engramvault.llm.base import BaseLLMProvider, LLMResponse
 
 
@@ -17,9 +18,9 @@ class OpenRouterProvider(BaseLLMProvider):
         model: Optional[str] = None,
     ):
         super().__init__(
-            api_key=api_key or os.getenv("OPENROUTER_API_KEY") or os.getenv("MEMORIA_LLM_API_KEY"),
+            api_key=api_key or os.getenv("OPENROUTER_API_KEY") or _env("LLM_API_KEY"),
             base_url=base_url or os.getenv("OPENROUTER_BASE_URL") or "https://openrouter.ai/api/v1",
-            model=model or os.getenv("MEMORIA_LLM_MODEL") or "deepseek/deepseek-chat-v3-0324",
+            model=model or _env("LLM_MODEL") or "deepseek/deepseek-chat-v3-0324",
         )
 
     @property

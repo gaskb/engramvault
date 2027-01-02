@@ -140,6 +140,8 @@ def test_refresh_all_models_endpoint(tmp_path):
     db_path = tmp_path / "test_refresh_all.db"
     app = create_app(db_path)
     client = TestClient(app, headers=ADMIN_HEADERS)
+    # Explicitly activate local qwen/ollama provider before refreshing configured providers (#72)
+    assert client.post("/api/settings", json={"active_provider": "qwen"}).status_code == 200
 
     with patch.object(SettingsManager, "fetch_live_models") as mock_fetch:
         mock_fetch.return_value = {"status": "success", "count": 3, "models": ["m1", "m2", "m3"]}
