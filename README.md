@@ -1,8 +1,8 @@
-# EngramVault — AI Memory Vault (`engramvault.net` · `engramvault.dev`) — v2.29.3
+# EngramVault — AI Memory Vault (`engramvault.net` · `engramvault.dev`) — v2.29.4
 
 > **Self-hosted, local-first AI Conversation Vault, Epistemic Knowledge Layer (`Core Memory Blocks` · `FACT` · `DECISION` · `CLAIM`), Hybrid FTS5 + Vector Search Engine, and Native MCP 2.0 Server for AI Agents.**
 
-[![Version](https://img.shields.io/badge/EngramVault-v2.29.3-emerald.svg)](https://engramvault.net)
+[![Version](https://img.shields.io/badge/EngramVault-v2.29.4-emerald.svg)](https://engramvault.net)
 [![REST API](https://img.shields.io/badge/REST_API-v1-teal.svg)](#agent-api--native-mcp-20-server)
 [![MCP Ready](https://img.shields.io/badge/MCP-2.0-indigo.svg)](#agent-api--native-mcp-20-server)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
@@ -14,6 +14,7 @@
 
 ## ✨ What's New (`v2.25` → `v2.29`)
 
+- **Web UI Polish, Verified Restore & CLI Ops (`v2.29.4`, #76–#77)**: Fixed live EN ↔ IT switching and all 29 missing i18n keys, consistent HTTP error handling, Web UI Logout, seamless cookie refresh on password rotation, HTTP-LAN clipboard fallback, real Ingest drag-and-drop, modal accessibility, and `"engramvault"` MCP onboarding config; added `engramvault restore` (with `PRAGMA integrity_check`, pre-restore safety snapshot, and master-key diagnostics), `engramvault reindex`, Admin Settings Online Backups UI, lazy local DB init + `--api-token` for remote sync, `SettingsManager`-backed `enrich`, `fastembed` in `pyproject.toml`, leaner production Dockerfile (no `pytest`, 60s healthcheck start-period), and sanitized systemd/macOS sync templates.
 - **Knowledge Graph, Retrieval & Incremental Append (`v2.29.3`, #54, #74–#75)**: Fixed unified `stats.relations`, orphan cleanup (`object_entity_id`), verification-aware `merge_entities()` dedup, stale knowledge embeddings, FTS5 `WHEN` trigger guards (`v8`), and `/api/embeddings/status` knowledge counts; deduplicated batch enrichment, aligned `/context` category filtering with taxonomy keywords, injected Core Memory Blocks and token-based budgeting into `/ask`, fixed `structured` filtering and Jev reranker keys; added immutable `source_excerpt` (`v9`), incremental prefix-preserving conversation append, `keep_msg_by_seq` dedup provenance, and per-conversation `append_only` batch conflict reporting.
 - **Core Engine Reliability (`v2.29.2`, #71–#73)**: Fixed FastEmbed cold-start Knowledge Layer vector search, unified onto a single shared `EmbeddingEngine` outside SQLite write locks, honored `ENGRAMVAULT_LLM_*` env vars without false default Ollama on clean containers, stopped transient LLM errors from marking chats enriched, fixed the watcher `.err.txt` loop, respected `#65` and upload filenames in `/api/ingest`, and hardened Gemini/Claude Code/ChatGPT adapters and syncers.
 - **Security & Epistemic Hardening (`v2.29.1`, #68–#70)**: Enforced `memory:curate` scope and `verification_events` auditing on `forget_fact` and `update_block` (REST + MCP); eliminated Stored/DOM XSS across custom themes, Admin Settings, and delegated UI actions; added bounded zip-bomb checks to ChatGPT/Claude/Gemini adapters and fixed `.no-vault` privacy leaks in Antigravity and Claude Code syncers.
@@ -77,7 +78,7 @@ For deeper internals, schema migrations, and retrieval benchmarks, see **[ARCHIT
 docker run -d --name engramvault \
   -p 5006:8080 \
   -v engramvault_data:/app/data \
-  gaskb/engramvault:v2.29.3
+  gaskb/engramvault:v2.29.4
 ```
 
 1. **Owner-Only First-Run Bootstrap**: On a brand-new vault, read the one-time setup token from the host volume:
