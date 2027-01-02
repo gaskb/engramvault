@@ -13,7 +13,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt ./
-RUN pip install --no-cache-dir --no-compile setuptools -r requirements.txt
+RUN grep -Ev '^(pytest|#|\s*$)' requirements.txt > /tmp/requirements-runtime.txt \
+    && pip install --no-cache-dir --no-compile setuptools -r /tmp/requirements-runtime.txt \
+    && rm -f /tmp/requirements-runtime.txt
 
 COPY pyproject.toml README.md ./
 COPY engramvault/ ./engramvault/
@@ -28,7 +30,7 @@ USER appuser
 
 EXPOSE 8080
 
-HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
     CMD curl -fsS http://127.0.0.1:8080/health >/dev/null || exit 1
 
 CMD ["python", "-m", "engramvault.cli.main", "serve", "--host", "0.0.0.0", "--port", "8080", "--db", "/app/data/vault.db"]

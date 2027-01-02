@@ -501,6 +501,137 @@ class Database:
             "created_at": utc_now_iso(),
         }
 
+    @classmethod
+    def restore_from(
+        cls,
+        backup_path: Path | str,
+        target_db_path: Path | str,
+        master_key: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """
+        Restores a SQLite backup onto `target_db_path` with:
+        1. `PRAGMA integrity_check` and EngramVault schema validation on the backup
+        2. Automatic pre-restore safety snapshot of the existing target DB (if present)
+        3. Atomic replacement (plus stale WAL/SHM cleanup)
+        4. Explicit master-key verification/warning for encrypted settings (#77)
+        """
+        import os
+        import shutil
+        from engramvault.security.crypto import ENC_PREFIX, SecretCipher
+
+        src = Path(backup_path).expanduser().resolve()
+        dst = Path(target_db_path).expanduser().resolve()
+
+        if not src.exists() or not src.is_file():
+            raise FileNotFoundError(f"Backup file not found: {src}")
+        if src == dst:
+            raise ValueError("Backup source path cannot be identical to target database path")
+
+        # 1. Verify SQLite integrity and minimal EngramVault tables before touching target
+        try:
+            bconn = sqlite3.connect(str(src))
+            try:
+                integrity_rows = [r[0] for r in bconn.execute("PRAGMA integrity_check").fetchall()]
+                if integrity_rows != ["ok"]:
+                    raise ValueError(f"Backup failed PRAGMA integrity_check: {integrity_rows}")
+                tables = {
+                    r[0]
+                    for r in bconn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
+                }
+                required_tables = {"conversations", "statements", "settings"}
+                missing_tables = required_tables - tables
+                if missing_tables:
+                    raise ValueError(f"Backup is missing required EngramVault tables: {sorted(missing_tables)}")
+                secret_rows = [
+                    (r[0], r[1])
+                    for r in bconn.execute("SELECT key, value FROM settings").fetchall()
+                    if is_secret_setting_key(r[0]) and r[1]
+                ]
+            finally:
+                bconn.close()
+        except sqlite3.DatabaseError as exc:
+            raise ValueError(f"Backup is not a valid SQLite database: {exc}") from exc
+
+        # 2. Automatic pre-restore safety snapshot when target exists
+        safety_snapshot: Optional[str] = None
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        if dst.exists() and dst.stat().st_size > 0:
+            ts_tag = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+            backups_dir = dst.parent / "backups"
+            backups_dir.mkdir(parents=True, exist_ok=True)
+            snap_path = backups_dir / f"pre-restore-{ts_tag}.db"
+            try:
+                tconn = sqlite3.connect(str(dst))
+                try:
+                    tconn.execute("VACUUM INTO ?", (str(snap_path),))
+                finally:
+                    tconn.close()
+            except sqlite3.Error:
+                shutil.copy2(dst, snap_path)
+            safety_snapshot = str(snap_path)
+
+        # 3. Check master key presence BEFORE SecretCipher could auto-create a fresh key
+        key_file = dst.parent / ".engramvault.key"
+        legacy_key_file = dst.parent / ".memoria.key"
+        env_key = (
+            master_key
+            or os.getenv("ENGRAMVAULT_MASTER_KEY")
+            or os.getenv("MEMORIA_MASTER_KEY")
+            or ""
+        ).strip()
+        key_present = bool(env_key or key_file.exists() or legacy_key_file.exists())
+
+        # 4. Atomic replacement + remove stale WAL/SHM sidecars
+        tmp_dst = dst.parent / f".{dst.name}.restore.tmp"
+        shutil.copy2(src, tmp_dst)
+        for suffix in ("-wal", "-shm"):
+            sidecar = Path(f"{dst}{suffix}")
+            if sidecar.exists():
+                try:
+                    sidecar.unlink()
+                except OSError:
+                    pass
+        os.replace(tmp_dst, dst)
+
+        # 5. Verify decryption of encrypted settings
+        encrypted_rows = [
+            (k, v) for k, v in secret_rows if isinstance(v, str) and v.startswith(ENC_PREFIX)
+        ]
+        undecryptable: List[str] = []
+        master_key_warning: Optional[str] = None
+
+        if encrypted_rows:
+            if not key_present:
+                undecryptable = [k for k, _ in encrypted_rows]
+                master_key_warning = (
+                    f"Master key missing (.engramvault.key / ENGRAMVAULT_MASTER_KEY): "
+                    f"{len(undecryptable)} encrypted setting(s) cannot be decrypted until the original key is restored."
+                )
+            else:
+                cipher = SecretCipher(db_path=dst, master_key=env_key or None)
+                for k, v in encrypted_rows:
+                    try:
+                        cipher.decrypt(v)
+                    except SecretDecryptionError:
+                        undecryptable.append(k)
+                if undecryptable:
+                    master_key_warning = (
+                        f"Master key mismatch: {len(undecryptable)} encrypted setting(s) "
+                        f"({', '.join(undecryptable[:5])}) failed decryption. Restore the matching .engramvault.key."
+                    )
+
+        return {
+            "status": "success",
+            "backup_path": str(src),
+            "restored_path": str(dst),
+            "safety_snapshot": safety_snapshot,
+            "integrity": "ok",
+            "encrypted_secrets": len(encrypted_rows),
+            "undecryptable_secrets": undecryptable,
+            "master_key_ok": len(undecryptable) == 0,
+            "master_key_warning": master_key_warning,
+        }
+
     def list_backups(self, backup_dir: Optional[Path | str] = None) -> List[Dict[str, Any]]:
         b_dir = Path(backup_dir) if backup_dir else (self.db_path.parent / "backups")
         if not b_dir.exists():

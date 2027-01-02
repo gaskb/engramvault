@@ -47,13 +47,14 @@ def cmd_watch(args, db: Database):
     watcher.run_forever()
 
 
-def cmd_sync_claude_code(args, db: Database):
+def cmd_sync_claude_code(args, db: Database | None):
     from engramvault.sync.claude_code import ClaudeCodeSyncer
     syncer = ClaudeCodeSyncer(
         projects_dir=args.projects_dir,
         state_file=args.state_file,
         remote_url=args.remote,
         db=db if not args.remote else None,
+        api_token=getattr(args, "api_token", None),
         exclude_patterns=args.exclude.split(",") if getattr(args, "exclude", None) else None,
         ignore_file=getattr(args, "ignore_file", None),
     )
@@ -77,13 +78,14 @@ def cmd_sync_claude_code(args, db: Database):
             sys.exit(1)
 
 
-def cmd_sync_antigravity(args, db: Database):
+def cmd_sync_antigravity(args, db: Database | None):
     from engramvault.sync.antigravity import AntigravitySyncer
     syncer = AntigravitySyncer(
         antigravity_dir=args.antigravity_dir,
         state_file=args.state_file,
         remote_url=args.remote,
         db=db if not args.remote else None,
+        api_token=getattr(args, "api_token", None),
         exclude_patterns=args.exclude.split(",") if getattr(args, "exclude", None) else None,
         ignore_file=getattr(args, "ignore_file", None),
     )
@@ -110,8 +112,20 @@ def cmd_sync_antigravity(args, db: Database):
 def cmd_enrich(args, db: Database):
     from engramvault.knowledge.enricher import KnowledgeEnricher
     from engramvault.llm.client import LLMClient
+    from engramvault.settings.manager import SettingsManager
 
-    llm = LLMClient(provider=args.provider, model=args.model)
+    settings_mgr = SettingsManager(db)
+    if args.provider and args.provider != "auto":
+        prov_key = "qwen" if args.provider == "ollama" else args.provider
+        api_key = db.get_setting(f"llm_api_key_{prov_key}")
+        base_url = db.get_setting(f"llm_base_url_{prov_key}")
+        llm = LLMClient(provider=prov_key, api_key=api_key, model=args.model, base_url=base_url)
+    else:
+        llm = settings_mgr.get_llm_client()
+        if args.model:
+            llm.model = args.model
+            if llm._provider_impl is not None:
+                llm._provider_impl.model = args.model
     enricher = KnowledgeEnricher(db, llm=llm, delay_between_calls=args.delay)
     mode_desc = "ricostruzione completa (--rebuild)" if args.rebuild else "incrementale"
     print(f"Avvio pipeline di estrazione conoscenza [{mode_desc}]...")
@@ -172,7 +186,7 @@ def cmd_entities(args, db: Database):
 
 
 def cmd_decisions(args, db: Database):
-    decisions = db.get_decisions()
+    decisions = db.get_decisions(status=args.status)
     print(f"\nRegistro delle Decisioni ({len(decisions)}):\n")
     for d in decisions:
         print(f"• [{d['status']}] {d['topic']} ({d['decided_at'][:10]}):")
@@ -222,6 +236,41 @@ def cmd_backup(args, db: Database):
     print(f"✓ Backup atomico completato in {res['duration_ms']}ms:")
     print(f"  - File      : {res['path']} ({size_mb} MB)")
     print(f"  - Ruotati   : {res['rotated_deleted']} snapshot obsoleti rimossi (keep={keep})")
+
+
+def cmd_restore(args, _db: Database | None):
+    target_db = getattr(args, "db", str(DEFAULT_DB_PATH))
+    try:
+        res = Database.restore_from(
+            args.backup_path,
+            target_db,
+            master_key=getattr(args, "master_key", None),
+        )
+    except (FileNotFoundError, ValueError) as exc:
+        print(f"Errore ripristino: {exc}", file=sys.stderr)
+        sys.exit(1)
+    print(f"✓ Ripristino completato (integrity_check={res['integrity']}):")
+    print(f"  - Backup    : {res['backup_path']}")
+    print(f"  - Target DB : {res['restored_path']}")
+    if res.get("safety_snapshot"):
+        print(f"  - Snapshot  : {res['safety_snapshot']}")
+    if res.get("master_key_warning"):
+        print(f"⚠️  WARNING: {res['master_key_warning']}", file=sys.stderr)
+
+
+def cmd_reindex(args, db: Database):
+    from engramvault.search.embeddings import get_shared_embedding_engine
+    from engramvault.search.reindex import reindex_database_embeddings
+
+    engine = get_shared_embedding_engine()
+    res = reindex_database_embeddings(db, engine, batch_size=args.batch_size)
+    status = res.get("status", "unknown")
+    print(f"✓ Reindex embeddings completato (status={status}):")
+    print(f"  - Chunks elaborati : {res.get('processed', 0)}")
+    print(f"  - Falliti          : {res.get('failed', 0)}")
+    idx = (res.get("index_status") or {}).get("index") or {}
+    if idx:
+        print(f"  - Copertura chunks : {idx.get('completed', 0)} / {idx.get('total', 0)}")
 
 
 def cmd_merge_entity(args, db: Database):
@@ -278,6 +327,7 @@ def main():
     sync_sub = p_sync.add_subparsers(dest="sync_target", required=True)
     p_sync_claude = sync_sub.add_parser("claude-code", parents=[base_parser], help="Sincronizza sessioni Claude Code (~/.claude/projects/)")
     p_sync_claude.add_argument("--remote", default=None, help="URL dell'istanza remota (es. http://localhost:5006)")
+    p_sync_claude.add_argument("--api-token", default=None, help="Bearer token scoped (memory:write) per istanze protette")
     p_sync_claude.add_argument("--projects-dir", default=None, help="Percorso alternativo ~/.claude/projects")
     p_sync_claude.add_argument("--state-file", default=None, help="Percorso file di stato tracking")
     p_sync_claude.add_argument("--exclude", default=None, help="Pattern di esclusione separati da virgola (es. '*/stipendio*,*privato*')")
@@ -287,6 +337,7 @@ def main():
 
     p_sync_anti = sync_sub.add_parser("antigravity", parents=[base_parser], help="Sincronizza sessioni Antigravity (~/.gemini/antigravity/)")
     p_sync_anti.add_argument("--remote", default=None, help="URL dell'istanza remota (es. http://localhost:5006)")
+    p_sync_anti.add_argument("--api-token", default=None, help="Bearer token scoped (memory:write) per istanze protette")
     p_sync_anti.add_argument("--antigravity-dir", default=None, help="Percorso alternativo ~/.gemini/antigravity")
     p_sync_anti.add_argument("--state-file", default=None, help="Percorso file di stato tracking")
     p_sync_anti.add_argument("--exclude", default=None, help="Pattern di esclusione separati da virgola (es. '*/stipendio*,*privato*')")
@@ -297,7 +348,7 @@ def main():
     # enrich (Issue #2)
     p_enrich = subparsers.add_parser("enrich", parents=[base_parser], help="Pipeline batch di estrazione e arricchimento conoscenza")
     p_enrich.add_argument("--limit", type=int, default=None, help="Numero massimo di conversazioni da elaborare")
-    p_enrich.add_argument("--provider", default=None, choices=["auto", "anthropic", "openai", "gemini", "grok", "deepseek", "qwen"], help="Provider LLM da usare")
+    p_enrich.add_argument("--provider", default=None, choices=["auto", "anthropic", "openai", "gemini", "grok", "deepseek", "qwen", "openrouter", "ollama"], help="Provider LLM da usare")
     p_enrich.add_argument("--model", default=None, help="Modello LLM specifico per estrazione")
     p_enrich.add_argument("--rebuild", action="store_true", help="Azzera e ri-estrae da zero la conoscenza su tutte le conversazioni")
     p_enrich.add_argument("--delay", type=float, default=0.1, help="Ritardo in secondi tra le chiamate LLM")
@@ -353,6 +404,25 @@ def main():
     p_backup.add_argument("--keep", type=int, default=7, help="Numero massimo di snapshot da conservare")
     p_backup.set_defaults(func=cmd_backup)
 
+    # restore (Issue #77)
+    p_restore = subparsers.add_parser(
+        "restore",
+        parents=[base_parser],
+        help="Ripristina un backup SQLite verificato con snapshot di sicurezza e check master key",
+    )
+    p_restore.add_argument("backup_path", help="Percorso del file di backup .db da ripristinare")
+    p_restore.add_argument("--master-key", default=None, help="Master key esplicita per verificare la decifratura dei segreti")
+    p_restore.set_defaults(func=cmd_restore)
+
+    # reindex (Issue #77)
+    p_reindex = subparsers.add_parser(
+        "reindex",
+        parents=[base_parser],
+        help="Re-indicizza gli embedding vettoriali del database nel backend attivo",
+    )
+    p_reindex.add_argument("--batch-size", type=int, default=64, help="Dimensione batch per reindex")
+    p_reindex.set_defaults(func=cmd_reindex)
+
     # merge-entity (Issue #17)
     p_merge = subparsers.add_parser(
         "merge-entity",
@@ -370,8 +440,11 @@ def main():
     p_serve.set_defaults(func=cmd_serve)
 
     args = parser.parse_args()
-    db_path = getattr(args, "db", str(DEFAULT_DB_PATH))
-    db = Database(db_path)
+    # Skip creating local vault.db / .bootstrap / .engramvault.key for remote sync or restore (#77)
+    skip_local_db = (args.command == "sync" and bool(getattr(args, "remote", None))) or (
+        args.command == "restore"
+    )
+    db = None if skip_local_db else Database(getattr(args, "db", str(DEFAULT_DB_PATH)))
     args.func(args, db)
 
 

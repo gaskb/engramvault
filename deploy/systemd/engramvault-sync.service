@@ -1,12 +1,13 @@
 [Unit]
-Description=EngramVault - Nightly Ingestion & Backup Job
+Description=EngramVault - Nightly Sync & Online Backup Job
 After=network.target
 
 [Service]
 Type=oneshot
-User=gas
-WorkingDirectory=/home/gas/engramvault
+# Override ENGRAMVAULT_HOME / ENGRAMVAULT_DB_PATH via systemd EnvironmentFile if needed
+Environment=ENGRAMVAULT_HOME=%h/engramvault
+Environment=ENGRAMVAULT_DB_PATH=%h/.engramvault/vault.db
+WorkingDirectory=%h/engramvault
 ExecStart=/bin/bash -c '\
-  /home/gas/engramvault/venv/bin/python -m engramvault.cli.main ingest /home/gas/.claude/projects --provider claude_code --db /home/gas/.engramvault/vault.db && \
-  sqlite3 /home/gas/.engramvault/vault.db ".backup /home/gas/.engramvault/vault_backup_$(date +%%Y%%m%%d).db" && \
-  find /home/gas/.engramvault -name "vault_backup_*.db" -mtime +14 -delete'
+  "${ENGRAMVAULT_HOME}/venv/bin/python" -m engramvault.cli.main sync claude-code --db "${ENGRAMVAULT_DB_PATH}" && \
+  "${ENGRAMVAULT_HOME}/venv/bin/python" -m engramvault.cli.main backup --db "${ENGRAMVAULT_DB_PATH}" --keep 14'

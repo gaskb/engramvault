@@ -16,6 +16,11 @@
     </array>
     <key>WorkingDirectory</key>
     <string>__PROJECT_DIR__</string>
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>ENGRAMVAULT_API_TOKEN</key>
+        <string>__API_TOKEN__</string>
+    </dict>
     <key>StartInterval</key>
     <integer>7200</integer>
     <key>RunAtLoad</key>
