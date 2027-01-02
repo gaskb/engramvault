@@ -2,7 +2,7 @@
 
 from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from engramvault.db.engine import Database
@@ -68,8 +68,14 @@ def build_memory_blocks_router(db: Database) -> APIRouter:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @router.patch("/api/memory-blocks/{label}", dependencies=[Depends(require_mutation_auth)])
-    def update_memory_block(label: str, payload: UpdateMemoryBlockRequest):
+    def update_memory_block(label: str, payload: UpdateMemoryBlockRequest, request: Request):
         fields_set = payload.model_fields_set
+        principal = request.app.state.security_mgr.web_principal(request)
+        reviewer = (
+            "user"
+            if (principal and principal.kind in ("session", "legacy_session", "open"))
+            else "authorized_agent"
+        )
         try:
             return db.update_memory_block(
                 label=label,
@@ -79,6 +85,7 @@ def build_memory_blocks_router(db: Database) -> APIRouter:
                 category=payload.category if "category" in fields_set else _UNSET,
                 is_active=payload.is_active if "is_active" in fields_set else None,
                 operation=payload.operation,
+                reviewer=reviewer,
             )
         except BlockBudgetExceededError as exc:
             raise HTTPException(

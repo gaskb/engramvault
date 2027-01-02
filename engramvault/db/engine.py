@@ -302,8 +302,8 @@ class Database:
     def delete_entity(self, entity_id: str) -> bool:
         return self._knowledge.delete_entity(entity_id)
 
-    def reset_knowledge_layer(self):
-        self._knowledge.reset_knowledge_layer()
+    def reset_knowledge_layer(self, wipe_all: bool = False) -> Dict[str, int]:
+        return self._knowledge.reset_knowledge_layer(wipe_all=wipe_all)
 
     def get_conversation_knowledge(self, conv_id: str) -> Dict[str, Any]:
         return self._knowledge.get_conversation_knowledge(conv_id)
@@ -726,6 +726,7 @@ class Database:
         category: Any = ...,
         is_active: Optional[bool] = None,
         operation: str = "replace",
+        reviewer: str = "user",
     ) -> Dict[str, Any]:
         from engramvault.db.repositories.memory_blocks import _UNSET
 
@@ -738,6 +739,7 @@ class Database:
             category=eff_cat,
             is_active=is_active,
             operation=operation,
+            reviewer=reviewer,
         )
 
     def delete_memory_block(self, label: str) -> bool:

@@ -245,11 +245,18 @@ class KnowledgeEnricher:
             st["enriched_count"] = 0
         return st
 
-    def extract_with_llm(self, conv_record: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    def extract_with_llm(
+        self, conv_record: Dict[str, Any], start_msg_index: int = 0
+    ) -> Optional[Dict[str, Any]]:
         """Invokes configured LLM with prompt for structured entity/fact/claim/decision extraction."""
-        messages = conv_record.get("messages", [])
-        if not messages:
+        all_messages = conv_record.get("messages", [])
+        if not all_messages:
             return None
+        if 0 < start_msg_index < len(all_messages):
+            # Include up to 2 preceding turns for conversational context around newly appended turns (#80)
+            messages = all_messages[max(0, start_msg_index - 2) :]
+        else:
+            messages = all_messages
 
         # Build Head + Tail dialogue window up to 6000 chars for token budget (Issue #15)
         dialogue_text = build_enrichment_dialogue_window(messages, max_chars=6000)
@@ -507,7 +514,9 @@ class KnowledgeEnricher:
             count += 1
         return count
 
-    def _ingest_heuristic_fallback(self, conv_record: Dict[str, Any], conv_id: str) -> int:
+    def _ingest_heuristic_fallback(
+        self, conv_record: Dict[str, Any], conv_id: str, start_msg_index: int = 0
+    ) -> int:
         from engramvault.adapters.base import NormalizedConversation, NormalizedMessage
 
         norm_msgs = [
@@ -521,7 +530,9 @@ class KnowledgeEnricher:
             external_ref=conv_record["external_ref"],
             messages=norm_msgs,
         )
-        self.extractor.extract_from_conversation(norm_conv, conv_id, conv_record["messages"])
+        self.extractor.extract_from_conversation(
+            norm_conv, conv_id, conv_record["messages"], start_msg_index=start_msg_index
+        )
         return 1
 
     def _enrich_single_conversation(self, conv_id: str, title: str, model_name: str) -> None:
@@ -531,11 +542,23 @@ class KnowledgeEnricher:
             self.status["processed"] += 1
             return
 
+        start_msg_index = 0
+        raw_meta = conv_record.get("metadata_json")
+        if raw_meta:
+            try:
+                parsed_meta = json.loads(raw_meta)
+                if isinstance(parsed_meta, dict):
+                    prev_cnt = int(parsed_meta.get("enriched_message_count") or 0)
+                    if 0 < prev_cnt < len(conv_record["messages"]):
+                        start_msg_index = prev_cnt
+            except (ValueError, TypeError):
+                start_msg_index = 0
+
         parsed = None
         self._last_llm_error = None
         if self.llm.is_configured():
             try:
-                parsed = self.extract_with_llm(conv_record)
+                parsed = self.extract_with_llm(conv_record, start_msg_index=start_msg_index)
             except Exception as parse_exc:
                 logger.warning(
                     "Errore durante estrazione LLM per conversazione '%s' (%s): %s",
@@ -556,7 +579,9 @@ class KnowledgeEnricher:
                 + self._ingest_llm_relations(parsed, entity_cats, conv_record)
             )
         elif not self.llm.is_configured():
-            extracted_count = self._ingest_heuristic_fallback(conv_record, conv_id)
+            extracted_count = self._ingest_heuristic_fallback(
+                conv_record, conv_id, start_msg_index=start_msg_index
+            )
         elif self._last_llm_error:
             # Transient LLM error (429/5xx/timeout/connection): leave unenriched for retry (#72)
             self.status["failed"] = self.status.get("failed", 0) + 1
@@ -579,17 +604,21 @@ class KnowledgeEnricher:
         limit: Optional[int] = None,
         rebuild: bool = False,
         delay: Optional[float] = None,
+        wipe_all: bool = False,
     ) -> Dict[str, Any]:
         """
         Executes batch enrichment across conversations.
-        Supports resume or complete rebuild.
+        Supports resume or rebuild (preserving USER_CONFIRMED/manual records unless `wipe_all=True`).
         """
         if delay is not None:
             self.delay_between_calls = delay
 
         if rebuild:
-            logger.info("Modalità --rebuild: azzeramento Level 3 knowledge layer...")
-            self.db.reset_knowledge_layer()
+            logger.info(
+                "Modalità --rebuild (wipe_all=%s): azzeramento knowledge layer estratto...",
+                wipe_all,
+            )
+            self.db.reset_knowledge_layer(wipe_all=wipe_all)
 
         unenriched = self.db.get_unenriched_conversations(limit=limit)
         total = len(unenriched)
@@ -656,13 +685,14 @@ class KnowledgeEnricher:
         limit: Optional[int] = None,
         rebuild: bool = False,
         delay: Optional[float] = None,
+        wipe_all: bool = False,
     ):
         """Launches batch enrich in a background daemon thread."""
         if self.is_running:
             return
         self._thread = threading.Thread(
             target=self.run_batch,
-            kwargs={"limit": limit, "rebuild": rebuild, "delay": delay},
+            kwargs={"limit": limit, "rebuild": rebuild, "delay": delay, "wipe_all": wipe_all},
             daemon=True,
         )
         self._thread.start()

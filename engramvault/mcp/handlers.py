@@ -275,6 +275,7 @@ def _handle_update_block(
         content=str(content),
         title=str(title) if title is not None else None,
         operation=operation,
+        reviewer="authorized_agent",
     )
     msg = (
         f"Core Memory Block `{updated['label']}` aggiornato ({operation}): "

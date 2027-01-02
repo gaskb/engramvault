@@ -611,21 +611,61 @@ class KnowledgeRepository:
         name: Optional[str] = None,
         category: Optional[str] = None,
     ) -> bool:
-        fields, params = [], []
+        clean_name: Optional[str] = None
         if name is not None:
-            fields.extend(["name = ?", "normalized_name = ?"])
-            params.extend([name.strip(), name.strip().lower()])
+            clean_name = name.strip()
+            if not clean_name:
+                raise ValueError("Entity name cannot be empty")
+        clean_cat: Optional[str] = None
         if category is not None:
-            fields.append("category = ?")
-            params.append(category.strip().lower())
-        if not fields:
+            clean_cat = (
+                re.sub(r"[^a-z0-9_]+", "_", category.strip().lower()).strip("_") or "general"
+            )
+            clean_cat = _CANONICAL_CATEGORY_MAP.get(clean_cat, clean_cat)
+        if clean_name is None and clean_cat is None:
             return False
 
-        params.append(entity_id)
         with self._get_connection() as conn:
-            cur = conn.execute(f"UPDATE entities SET {', '.join(fields)} WHERE id = ?", params)
+            conn.execute("BEGIN IMMEDIATE")
+            existing = conn.execute(
+                "SELECT id, name, normalized_name, category FROM entities WHERE id = ?",
+                (entity_id,),
+            ).fetchone()
+            if existing is None:
+                conn.commit()
+                return False
+
+            fields, params = [], []
+            if clean_name is not None:
+                norm_name = clean_name.lower()
+                collision = conn.execute(
+                    "SELECT id FROM entities WHERE normalized_name = ? AND id <> ? LIMIT 1",
+                    (norm_name, entity_id),
+                ).fetchone()
+                if collision is not None:
+                    conn.commit()
+                    raise FileExistsError(f"Entity '{clean_name}' already exists")
+                fields.extend(["name = ?", "normalized_name = ?"])
+                params.extend([clean_name, norm_name])
+            if clean_cat is not None:
+                fields.append("category = ?")
+                params.append(clean_cat)
+
+            params.append(entity_id)
+            conn.execute(f"UPDATE entities SET {', '.join(fields)} WHERE id = ?", params)
+
+            # Propagate renames to statements (subject/object), triggering FTS5 updates and clearing stale embeddings (#81)
+            if clean_name is not None and clean_name != existing["name"]:
+                conn.execute(
+                    "UPDATE statements SET subject = ?, embedding = NULL, embedding_space_id = NULL WHERE entity_id = ?",
+                    (clean_name, entity_id),
+                )
+                conn.execute(
+                    "UPDATE statements SET object = ?, embedding = NULL, embedding_space_id = NULL WHERE object_entity_id = ?",
+                    (clean_name, entity_id),
+                )
             conn.commit()
-            return cur.rowcount > 0
+            return True
 
     def delete_entity(self, entity_id: str) -> bool:
         with self._get_connection() as conn:
@@ -633,19 +673,66 @@ class KnowledgeRepository:
             conn.commit()
             return cur.rowcount > 0
 
-    def reset_knowledge_layer(self) -> None:
+    def reset_knowledge_layer(self, wipe_all: bool = False) -> Dict[str, int]:
+        """
+        Resets conversation-derived knowledge for batch re-enrichment (#81).
+        By default (`wipe_all=False`), preserves USER_CONFIRMED and manual (`source_conversation_id IS NULL`)
+        records and their referenced entities. Pass `wipe_all=True` for a complete wipe.
+        """
         with self._get_connection() as conn:
-            conn.execute("DELETE FROM statements")
-            conn.execute("DELETE FROM decisions")
-            conn.execute("DELETE FROM entities")
+            conn.execute("BEGIN IMMEDIATE")
+            if wipe_all:
+                s_del = conn.execute("DELETE FROM statements").rowcount
+                d_del = conn.execute("DELETE FROM decisions").rowcount
+                e_del = conn.execute("DELETE FROM entities").rowcount
+            else:
+                s_del = conn.execute(
+                    """
+                    DELETE FROM statements
+                    WHERE source_conversation_id IS NOT NULL
+                      AND verification_status <> 'USER_CONFIRMED'
+                    """
+                ).rowcount
+                d_del = conn.execute(
+                    """
+                    DELETE FROM decisions
+                    WHERE source_conversation_id IS NOT NULL
+                      AND verification_status <> 'USER_CONFIRMED'
+                    """
+                ).rowcount
+                e_del = conn.execute(
+                    """
+                    DELETE FROM entities
+                    WHERE id NOT IN (SELECT DISTINCT entity_id FROM statements WHERE entity_id IS NOT NULL)
+                      AND id NOT IN (SELECT DISTINCT object_entity_id FROM statements WHERE object_entity_id IS NOT NULL)
+                    """
+                ).rowcount
             conn.execute(
                 """
                 UPDATE conversations
-                SET metadata_json = json_remove(metadata_json, '$.enriched', '$.enriched_at', '$.extractor_model', '$.extracted_count')
-                WHERE metadata_json LIKE '%"enriched": true%'
+                SET metadata_json = json_remove(
+                    metadata_json,
+                    '$.enriched',
+                    '$.enriched_at',
+                    '$.extractor_model',
+                    '$.extracted_count',
+                    '$.enriched_message_count'
+                )
+                WHERE metadata_json IS NOT NULL
+                  AND json_valid(metadata_json) = 1
+                  AND (
+                      json_extract(metadata_json, '$.enriched') IS NOT NULL
+                      OR json_extract(metadata_json, '$.enriched_message_count') IS NOT NULL
+                  )
                 """
             )
             conn.commit()
+            return {
+                "statements_deleted": max(0, s_del),
+                "decisions_deleted": max(0, d_del),
+                "entities_deleted": max(0, e_del),
+                "wipe_all": int(bool(wipe_all)),
+            }
 
     def get_conversation_knowledge(self, conv_id: str) -> Dict[str, Any]:
         with self._get_connection() as conn:

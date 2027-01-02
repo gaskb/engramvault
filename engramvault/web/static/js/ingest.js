@@ -189,28 +189,44 @@
         }
 
         async function startEnrich(rebuild = false) {
-            if (rebuild && !confirm('ATTENZIONE: La modalità --rebuild azzera tutti i fatti, decisioni ed entità per rigenerarli da zero con il modello attuale. Continuare?')) {
+            if (rebuild && !confirm('ATTENZIONE: --rebuild rigenera la conoscenza estratta dalle conversazioni con il modello attuale, preservando i fatti e le decisioni manuali o USER_CONFIRMED. Continuare?')) {
                 return;
             }
 
             const limitInput = document.getElementById('enrich-limit-input');
             const limitVal = limitInput && limitInput.value ? parseInt(limitInput.value, 10) : null;
 
-            const res = await fetch('/api/enrich/start', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ rebuild, limit: limitVal, delay: 0.1 })
-            });
-            const data = await res.json();
-            checkEnrichStatus();
-            if (!enrichPollInterval) {
-                enrichPollInterval = setInterval(checkEnrichStatus, 1500);
+            try {
+                const res = await fetch('/api/enrich/start', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ rebuild, limit: limitVal, delay: 0.1 })
+                });
+                if (!res.ok) {
+                    alert(await extractApiError(res, 'Impossibile avviare arricchimento'));
+                    return;
+                }
+                await res.json();
+                checkEnrichStatus();
+                if (!enrichPollInterval) {
+                    enrichPollInterval = setInterval(checkEnrichStatus, 1500);
+                }
+            } catch (err) {
+                alert('Errore avvio arricchimento: ' + err);
             }
         }
 
         async function stopEnrich() {
-            await fetch('/api/enrich/stop', { method: 'POST' });
-            checkEnrichStatus();
+            try {
+                const res = await fetch('/api/enrich/stop', { method: 'POST' });
+                if (!res.ok) {
+                    alert(await extractApiError(res, 'Impossibile fermare arricchimento'));
+                    return;
+                }
+                checkEnrichStatus();
+            } catch (err) {
+                alert('Errore arresto arricchimento: ' + err);
+            }
         }
 
         // --- Settings Management (Issue #7) ---

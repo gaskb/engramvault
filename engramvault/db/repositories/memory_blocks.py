@@ -138,6 +138,7 @@ class MemoryBlocksRepository:
         category: Any = _UNSET,
         is_active: Optional[bool] = None,
         operation: str = "replace",
+        reviewer: str = "user",
     ) -> Dict[str, Any]:
         clean = (label or "").strip().lower()
         if operation not in ("replace", "append"):
@@ -183,6 +184,16 @@ class MemoryBlocksRepository:
                 WHERE id = ?
                 """,
                 (new_title, new_content, eff_max, new_cat, new_active, now_iso, existing["id"]),
+            )
+            prev_status = "ACTIVE" if int(existing["is_active"]) else "INACTIVE"
+            resulting_status = "ACTIVE" if new_active else "INACTIVE"
+            conn.execute(
+                """
+                INSERT INTO verification_events (
+                    record_kind, record_id, action, reviewer, reviewed_at, previous_status, resulting_status
+                ) VALUES ('memory_block', ?, ?, ?, ?, ?, ?)
+                """,
+                (existing["id"], f"update_block:{operation}", reviewer, now_iso, prev_status, resulting_status),
             )
             conn.commit()
             row = conn.execute("SELECT * FROM memory_blocks WHERE id = ?", (existing["id"],)).fetchone()

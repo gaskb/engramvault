@@ -81,6 +81,7 @@ class CreateRelationRequest(BaseModel):
 class EnrichStartRequest(BaseModel):
     limit: Optional[int] = None
     rebuild: bool = False
+    wipe_all: bool = False
     delay: float = 0.0
 
 
@@ -357,11 +358,16 @@ def build_curation_router(db: Database, enricher: KnowledgeEnricher) -> APIRoute
     @router.patch("/api/entities/{entity_id}", dependencies=[Depends(require_mutation_auth)])
     def update_entity(entity_id: str, payload: UpdateEntityRequest, request: Request):
         require_curator(request)
-        ok = db.update_entity(
-            entity_id=entity_id,
-            name=payload.name,
-            category=payload.category,
-        )
+        try:
+            ok = db.update_entity(
+                entity_id=entity_id,
+                name=payload.name,
+                category=payload.category,
+            )
+        except FileExistsError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         if not ok:
             raise HTTPException(status_code=404, detail="Entità non trovata")
         return {"status": "success", "entity_id": entity_id}
@@ -422,11 +428,17 @@ def build_curation_router(db: Database, enricher: KnowledgeEnricher) -> APIRoute
 
     @router.post("/api/enrich/start", dependencies=[Depends(require_mutation_auth)])
     def start_enrichment(payload: EnrichStartRequest, request: Request):
-        if payload.rebuild:
+        eff_rebuild = bool(payload.rebuild or payload.wipe_all)
+        if eff_rebuild:
             require_curator(request)
         if enricher.is_running:
             return {"status": "already_running", "enrich_status": get_enrich_status()}
-        enricher.start_background(limit=payload.limit, rebuild=payload.rebuild, delay=payload.delay)
+        enricher.start_background(
+            limit=payload.limit,
+            rebuild=eff_rebuild,
+            delay=payload.delay,
+            wipe_all=payload.wipe_all,
+        )
         return {"status": "started", "enrich_status": get_enrich_status()}
 
     @router.post("/api/enrich/stop", dependencies=[Depends(require_mutation_auth)])
