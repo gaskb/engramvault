@@ -149,7 +149,10 @@ def chunk_text(text: str, chunk_size: int = CHUNK_SIZE, overlap: int = CHUNK_OVE
 
 
 def seed_database(db: Database, trusted_source: bool = True) -> int:
-    """Populates database with sample conversations, embeddings, and knowledge items."""
+    """Populates database with sample conversations, embeddings, Core Memory Blocks, and Graph Relations."""
+    import uuid
+    from engramvault.db.models import RelationRecord
+
     embedder = get_shared_embedding_engine()
     extractor = KnowledgeExtractor(db, trusted_source=trusted_source)
     conversations = get_sample_conversations()
@@ -174,5 +177,45 @@ def seed_database(db: Database, trusted_source: bool = True) -> int:
             extractor.extract_from_conversation(conv, conv_id, conv_record["messages"])
 
         count += 1
+
+    # Seed curated Core Memory Blocks (#78)
+    demo_blocks = [
+        (
+            "homelab_stack",
+            "Homelab Stack Overview",
+            "Primary self-hosted stack runs Docker Compose on Linux with SQLite WAL services and nightly online backups.",
+            "homelab_infra",
+        ),
+        (
+            "dev_preferences",
+            "Development Preferences",
+            "Prefer Python + FastAPI for backend services, SQLite WAL for local-first storage, and immutable SemVer container tags.",
+            "software",
+        ),
+    ]
+    for label, title, content, category in demo_blocks:
+        if not db.get_memory_block(label):
+            db.create_memory_block(label=label, title=title, content=content, category=category)
+
+    # Seed Knowledge Graph Relations (#78)
+    demo_relations = [
+        ("EngramVault", "project", "runs_on", "Docker", "homelab_infra"),
+        ("FastAPI", "software", "depends_on", "Python", "software"),
+        ("Docker", "homelab_infra", "runs_on", "Proxmox VE", "homelab_infra"),
+    ]
+    rel_state = "USER_CONFIRMED" if trusted_source else "PENDING"
+    for f_name, f_cat, r_type, t_name, t_cat in demo_relations:
+        f_id = db.upsert_entity(f_name, f_cat)
+        t_id = db.upsert_entity(t_name, t_cat)
+        db.insert_relation(
+            RelationRecord(
+                id=str(uuid.uuid4()),
+                from_entity_id=f_id,
+                to_entity_id=t_id,
+                relation_type=r_type,
+            ),
+            verification_status=rel_state,
+            author="user" if trusted_source else "assistant",
+        )
 
     return count

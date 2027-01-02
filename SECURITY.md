@@ -1,40 +1,47 @@
-# Security Policy
+# Security Policy & Architecture (`v3.0`)
 
-**English** · [🇮🇹 Italiano](SECURITY.it.md)
+**English** · [🇮🇹 Italiano](SECURITY.it.md) · [README](README.md) · [ARCHITECTURE](ARCHITECTURE.md)
 
 ---
 
-EngramVault is designed for storing AI conversations, knowledge graphs, and sensitive developer context. We take the security of this data very seriously.
-
 ## Supported Versions
 
-| Version | Supported          |
-| ------- | ------------------ |
-| 2.12.x  | :white_check_mark: |
-| < 2.12  | :x:                |
+| Version | Supported |
+|---|---|
+| `3.0.x` | ✅ Supported |
+| `2.29.x` | ⚠️ Security fixes only during `v3.0` transition |
+| `< 2.29` | ❌ Unsupported |
+
+---
 
 ## Reporting a Vulnerability
 
-If you discover a potential security vulnerability in EngramVault, **please do not disclose it publicly** in a standard GitHub issue.
+Please do **not** open a public GitHub issue for security vulnerabilities. Report them privately via GitHub Security Advisories (`Security → Advisories → Report a vulnerability`) or direct maintainer contact. Provide reproduction steps, affected endpoint/component, and impact; we aim to acknowledge within 72 hours.
 
-Please report vulnerabilities using one of the following methods:
+---
 
-1. **GitHub Private Vulnerability Reporting (Preferred):**  
-   Navigate to the [Security tab of the repository](https://github.com/gaskb/engramvault/security/advisories) and click **"Report a vulnerability"**. This allows secure, private communication directly with the maintainers.
+## Security Architecture
 
-2. **Email:**  
-   Send an encrypted or clear text email to **`security@engramvault.net`**.  
-   For non-security bugs, please use [GitHub Issues](https://github.com/gaskb/engramvault/issues) or contact `bugs@engramvault.net`.
+### 1. Owner-Only Bootstrap & Web Session Auth
+- Fresh vaults generate a one-time setup token in `<db_path>.bootstrap` (mode `0600`, owner-only) unless `ENGRAMVAULT_WEB_PASSWORD` is configured explicitly.
+- Web UI sessions use `HttpOnly`, `SameSite=Lax` HMAC-signed cookies (with `Secure` automatically enabled over HTTPS).
+- Rotating the Web UI admin password rotates `security_signing_secret` and refreshes the active browser admin cookie, invalidating all other sessions.
 
-### What to Include in Your Report
+### 2. Scoped Revocable Agent Credentials (`agent_credentials`)
+- Managed in **Admin & Settings → Security** (`/api/security/credentials`) and stored strictly as SHA-256 digests (`token_digest`). Plaintext tokens are shown once at creation.
+- Scopes follow least privilege:
+  - `memory:read` — Search, `/context`, `/ask`, graph, blocks, and conversation reads.
+  - `memory:write` — Agent proposals (`remember`, `relation`) and `append_only` conversation sync/uploads (cannot overwrite/delete existing evidence or mutate verified facts/Core Memory Blocks).
+  - `memory:curate` — Review Queue approvals/edits/rejections, `forget_fact` on verified records, and `update_block` on Core Memory Blocks.
+  - `admin` — Security config, credential lifecycle, LLM provider credentials, and backups.
+- Tokens in URL query strings are always rejected; use `Authorization: Bearer <token>`.
 
-To help us triage and resolve the issue quickly, please include:
-- A description of the vulnerability and its potential impact.
-- Clear steps to reproduce the issue or a minimal proof-of-concept (PoC).
-- Any relevant configuration flags, environment variables, or logs.
+### 3. Secrets at Rest & Master Key Backup Discipline
+- Provider API keys, Jev keys, and signing secrets in SQLite `settings` are encrypted with **Fernet** (`AES-128-CBC + HMAC-SHA256`, prefix `enc:v1:`).
+- Key resolution order: `ENGRAMVAULT_MASTER_KEY` env var → `ENGRAMVAULT_MASTER_KEY_FILE` → `<db_dir>/.engramvault.key` (mode `0600`).
+- **Important**: SQLite backups (`VACUUM INTO`) intentionally do **not** include `.engramvault.key`. Back up `.engramvault.key` (or `ENGRAMVAULT_MASTER_KEY`) separately in your password manager/vault. `engramvault restore` verifies decryption and reports explicit warnings if the master key is missing or mismatched.
 
-### Response Time & Process
-
-- **Acknowledgment:** We will acknowledge receipt of your report within **48 hours**.
-- **Assessment:** We will confirm the vulnerability and provide an estimated timeline for a patch.
-- **Coordination:** We will work with you to coordinate a public disclosure once the fix has been tested and released.
+### 4. Input, Archive & Frontend Hardening
+- **Upload & Archive Guards**: Extension allowlist, streaming upload ceiling (`ENGRAMVAULT_MAX_UPLOAD_MB`), and bounded ZIP extraction (`validate_zip_archive` + `read_safe_zip_member`) protecting against path traversal (`../`) and zip bombs across all ZIP adapters.
+- **XSS & CSP Hygiene**: 100% locally vendored frontend assets (zero runtime CDN dependencies), DOMPurify sanitization on all rendered Markdown, strict hex/ID validation on custom themes, and delegated `data-*` event handlers.
+- **Privacy Exclusions**: Place `.no-vault`, `.no-engramvault`, or `.engramvaultignore` in confidential workspaces to exclude them from `ClaudeCodeSyncer` and `AntigravitySyncer`. Intentional conversation deletion (`DELETE /api/conversations/{id}`) clears stored `source_excerpt` values.

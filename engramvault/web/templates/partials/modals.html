@@ -112,7 +112,7 @@
             <form id="relation-form" onsubmit="handleCreateRelation(event)" class="space-y-3 text-xs">
                 <div>
                     <label class="block text-slate-300 font-semibold mb-1" data-i18n="modal_rel_from_label">{{ i18n.get('modal_rel_from_label', 'Source Entity (From):') }}</label>
-                    <input type="text" id="new-rel-from" required placeholder="E.g., Yaesu FT-891, EngramVault"
+                    <input type="text" id="new-rel-from" required placeholder="E.g., EngramVault, FastAPI"
                            class="w-full bg-[#10141d] border border-cardborder rounded-xl px-3 py-2 text-white focus:outline-none focus:ring-1 focus:ring-indigo-500">
                 </div>
                 <div>
@@ -132,7 +132,7 @@
                 </div>
                 <div>
                     <label class="block text-slate-300 font-semibold mb-1" data-i18n="modal_rel_to_label">{{ i18n.get('modal_rel_to_label', 'Target Entity (To):') }}</label>
-                    <input type="text" id="new-rel-to" required placeholder="E.g., Antenna Dipolo, Docker"
+                    <input type="text" id="new-rel-to" required placeholder="E.g., Docker, Proxmox VE"
                            class="w-full bg-[#10141d] border border-cardborder rounded-xl px-3 py-2 text-white focus:outline-none focus:ring-1 focus:ring-indigo-500">
                 </div>
                 <div class="pt-2 flex justify-end gap-2">

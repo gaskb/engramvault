@@ -1,74 +1,61 @@
-# Architettura di EngramVault
+# EngramVault — Architettura di Sistema (`v3.0`)
 
-[🇬🇧 English](ARCHITECTURE.md) · **Italiano**
-
----
-
-Questo documento descrive le scelte architetturali, il modello dati e il funzionamento interno di **EngramVault**.
-
-## 1. Principi Fondamentali
-
-1. **Source of Truth Immutabile:**
-   Le conversazioni originali con le AI non vengono mai modificate o rimpiazzate da riassunti. Rimangono memorizzate integre nel database come fonti primarie verificabili.
-2. **Knowledge Layer Derivato:**
-   La conoscenza distillata (fatti, claim, decisioni) è un livello *derivato* sopra l'archivio. Ogni elemento di conoscenza mantiene il puntatore (`source_message_id`, `source_conversation_id`) alla chat da cui proviene.
-3. **Epistemic Cleanliness (Separazione Fatti vs Opinioni):**
-   - `FACT`: Dichiarazioni effettuate dall'utente (es. oggetti posseduti, preferenze, parametri del proprio setup).
-   - `CLAIM`: Suggerimenti, analisi o pareri forniti dal modello AI (es. "i nastri Type II sono ideali per il rock").
-4. **Dimensione Temporale (SCD Type 2):**
-   La memoria dell'utente cambia nel tempo (acquisto, vendita, cambio di decisioni). I fatti mantengono uno storico con `valid_from`, `valid_until`, `is_current` e `supersedes_id`.
-5. **Zero-Overhead su Homelab (CPU-Only):**
-   Nessun database vettoriale esterno residente in memoria. L'intero sistema risiede in un unico file SQLite (`vault.db`), con ricerca testuale FTS5 e vettori conservati come BLOB.
+[🇬🇧 English](ARCHITECTURE.md) · **Italiano** · [README](README.it.md) · [SECURITY](SECURITY.it.md)
 
 ---
 
-## 2. Modello Dati (Schema Relazionale)
+## 1. Architettura Local-First a Due Livelli
 
-```
-[ conversations ] 1 ──< [ messages ] 1 ──< [ chunks ] (FTS5 indexed)
-       │                      │
-       │                      │ (source_message_id)
-       │                      ▼
-       └──────────────> [ statements ] (FACT vs CLAIM)
-                              │
-                              ▼
-                         [ entities ]
-                              │
-                              ▼
-                         [ relations ]
-```
+EngramVault memorizza tutta la cronologia AI e la conoscenza distillata in un singolo database **SQLite (`vault.db`)** in modalità **WAL** (`PRAGMA journal_mode=WAL`, `PRAGMA foreign_keys=ON`):
 
-### Schema delle Tabelle
-
-- `conversations`: Metadati della conversazione (`id`, `provider`, `title`, `created_at`, `content_hash`).
-- `messages`: Messaggi individuali (`id`, `role`, `content`, `ts`, `sequence_order`).
-- `chunks`: Segmenti di testo per l'indicizzazione semantica e lessicale.
-- `chunks_fts`: Tabella virtuale FTS5 di SQLite sincronizzata tramite trigger automatici `AFTER INSERT`, `AFTER DELETE`, `AFTER UPDATE`.
-- `entities`: Nomi canonici degli oggetti/argomenti identificati (`name`, `category`, `normalized_name`).
-- `statements`: Triple o predicati estratti (`subject`, `predicate`, `object`, `statement_type`, `author`, `is_current`, `valid_from`, `valid_until`).
-- `decisions`: Registro delle scelte intraprese (`topic`, `decision_text`, `status`, `decided_at`).
-- `relations`: Connessioni tra entità nel grafo relazionale.
+1. **Livello 1 — Archivio Conversazioni Immutabile**:
+   - `conversations`, `messages`, `chunks` e `chunks_fts` (FTS5).
+   - Le conversazioni sono deduplicate via `content_hash` (SHA-256) e aggiornate in-place per `(provider, external_ref)`.
+   - Quando arrivano nuovi messaggi senza alterare il prefisso esistente, `ConversationRepository.update_with_chunks()` esegue un append incrementale preservando messaggi, chunk ed embedding esistenti.
+   - Se un messaggio sorgente viene modificato o troncato, i fatti/decisioni verificati collegati passano a `DISPUTED` (`SOURCE_CHANGED`) con audit in `verification_events`, mantenendo leggibile il `source_excerpt` immutabile (fino a 500 caratteri).
+2. **Livello 2 — Knowledge Layer Epistemico & Grafo Unificato**:
+   - `memory_blocks`: **Core Memory Blocks** sempre attivi con budget caratteri esplicito (`100..50000`), iniettati in testa a `/context` e `/ask`.
+   - `entities`: Entità normalizzate (`normalized_name`, `category`).
+   - `statements` (+ `statements_fts`): Archiviazione unificata di `FACT`, `CLAIM` e **archi del Knowledge Graph** (`object_entity_id`), con storicizzazione SCD Type 2 (`valid_from`, `valid_until`, `is_current`, `supersedes_id`), ciclo di verifica (`PENDING`, `DISPUTED`, `REJECTED`, `USER_CONFIRMED`, `SOURCE_VERIFIED`, `AUTHORIZED_AGENT`), `source_excerpt` ed embedding 384-dim persistenti (`embedding`, `embedding_space_id`).
+   - `decisions` (+ `decisions_fts`): Decisioni architetturali e personali (`EVALUATING`, `ADOPTED`, `ABANDONED`, `SUPERSEDED`) con verifica, `source_excerpt` ed embedding 384-dim.
+   - `verification_events`: Log di audit immutabile per tutte le transizioni di curation (`confirm`, `reject`, `edit`, `archive`, `forget`, `source_changed`).
 
 ---
 
-## 3. Motore di Ricerca Ibrida (Hybrid Retrieval con RRF)
+## 2. Migrazioni Schema (`PRAGMA user_version`)
 
-I motori di ricerca puramente semantici (vettori) falliscono regolarmente su codici prodotto e sigle alfanumeriche (es. `TDK SA-X`, `Maxell XLII-S`, `Audient iD22`), confondendole o generalizzandole.
-Al contempo, la ricerca puramente lessicale (BM25) fallisce sui sinonimi e concetti affini.
+Le migrazioni in `engramvault/db/migrations.py` sono atomiche (`BEGIN IMMEDIATE`):
 
-**EngramVault** unisce i due mondi tramite **Reciprocal Rank Fusion (RRF)**:
-
-$$RRF(d) = \frac{w_{bm25}}{k + rank_{bm25}(d)} + \frac{w_{vec}}{k + rank_{vec}(d)}$$
-
-- $rank_{bm25}$: posizione del documento nei risultati FTS5 (BM25 ranking).
-- $rank_{vec}$: posizione del documento secondo la similarità coseno del vettore di embedding.
-- Costante di smoothing $k = 60$.
+| Versione | Migrazione | Sintesi |
+|---|---|---|
+| `v1` | `initial_schema_backfill_and_indexes` | Tabella `settings`, backfill FTS5, indici `external_ref` ed embedding. |
+| `v2` | `knowledge_verification` | Colonne di verifica + tabella di audit `verification_events`. |
+| `v3` | `embedding_spaces_and_reindex` | `embedding_spaces`, `embedding_reindex`, trigger FTS5 `chunks_au` con guardia. |
+| `v4` | `scoped_agent_credentials` | Tabella `agent_credentials` e policy di accesso. |
+| `v5` | `unify_relations_into_statements` | `statements.object_entity_id` e migrazione delle vecchie righe `relations`. |
+| `v6` | `knowledge_layer_embeddings` | `embedding` e `embedding_space_id` su `statements` e `decisions`. |
+| `v7` | `core_memory_blocks` | Tabella `memory_blocks`. |
+| `v8` | `fts5_update_trigger_guards` | Guardie `WHEN` sui trigger FTS5 `statements_au` e `decisions_au`. |
+| `v9` | `immutable_source_excerpts` | Colonna `source_excerpt` limitata su `statements` e `decisions`. |
+| `v10` | `drop_legacy_relations_table` | Rimozione della tabella legacy vuota `relations` (`v3.0.0`). |
 
 ---
 
-## 4. Integrazione con AI Esterne e Locali
+## 3. Retrieval, Embedding & Sintesi Citata
 
-Il modulo `engramvault.llm.client` supporta qualsiasi endpoint compatibile OpenAI (incluso Ollama in locale o gateway cloud per Gemini, Claude, OpenAI):
+- **Motore Embedding Condiviso (`engramvault/search/embeddings.py`)**: Un'unica istanza thread-safe di `EmbeddingEngine` per processo serve ingestione, ricerca ibrida, deduplica e reindex senza duplicare modelli ONNX in RAM. Modalità `auto`: **FastEmbed** locale (`intfloat/multilingual-e5-small`, 384d) con fallback `native` e tracciamento esplicito di `embedding_space_id`.
+- **Ricerca Ibrida (`engramvault/search/hybrid.py`, `db/repositories/search.py`)**: Combina SQLite FTS5 BM25 e similarità coseno tramite Reciprocal Rank Fusion (RRF) sia sui `chunks` sia sul Knowledge Layer (`statements`, `decisions`).
+- **Query Planner (`engramvault/knowledge/query_planner.py`, `synthesis_context.py`)**:
+  - `extractive`: Ricerca ibrida diretta sui chunk.
+  - `structured`: Fatti verificati, decisioni e timeline SCD Type 2 filtrati per query (esclusi i `REJECTED`).
+  - `synthetic`: Assembla evidenze limitate dal budget token (Core Memory Blocks attivi, fatti verificati, relazioni del grafo, decisioni e chunk ordinati) e sintetizza risposte citate in locale o tramite il provider LLM configurato (`ollama`, `openrouter`, `gemini`, `anthropic`, `openai`, `deepseek`, `grok`), con supporto opzionale a Jev System 1.
 
-1. **Elaborazione Query Sintetiche:** Invia al modello solo i top chunk e i fatti pertinenti estratti localmente, risparmiando token e preservando la privacy.
-2. **Estrazione Strutturata:** Funzione `extract_knowledge_with_llm()` per generare entità e relazioni complesse in batch.
+---
+
+## 4. Interfaccia Agenti: REST `v1` & MCP `2.0`
+
+- **MCP `2.0` (`engramvault/mcp/`)**: Espone 11 tool canonici `engramvault_*` su Streamable HTTP (`POST /mcp`) e `stdio` (`python -m engramvault.mcp_server`):
+  - Lettura (`memory:read`): `engramvault_get_context`, `engramvault_get_blocks`, `engramvault_search`, `engramvault_ask`, `engramvault_get_conversation`, `engramvault_get_entity_graph`.
+  - Scrittura (`memory:write`): `engramvault_remember_fact`, `engramvault_remember_decision`, `engramvault_remember_relation`.
+  - Curation (`memory:curate`): `engramvault_forget_fact`, `engramvault_update_block`.
+- **Backup & Restore (`Database.backup_to` / `Database.restore_from`)**: Snapshot SQLite atomici online via `VACUUM INTO` e comando `engramvault restore` con `PRAGMA integrity_check`, snapshot di sicurezza pre-ripristino e verifica della master key.

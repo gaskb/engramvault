@@ -1,40 +1,47 @@
-# Politica di Sicurezza
+# Politica e Architettura di Sicurezza (`v3.0`)
 
-[🇬🇧 English](SECURITY.md) · **Italiano**
+[🇬🇧 English](SECURITY.md) · **Italiano** · [README](README.it.md) · [ARCHITECTURE](ARCHITECTURE.it.md)
 
 ---
 
-EngramVault è progettato per memorizzare conversazioni AI, knowledge graph e contesti di sviluppo sensibili. Trattiamo la sicurezza di questi dati con la massima serietà.
-
 ## Versioni Supportate
 
-| Versione | Supportata         |
-| -------- | ------------------ |
-| 2.12.x   | :white_check_mark: |
-| < 2.12   | :x:                |
+| Versione | Supporto |
+|---|---|
+| `3.0.x` | ✅ Supportata |
+| `2.29.x` | ⚠️ Solo fix di sicurezza durante la transizione a `v3.0` |
+| `< 2.29` | ❌ Non supportata |
 
-## Segnalare una Vulnerabilità
+---
 
-Se scopri una potenziale vulnerabilità di sicurezza in EngramVault, **ti preghiamo di non divulgarla pubblicamente** tramite una issue standard su GitHub.
+## Segnalazione Vulnerabilità
 
-Puoi segnalare le vulnerabilità attraverso una delle seguenti modalità:
+Non aprire issue pubbliche per vulnerabilità di sicurezza. Segnala privatamente tramite **GitHub Security Advisories** (`Security → Advisories → Report a vulnerability`) fornendo passi di riproduzione, endpoint coinvolto e impatto stimato.
 
-1. **GitHub Private Vulnerability Reporting (Scelta Consigliata):**  
-   Accedi alla scheda [Security del repository](https://github.com/gaskb/engramvault/security/advisories) e clicca su **"Report a vulnerability"**. Questo garantisce un canale di comunicazione sicuro e privato direttamente con i maintainer.
+---
 
-2. **Email:**  
-   Invia un'email a **`security@engramvault.net`**.  
-   Per bug non legati alla sicurezza, utilizza [GitHub Issues](https://github.com/gaskb/engramvault/issues) o scrivi a `bugs@engramvault.net`.
+## Architettura di Sicurezza
 
-### Cosa Includere nella Segnalazione
+### 1. Bootstrap Riservato al Proprietario & Sessioni Web
+- I nuovi vault generano una credenziale monouso in `<db_path>.bootstrap` (permessi `0600`) salvo configurazione esplicita di `ENGRAMVAULT_WEB_PASSWORD`.
+- Le sessioni Web UI usano cookie firmati HMAC con `HttpOnly`, `SameSite=Lax` (e `Secure` automatico su HTTPS).
+- Il cambio della password admin ruota `security_signing_secret` invalidando le altre sessioni e rinnovando automaticamente il cookie della sessione browser attiva.
 
-Per aiutarci a diagnosticare e risolvere tempestivamente il problema, ti chiediamo di includere:
-- Una descrizione chiara della vulnerabilità e del suo potenziale impatto.
-- I passaggi per riprodurre il problema o un proof-of-concept (PoC) minimo.
-- Eventuali variabili d'ambiente, configurazioni o log rilevanti.
+### 2. Credenziali Agenti Scoped e Revocabili (`agent_credentials`)
+- Gestite in **Admin & Impostazioni → Sicurezza** (`/api/security/credentials`) e salvate esclusivamente come digest SHA-256 (`token_digest`). Il token in chiaro è mostrato una sola volta.
+- Scope a privilegi minimi:
+  - `memory:read` — Ricerca, `/context`, `/ask`, grafo, blocchi e lettura conversazioni.
+  - `memory:write` — Proposte agenti (`remember`, `relation`) e sync/upload `append_only` (non può alterare/cancellare evidenze esistenti né sovrascrivere fatti verificati o Core Memory Blocks).
+  - `memory:curate` — Approvazioni/modifiche Review Queue, `forget_fact` su record verificati e `update_block` sui Core Memory Blocks.
+  - `admin` — Sicurezza, ciclo di vita credenziali, chiavi LLM e backup.
+- I token in query string URL sono sempre rifiutati; usare `Authorization: Bearer <token>`.
 
-### Tempi di Risposta & Procedura
+### 3. Segreti Cifrati at-Rest & Backup della Master Key
+- Chiavi API LLM, chiavi Jev e segreti di firma in `settings` sono cifrati con **Fernet** (`AES-128-CBC + HMAC-SHA256`, prefisso `enc:v1:`).
+- Ordine di risoluzione: `ENGRAMVAULT_MASTER_KEY` → `ENGRAMVAULT_MASTER_KEY_FILE` → `<db_dir>/.engramvault.key` (`0600`).
+- **Importante**: i backup SQLite (`VACUUM INTO`) intenzionalmente **non** includono `.engramvault.key`. Conserva la master key separatamente nel tuo password manager; `engramvault restore` verifica la decifratura e segnala esplicitamente eventuali chiavi mancanti o non corrispondenti.
 
-- **Conferma di Ricezione:** Risponderemo alla tua segnalazione entro **48 ore**.
-- **Valutazione:** Confermeremo la validità della vulnerabilità fornendo una stima dei tempi per il rilascio della patch correttiva.
-- **Coordinamento:** Concorderemo la divulgazione pubblica una volta che il fix sarà stato collaudato e distribuito.
+### 4. Hardening Input, Archivi & Frontend
+- **Protezione Upload & ZIP**: allowlist estensioni, limite streaming (`ENGRAMVAULT_MAX_UPLOAD_MB`) ed estrazione ZIP limitata (`validate_zip_archive` + `read_safe_zip_member`) contro path traversal (`../`) e zip bomb su tutti gli adapter.
+- **Igiene XSS & Offline**: asset frontend 100% locali senza CDN esterni, sanitizzazione DOMPurify su tutto il Markdown, validazione hex/ID sui temi custom e listener delegati `data-*`.
+- **Esclusione Privacy**: inserisci `.no-vault`, `.no-engramvault` o `.engramvaultignore` nei workspace riservati per escluderli dai syncer. La cancellazione intenzionale di una conversazione azzera anche i `source_excerpt` salvati.

@@ -27,17 +27,14 @@ Using `uv` (recommended):
 ```bash
 uv venv
 source .venv/bin/activate
-uv pip install -e .
-uv pip install pytest httpx
+uv pip install -e ".[dev]"
 ```
 
 Or using standard `venv`:
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -r requirements.txt
-pip install -e .
-pip install pytest
+pip install -e ".[dev]"
 ```
 
 ### 3. Run the Test Suite
@@ -46,14 +43,14 @@ Before making any changes, ensure all tests pass:
 ```bash
 pytest
 ```
-EngramVault has a zero-regression policy: all 100+ tests must pass.
+EngramVault has a zero-regression policy: all 260+ tests must pass.
 
 ---
 
 ## Development Guidelines
 
 ### Architecture & Epistemic Hierarchy
-- Keep the separation between raw data (`conversations`, `messages`, `chunks`), extracted suggestions (`claims`, `relations`), and verified knowledge (`facts`, `decisions`).
+- Keep the separation between Layer 1 raw archive (`conversations`, `messages`, `chunks`) and Layer 2 epistemic knowledge (`memory_blocks`, `entities`, unified `statements` for `FACT`/`CLAIM`/graph edges, `decisions`, `verification_events`).
 - Respect the **Zero External Heavy Dependencies** philosophy: EngramVault relies on SQLite (FTS5 + vectors) and pure Python/NumPy for default operations. Avoid adding external heavyweight database engines as mandatory requirements.
 
 ### Coding Standards

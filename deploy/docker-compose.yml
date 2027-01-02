@@ -6,13 +6,16 @@ services:
     container_name: engramvault
     restart: unless-stopped
     ports:
-      - "8080:8080"
+      - "5006:8080"
     volumes:
       - ../data:/app/data
       # Optional: Mount local Claude projects for automatic sync (appuser UID 1000)
       # - ~/.claude/projects:/home/appuser/.claude/projects:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     environment:
       - ENGRAMVAULT_DB_PATH=/app/data/vault.db
       - ENGRAMVAULT_DATA_DIR=/app/data
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
+      - ENGRAMVAULT_DEFAULT_LANG=en
+      - ENGRAMVAULT_DEFAULT_THEME=emerald
+      - ENGRAMVAULT_EMBEDDING_BACKEND=auto
